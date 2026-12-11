@@ -17,14 +17,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Naming script self-check
         run: bash scripts/test-check-naming.sh
-      # shortcut: nothing else to verify until the monorepo exists (#5); then this runs the real gate (#3).
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        if: hashFiles('package.json') != ''
         with:
           node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: pnpm verify
-        if: hashFiles('package.json') != ''
-        run: |
-          corepack enable
-          pnpm install --frozen-lockfile
-          pnpm verify
+        run: pnpm verify
+
+  # Test-weakening guard (packages/verify): flags removed assertions, new skips, deleted tests, snapshot changes.
+  # Warns only; a reviewer decides whether each finding is intended.
+  test-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm guard --base "origin/${{ github.base_ref }}" --ci

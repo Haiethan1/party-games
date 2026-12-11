@@ -1,0 +1,208 @@
+import { spawnSync } from 'node:child_process';
+
+const EXEMPT_PREFIXES = ['docs/', '.github/ISSUE_TEMPLATE/'];
+const DEFAULT_SPAWN_TIMEOUT_MS = 10_000;
+
+function normalizeStatusPath(rawPath) {
+  const trimmed = rawPath.trim();
+  const unquoted =
+    trimmed.startsWith('"') && trimmed.endsWith('"') ? trimmed.slice(1, -1) : trimmed;
+  return unquoted.replace(/\\/g, '/');
+}
+
+function isExemptPath(filePath) {
+  if (!filePath) {
+    return true;
+  }
+  if (filePath.endsWith('.md')) {
+    return true;
+  }
+  if (filePath === '.github/ISSUE_TEMPLATE') {
+    return true;
+  }
+  return EXEMPT_PREFIXES.some((prefix) => filePath.startsWith(prefix));
+}
+
+/**
+ * Returns true if any path in a name list (array or newline-separated string)
+ * falls outside *.md, docs/, and .github/ISSUE_TEMPLATE/.
+ */
+export function shouldVerifyPaths(paths) {
+  const entries = Array.isArray(paths)
+    ? paths
+    : typeof paths === 'string'
+      ? paths.split(/\r?\n/)
+      : [];
+
+  for (const entry of entries) {
+    if (typeof entry !== 'string' || !entry.trim()) {
+      continue;
+    }
+    const normalized = normalizeStatusPath(entry);
+    if (!isExemptPath(normalized)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Returns true if `git status --porcelain` output includes any changed or
+ * untracked file outside *.md, docs/, and .github/ISSUE_TEMPLATE/.
+ */
+export function shouldVerify(porcelainText) {
+  if (!porcelainText || !porcelainText.trim()) {
+    return false;
+  }
+
+  const paths = [];
+  const lines = porcelainText.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim()) {
+      continue;
+    }
+    const rawEntry = line.length > 3 ? line.slice(3) : line;
+    for (const part of rawEntry.split(' -> ')) {
+      paths.push(part);
+    }
+  }
+
+  return shouldVerifyPaths(paths);
+}
+
+function extractTextContent(content) {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    const chunks = [];
+    for (const item of content) {
+      if (typeof item === 'string') {
+        chunks.push(item);
+      } else if (
+        item &&
+        typeof item === 'object' &&
+        item.type === 'text' &&
+        typeof item.text === 'string'
+      ) {
+        chunks.push(item.text);
+      }
+    }
+    return chunks.join('\n');
+  }
+  return '';
+}
+
+/**
+ * Finds the last assistant entry with non-empty text in a JSONL transcript.
+ */
+export function lastAssistantText(jsonlText) {
+  if (!jsonlText) {
+    return '';
+  }
+
+  const lines = jsonlText.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim();
+    if (!line) {
+      continue;
+    }
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!obj || typeof obj !== 'object') {
+      continue;
+    }
+    const isAssistant =
+      obj.role === 'assistant' ||
+      obj.type === 'assistant' ||
+      (obj.message && typeof obj.message === 'object' && obj.message.role === 'assistant');
+    if (!isAssistant) {
+      continue;
+    }
+    const content =
+      obj.message && typeof obj.message === 'object' && obj.message.content !== undefined
+        ? obj.message.content
+        : obj.content;
+    const text = extractTextContent(content);
+    if (text.trim()) {
+      return text;
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Returns true iff the last non-empty line of `text` starts with `NEEDS-OWNER:`.
+ */
+export function needsOwner(text) {
+  if (typeof text !== 'string' || !text.trim()) {
+    return false;
+  }
+
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const trimmed = lines[i]?.trim();
+    if (!trimmed) {
+      continue;
+    }
+    return trimmed.startsWith('NEEDS-OWNER:');
+  }
+
+  return false;
+}
+
+/**
+ * Builds the command and argv for running pnpm without `shell: true`.
+ */
+export function buildPnpmSpawnSpec(args, platform = process.platform) {
+  if (platform === 'win32') {
+    return {
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', 'pnpm', ...args],
+    };
+  }
+  return {
+    command: 'pnpm',
+    args,
+  };
+}
+
+/**
+ * Runs pnpm via `spawnSync` without `shell: true` and with a default timeout.
+ */
+export function runPnpm(args, options = {}) {
+  const spec = buildPnpmSpawnSpec(args);
+  return spawnSync(spec.command, spec.args, {
+    timeout: DEFAULT_SPAWN_TIMEOUT_MS,
+    ...options,
+  });
+}
+
+const BLOCK_PREFIX =
+  'verify:fast failed. Fix it, do not weaken tests. If you are blocked on the owner, end your message with NEEDS-OWNER: <what you need>.';
+
+/**
+ * Builds the Stop-hook JSON object blocking completion with the last 60 lines of output.
+ */
+export function buildBlockOutput(outputText, maxLines = 60) {
+  const trimmed = (outputText ?? '').trimEnd();
+  if (!trimmed) {
+    return {
+      decision: 'block',
+      reason: BLOCK_PREFIX,
+    };
+  }
+
+  const lines = trimmed.split(/\r?\n/);
+  const tail = lines.slice(-maxLines).join('\n');
+  return {
+    decision: 'block',
+    reason: `${BLOCK_PREFIX}\n\n${tail}`,
+  };
+}
