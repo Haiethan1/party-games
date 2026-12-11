@@ -1,0 +1,20 @@
+# Protected paths requiring human review (needs-human label).
+# One glob per line; ** crosses '/', * does not.
+
+# CI, workflows, and repo governance
+.github/**
+scripts/check-naming*
+scripts/hooks/**
+.claude/settings.json
+
+# Verification guards and review rubric
+packages/verify/src/analyze.ts
+packages/verify/src/test-weakening.ts
+packages/verify/src/protected-paths.ts
+REVIEW.md
+
+# Game rules truth and high-blast-radius platform code
+games/*/scenarios/**
+packages/platform/src/ledger/**
+packages/platform/src/auth/**
+packages/platform/src/views/**

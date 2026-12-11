@@ -1,0 +1,214 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+
+export type Verdict = 'ok' | 'changes' | 'unknown';
+
+export const MAX_DIFF_CHARS = 120_000;
+const TRUNCATION_MARKER = '\n\n[... diff truncated at 120000 chars ...]\n';
+
+/**
+ * Build the independent reviewer prompt from the rubric, PR metadata, and diff.
+ * Truncates diffs larger than `maxDiffChars` with a visible marker.
+ */
+export function buildPrompt(
+  rubricText: string,
+  prTitle: string,
+  prBody: string,
+  diffText: string,
+  maxDiffChars = MAX_DIFF_CHARS,
+): string {
+  const truncatedDiff =
+    diffText.length > maxDiffChars
+      ? `${diffText.slice(0, maxDiffChars)}${TRUNCATION_MARKER}`
+      : diffText;
+
+  return [
+    'You are an independent read-only code reviewer. Evaluate this PR against the rubric below and follow the required output format strictly.',
+    '',
+    '## Rubric',
+    rubricText.trim(),
+    '',
+    '## Pull Request',
+    `Title: ${prTitle.trim() || '(no title)'}`,
+    '',
+    'Description:',
+    prBody.trim() || '(empty)',
+    '',
+    '## Diff',
+    '```diff',
+    truncatedDiff,
+    '```',
+  ].join('\n');
+}
+
+/**
+ * Extract the reviewer verdict from the final VERDICT line of the response.
+ */
+export function parseVerdict(text: string): Verdict {
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim();
+    if (!line) continue;
+    const match = line.match(/^(?:[*_`#\s>-])*VERDICT\s*:\s*(.+?)(?:[*_`.\s])*$/i);
+    if (!match?.[1]) continue;
+    const raw = match[1].trim().toLowerCase();
+    if (raw === 'ok') return 'ok';
+    if (
+      raw === 'changes needed' ||
+      raw === 'changes-needed' ||
+      raw === 'changes_needed' ||
+      raw === 'changes'
+    ) {
+      return 'changes';
+    }
+    return 'unknown';
+  }
+  return 'unknown';
+}
+
+function extractResponse(stdout: string): string {
+  const trimmed = stdout.trim();
+  const tryParse = (candidate: string): string | null => {
+    try {
+      const parsed = JSON.parse(candidate) as { response?: unknown };
+      return typeof parsed.response === 'string' ? parsed.response : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = tryParse(trimmed);
+  if (direct !== null) return direct;
+
+  const lines = trimmed.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim();
+    if (!line?.startsWith('{')) continue;
+    const fromLine = tryParse(line);
+    if (fromLine !== null) return fromLine;
+  }
+
+  throw new Error('Reviewer output did not contain a JSON object with a string "response" field.');
+}
+
+function runReviewer(prompt: string): string {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    AGY_MODEL: process.env.AGY_MODEL || 'gemini-4-hydrogen-high',
+  };
+  const reviewerCmd = process.env.REVIEWER_CMD?.trim();
+
+  if (reviewerCmd) {
+    const parts = reviewerCmd.split(/\s+/);
+    const cmd = parts[0];
+    if (!cmd) {
+      throw new Error('REVIEWER_CMD is empty.');
+    }
+    return execFileSync(cmd, parts.slice(1), {
+      input: prompt,
+      encoding: 'utf8',
+      env,
+      maxBuffer: 50 * 1024 * 1024,
+    });
+  }
+
+  const defaultScript = path.posix.join(
+    os.homedir().replace(/\\/g, '/'),
+    '.claude/skills/antigravity/scripts/agy-run.sh',
+  );
+  const script = process.env.AGY_RUN || defaultScript;
+  return execFileSync('bash', [script, 'read', prompt], {
+    encoding: 'utf8',
+    env,
+    maxBuffer: 50 * 1024 * 1024,
+  });
+}
+
+function postPrComment(prNumber: string, responseText: string): void {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'review-pr-'));
+  const bodyFile = path.join(tmpDir, 'comment.md');
+  try {
+    const body = `## Automated review (Gemini)\n\n${responseText.trim()}\n`;
+    writeFileSync(bodyFile, body, 'utf8');
+    execFileSync('gh', ['pr', 'comment', prNumber, '--body-file', bodyFile], {
+      encoding: 'utf8',
+      stdio: 'inherit',
+    });
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function main(): number {
+  const rawArgs = process.argv.slice(2);
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
+
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args,
+      options: {
+        'dry-run': { type: 'boolean', default: false },
+      },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`Invalid arguments: ${message}`);
+    return 2;
+  }
+
+  const prNumber = parsed.positionals[0];
+  if (!prNumber || !/^\d+$/.test(prNumber)) {
+    console.error('Usage: pnpm review-pr <pr-number> [--dry-run]');
+    return 2;
+  }
+
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const rubricPath = path.resolve(here, '../../../REVIEW.md');
+  const rubricText = readFileSync(rubricPath, 'utf8');
+
+  const prJson = execFileSync('gh', ['pr', 'view', prNumber, '--json', 'title,body'], {
+    encoding: 'utf8',
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  const prMeta = JSON.parse(prJson) as { title?: string; body?: string };
+  const diffText = execFileSync('gh', ['pr', 'diff', prNumber], {
+    encoding: 'utf8',
+    maxBuffer: 50 * 1024 * 1024,
+  });
+
+  const prompt = buildPrompt(rubricText, prMeta.title ?? '', prMeta.body ?? '', diffText);
+  if (parsed.values['dry-run']) {
+    console.log(prompt);
+    return 0;
+  }
+
+  const rawOutput = runReviewer(prompt);
+  const responseText = extractResponse(rawOutput);
+  const verdict = parseVerdict(responseText);
+
+  postPrComment(prNumber, responseText);
+  console.log(`Reviewer verdict: ${verdict}`);
+
+  return verdict === 'ok' ? 0 : 1;
+}
+
+function isEntrypoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntrypoint()) {
+  process.exitCode = main();
+}
