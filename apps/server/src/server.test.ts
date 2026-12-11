@@ -3,7 +3,13 @@ import { solve, type Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createServer, type AckError, type ServerInstance } from './server.js';
+import {
+  createServer,
+  ROOM_RATE_LIMIT_CAPACITY,
+  ROOM_RATE_LIMIT_REFILL_PER_SEC,
+  type AckError,
+  type ServerInstance,
+} from './server.js';
 
 interface ViewEvent {
   version: number;
@@ -276,5 +282,173 @@ describe('Socket.IO room server', () => {
     });
     expect(pingAck.ok).toBe(false);
     expect(pingAck.error.code).toBe('already-started');
+  });
+
+  it('keeps existing room membership untouched on failed join/create/reconnect and stays connected on same-seat reconnect', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const url = serverUrl(srv);
+
+    const captured: unknown[] = [];
+    const alice = await connectClient(url, captured);
+    const bob = await connectClient(url, captured);
+    sockets.push(alice, bob);
+
+    const bobViews: ViewEvent[] = [];
+    bob.on('game:view', (view: ViewEvent) => bobViews.push(view));
+
+    const created = await emitAck<{ ok: true; code: string; playerId: string; seatToken: string }>(
+      alice,
+      'room:create',
+      { gameId: 'challenge24', name: 'Alice', config: { rounds: 1 } },
+    );
+    expect(created.ok).toBe(true);
+
+    const joined = await emitAck<{ ok: true; code: string; playerId: string; seatToken: string }>(
+      bob,
+      'room:join',
+      { code: created.code, name: 'Bob' },
+    );
+    expect(joined.ok).toBe(true);
+
+    // Failed join, create, and reconnect must not detach Bob from his existing room
+    const failedJoin = await emitAck<AckError>(bob, 'room:join', {
+      code: 'ZZZZ',
+      name: 'Bob',
+    });
+    expect(failedJoin.ok).toBe(false);
+    expect(failedJoin.error.code).toBe('not-found');
+
+    const failedCreate = await emitAck<AckError>(bob, 'room:create', {
+      gameId: 'no-such-game',
+      name: 'Bob',
+    });
+    expect(failedCreate.ok).toBe(false);
+    expect(failedCreate.error.code).toBe('unknown-game');
+
+    const failedReconnect = await emitAck<AckError>(bob, 'room:reconnect', {
+      seatToken: 'bad-token',
+    });
+    expect(failedReconnect.ok).toBe(false);
+    expect(failedReconnect.error.code).toBe('invalid-token');
+
+    // Reconnecting to the same seat on the same socket must not mark it disconnected
+    const sameSeatReconnect = await emitAck<{ ok: true; code: string; playerId: string }>(
+      bob,
+      'room:reconnect',
+      { seatToken: joined.seatToken },
+    );
+    expect(sameSeatReconnect).toEqual({
+      ok: true,
+      code: created.code,
+      playerId: joined.playerId,
+    });
+
+    const bobSeat = srv.manager
+      .lobbyInfo(created.code)
+      .players.find((p) => p.id === joined.playerId);
+    expect(bobSeat?.connected).toBe(true);
+
+    // Start the game and verify Bob still receives game:view and can submit actions
+    const startAck = await emitAck<{ ok: true }>(alice, 'room:start', {});
+    expect(startAck.ok).toBe(true);
+    await waitForCondition(() => bobViews.length >= 1);
+
+    const view0 = bobViews[bobViews.length - 1]!;
+    const expr = solve(view0.view.hand);
+    expect(expr).not.toBeNull();
+    const actionAck = await emitAck<{ ok: true; version: number }>(bob, 'game:action', {
+      action: { type: 'answer', expression: expr },
+      expectedVersion: view0.version,
+    });
+    expect(actionAck).toEqual({ ok: true, version: 1 });
+  });
+
+  it('rate limits room:create/join/reconnect with a separate stricter bucket and surfaces server-full via ack', async () => {
+    let nowMs = 2_000_000;
+    const srv = await createServer({ port: 0, now: () => nowMs, maxRooms: 1 });
+    servers.push(srv);
+    const url = serverUrl(srv);
+
+    const captured: unknown[] = [];
+    const alice = await connectClient(url, captured);
+    const bob = await connectClient(url, captured);
+    const brute = await connectClient(url, captured);
+    sockets.push(alice, bob, brute);
+
+    const aliceViews: ViewEvent[] = [];
+    alice.on('game:view', (view: ViewEvent) => aliceViews.push(view));
+
+    // Fill room cap (maxRooms: 1)
+    const created = await emitAck<{ ok: true; code: string; playerId: string; seatToken: string }>(
+      alice,
+      'room:create',
+      { gameId: 'challenge24', name: 'Alice', config: { rounds: 1 } },
+    );
+    expect(created.ok).toBe(true);
+
+    const joined = await emitAck<{ ok: true; code: string }>(bob, 'room:join', {
+      code: created.code,
+      name: 'Bob',
+    });
+    expect(joined.ok).toBe(true);
+    expect((await emitAck<{ ok: true }>(alice, 'room:start', {})).ok).toBe(true);
+    await waitForCondition(() => aliceViews.length >= 1);
+
+    // Next room:create from another socket hits server-full via ack
+    const serverFullAck = await emitAck<AckError>(bob, 'room:create', {
+      gameId: 'challenge24',
+      name: 'BobRoom',
+    });
+    expect(serverFullAck.ok).toBe(false);
+    expect(serverFullAck.error.code).toBe('server-full');
+
+    // Brute-force burst of room:join with wrong codes gets rate-limited after ROOM_RATE_LIMIT_CAPACITY
+    const burstCount = ROOM_RATE_LIMIT_CAPACITY + 3;
+    const burstResults = await Promise.all(
+      Array.from({ length: burstCount }, () =>
+        emitAck<AckError>(brute, 'room:join', { code: 'ZZZZ', name: 'Brute' }),
+      ),
+    );
+    expect(
+      burstResults
+        .slice(0, ROOM_RATE_LIMIT_CAPACITY)
+        .every((r) => !r.ok && r.error.code === 'not-found'),
+    ).toBe(true);
+    expect(
+      burstResults
+        .slice(ROOM_RATE_LIMIT_CAPACITY)
+        .every((r) => !r.ok && r.error.code === 'rate-limited'),
+    ).toBe(true);
+
+    // Refill 1 token after 1s
+    nowMs += Math.ceil(1000 / ROOM_RATE_LIMIT_REFILL_PER_SEC);
+    const refilledAck = await emitAck<AckError>(brute, 'room:join', {
+      code: 'ZZZZ',
+      name: 'Brute',
+    });
+    expect(refilledAck.error.code).toBe('not-found');
+    const exhaustedAgain = await emitAck<AckError>(brute, 'room:reconnect', { seatToken: 'x' });
+    expect(exhaustedAgain.error.code).toBe('rate-limited');
+
+    // Exhaust Alice's room bucket (refilled to full capacity after +1s) and verify game:action uses a separate bucket
+    for (let i = 0; i < ROOM_RATE_LIMIT_CAPACITY; i++) {
+      const res = await emitAck<AckError>(alice, 'room:join', { code: 'ZZZZ', name: 'Alice' });
+      expect(res.error.code).toBe('not-found');
+    }
+    const aliceRoomLimited = await emitAck<AckError>(alice, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice2',
+    });
+    expect(aliceRoomLimited.error.code).toBe('rate-limited');
+
+    const view0 = aliceViews[aliceViews.length - 1]!;
+    const expr = solve(view0.view.hand);
+    expect(expr).not.toBeNull();
+    const actionAck = await emitAck<{ ok: true; version: number }>(alice, 'game:action', {
+      action: { type: 'answer', expression: expr },
+      expectedVersion: view0.version,
+    });
+    expect(actionAck).toEqual({ ok: true, version: 1 });
   });
 });

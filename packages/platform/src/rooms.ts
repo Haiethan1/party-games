@@ -6,6 +6,7 @@ const ROOM_CODE_LENGTH = 4;
 const SEAT_TOKEN_BYTES = 16;
 const SEED_BYTES = 16;
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
+const DEFAULT_MAX_ROOMS = 500;
 const MAX_NAME_LENGTH = 20;
 const MAX_CODE_ATTEMPTS = 1024;
 
@@ -16,6 +17,7 @@ export type RoomErrorCode =
   | 'invalid-name'
   | 'duplicate-name'
   | 'room-full'
+  | 'server-full'
   | 'invalid-token'
   | 'not-host'
   | 'not-enough-players'
@@ -58,6 +60,7 @@ export interface RoomManagerOptions {
   now?: (() => number) | undefined;
   randomBytes?: ((n: number) => Uint8Array) | undefined;
   idleMs?: number | undefined;
+  maxRooms?: number | undefined;
 }
 
 export interface LobbyPlayerInfo {
@@ -158,6 +161,7 @@ export class RoomManager {
   private readonly now: () => number;
   private readonly randomBytes: (n: number) => Uint8Array;
   private readonly idleMs: number;
+  private readonly maxRooms: number;
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly seatIndex = new Map<string, { code: string; playerId: PlayerId }>();
 
@@ -168,6 +172,10 @@ export class RoomManager {
     this.idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
     if (!Number.isFinite(this.idleMs) || this.idleMs < 0) {
       throw new RangeError(`idleMs must be a non-negative finite number, got ${this.idleMs}`);
+    }
+    this.maxRooms = opts.maxRooms ?? DEFAULT_MAX_ROOMS;
+    if (!Number.isInteger(this.maxRooms) || this.maxRooms < 0) {
+      throw new RangeError(`maxRooms must be a non-negative integer, got ${this.maxRooms}`);
     }
   }
 
@@ -240,6 +248,9 @@ export class RoomManager {
 
     // Validate hostName before allocating a room code.
     const trimmedHostName = normalizeName(hostName);
+    if (this.rooms.size >= this.maxRooms) {
+      throw new RoomError('server-full', `Maximum number of rooms (${this.maxRooms}) reached`);
+    }
     const code = this.generateCode();
     const room: InternalRoom = {
       code,

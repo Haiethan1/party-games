@@ -360,4 +360,39 @@ describe('RoomManager', () => {
     expect(() => manager.reconnect(r1.seatToken)).toThrow(RoomError);
     expect(manager.lobbyInfo(r2.code).code).toBe(r2.code);
   });
+
+  it('caps total rooms at maxRooms (default 500) and throws server-full until swept', () => {
+    let nowMs = 1_000;
+    const capped = new RoomManager(
+      { challenge24 },
+      { now: () => nowMs, idleMs: 5_000, maxRooms: 2 },
+    );
+    capped.createRoom('challenge24', 'Alice');
+    capped.createRoom('challenge24', 'Bob');
+
+    try {
+      capped.createRoom('challenge24', 'Charlie');
+      expect.fail('Expected server-full error');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RoomError);
+      expect((err as RoomError).code).toBe('server-full');
+    }
+
+    nowMs = 6_000;
+    expect(capped.sweepIdle()).toBe(2);
+    expect(capped.createRoom('challenge24', 'Charlie').code).toMatch(ALLOWED_CODE_RE);
+
+    // Default maxRooms is 500
+    const defaultManager = new RoomManager({ challenge24 });
+    for (let i = 0; i < 500; i++) {
+      defaultManager.createRoom('challenge24', `Host${i}`);
+    }
+    try {
+      defaultManager.createRoom('challenge24', 'Overflow');
+      expect.fail('Expected default 500 room cap');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RoomError);
+      expect((err as RoomError).code).toBe('server-full');
+    }
+  });
 });

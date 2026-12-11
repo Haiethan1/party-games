@@ -6,10 +6,14 @@ import { defaultRegistry } from './registry.js';
 const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
 const SWEEP_INTERVAL_MS = 60_000;
 
+export const ROOM_RATE_LIMIT_CAPACITY = 5;
+export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
+
 export interface CreateServerOptions {
   port?: number | undefined;
   registry?: PluginRegistry | undefined;
   now?: (() => number) | undefined;
+  maxRooms?: number | undefined;
 }
 
 export interface ServerInstance {
@@ -75,7 +79,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const port = opts.port ?? 0;
   const registry = opts.registry ?? defaultRegistry;
   const now = opts.now ?? (() => Date.now());
-  const manager = new RoomManager(registry, { now });
+  const manager = new RoomManager(registry, {
+    now,
+    ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
+  });
 
   const httpServer = createHttpServer();
   const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
@@ -143,6 +150,11 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   io.on('connection', (socket) => {
     const bucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
+    const roomBucket = new TokenBucket({
+      capacity: ROOM_RATE_LIMIT_CAPACITY,
+      refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
+      now,
+    });
 
     socket.on('error', () => {
       // Prevent unhandled socket error events from crashing the process.
@@ -150,6 +162,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:create', (payload: unknown, ack?: unknown) => {
       try {
+        if (!roomBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
         const body = assertPlainObject(payload);
         if (typeof body['gameId'] !== 'string') {
           throw new RoomError('invalid-payload', 'gameId must be a string');
@@ -157,8 +172,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['name'] !== 'string') {
           throw new RoomError('invalid-payload', 'name must be a string');
         }
-        detachSocket(socket, true);
         const res = manager.createRoom(body['gameId'], body['name'], body['config']);
+        detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
         emitRoomUpdate(res.code);
@@ -170,6 +185,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:join', (payload: unknown, ack?: unknown) => {
       try {
+        if (!roomBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
         const body = assertPlainObject(payload);
         if (typeof body['code'] !== 'string') {
           throw new RoomError('invalid-payload', 'code must be a string');
@@ -178,8 +196,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid-payload', 'name must be a string');
         }
         const normalizedCode = body['code'].trim().toUpperCase();
-        detachSocket(socket, true);
         const res = manager.join(normalizedCode, body['name']);
+        detachSocket(socket, true);
         bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
         void socket.join(`room:${normalizedCode}`);
         emitRoomUpdate(normalizedCode);
@@ -191,12 +209,19 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:reconnect', (payload: unknown, ack?: unknown) => {
       try {
+        if (!roomBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
         const body = assertPlainObject(payload);
         if (typeof body['seatToken'] !== 'string') {
           throw new RoomError('invalid-payload', 'seatToken must be a string');
         }
-        detachSocket(socket, true);
         const res = manager.reconnect(body['seatToken']);
+        const prev = bindings.get(socket.id);
+        const isSameSeat = prev?.code === res.code && prev?.playerId === res.playerId;
+        if (!isSameSeat) {
+          detachSocket(socket, true);
+        }
         detachExistingSeatSocket(res.code, res.playerId, socket.id);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
