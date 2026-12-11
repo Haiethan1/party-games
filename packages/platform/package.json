@@ -1,0 +1,15 @@
+{
+  "name": "@party-games/platform",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@party-games/game-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@party-games/challenge24": "workspace:*"
+  }
+}

@@ -1,0 +1,449 @@
+import { randomBytes as nodeRandomBytes } from 'node:crypto';
+import type { Ctx, GamePlugin, PlayerId, ValidationResult } from '@party-games/game-kit';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const ROOM_CODE_LENGTH = 4;
+const SEAT_TOKEN_BYTES = 16;
+const SEED_BYTES = 16;
+const DEFAULT_IDLE_MS = 30 * 60 * 1000;
+const DEFAULT_MAX_ROOMS = 500;
+const MAX_NAME_LENGTH = 20;
+const MAX_CODE_ATTEMPTS = 1024;
+
+export type RoomErrorCode =
+  | 'unknown-game'
+  | 'not-found'
+  | 'already-started'
+  | 'invalid-name'
+  | 'duplicate-name'
+  | 'room-full'
+  | 'server-full'
+  | 'invalid-token'
+  | 'not-host'
+  | 'not-enough-players'
+  | 'invalid-config'
+  | 'stale'
+  | 'invalid'
+  | 'not-started'
+  | 'over'
+  | 'not-in-room'
+  | 'invalid-payload'
+  | 'rate-limited';
+
+export class RoomError extends Error {
+  readonly code: RoomErrorCode;
+
+  constructor(code: RoomErrorCode, message: string) {
+    super(message);
+    this.name = 'RoomError';
+    this.code = code;
+  }
+}
+
+export interface GamePluginLike {
+  readonly id: string;
+  readonly minPlayers: number;
+  readonly maxPlayers: number;
+  init(seed: string, config: never, players: PlayerId[]): unknown;
+  validate(state: never, action: never, actor: PlayerId | 'system', ctx: Ctx): ValidationResult;
+  apply(state: never, action: never, actor: PlayerId | 'system', ctx: Ctx): unknown;
+  legalActions(state: never, actor: PlayerId): { type: string }[];
+  isTerminal(state: never): boolean;
+  viewFor(state: never, player: PlayerId): unknown;
+  settle(state: never): Record<PlayerId, number>;
+  secretsOf(state: never, player: PlayerId): string[];
+}
+
+export type PluginRegistry = Record<string, GamePluginLike>;
+
+export interface RoomManagerOptions {
+  now?: (() => number) | undefined;
+  randomBytes?: ((n: number) => Uint8Array) | undefined;
+  idleMs?: number | undefined;
+  maxRooms?: number | undefined;
+}
+
+export interface LobbyPlayerInfo {
+  id: PlayerId;
+  name: string;
+  connected: boolean;
+}
+
+export interface LobbyInfo {
+  code: string;
+  gameId: string;
+  host: PlayerId;
+  started: boolean;
+  version: number;
+  players: LobbyPlayerInfo[];
+}
+
+export interface CreateRoomResult {
+  code: string;
+  playerId: PlayerId;
+  seatToken: string;
+}
+
+export interface JoinRoomResult {
+  playerId: PlayerId;
+  seatToken: string;
+}
+
+export interface ReconnectResult {
+  code: string;
+  playerId: PlayerId;
+}
+
+export interface SubmitResult {
+  version: number;
+}
+
+export interface ViewResult {
+  version: number;
+  view: unknown;
+}
+
+interface InternalPlayer {
+  id: PlayerId;
+  name: string;
+  seatToken: string;
+  connected: boolean;
+}
+
+interface InternalRoom {
+  code: string;
+  gameId: string;
+  plugin: GamePluginLike;
+  config: unknown;
+  hostId: PlayerId;
+  players: InternalPlayer[];
+  nextPlayerSeq: number;
+  started: boolean;
+  seed: string | null;
+  state: unknown;
+  version: number;
+  lastActiveAt: number;
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('hex');
+}
+
+function normalizeCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+function normalizeName(raw: string): string {
+  if (typeof raw !== 'string') {
+    throw new RoomError('invalid-name', 'Player name must be a string');
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < 1 || trimmed.length > MAX_NAME_LENGTH) {
+    throw new RoomError(
+      'invalid-name',
+      `Player name must be 1-${MAX_NAME_LENGTH} characters after trimming`,
+    );
+  }
+  return trimmed;
+}
+
+// Keep unused GamePlugin type import verified compatible with GamePluginLike.
+type _EnsureAnyPluginCompatible =
+  GamePlugin<Record<string, unknown>, { type: string }, unknown, unknown> extends GamePluginLike
+    ? true
+    : never;
+const _typeCheck: _EnsureAnyPluginCompatible = true;
+void _typeCheck;
+
+/** Pure in-memory room manager for game lobbies, seats, reconnects, and versioned actions. */
+export class RoomManager {
+  private readonly registry: PluginRegistry;
+  private readonly now: () => number;
+  private readonly randomBytes: (n: number) => Uint8Array;
+  private readonly idleMs: number;
+  private readonly maxRooms: number;
+  private readonly rooms = new Map<string, InternalRoom>();
+  private readonly seatIndex = new Map<string, { code: string; playerId: PlayerId }>();
+
+  constructor(registry: PluginRegistry, opts: RoomManagerOptions = {}) {
+    this.registry = registry;
+    this.now = opts.now ?? (() => Date.now());
+    this.randomBytes = opts.randomBytes ?? ((n) => nodeRandomBytes(n));
+    this.idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
+    if (!Number.isFinite(this.idleMs) || this.idleMs < 0) {
+      throw new RangeError(`idleMs must be a non-negative finite number, got ${this.idleMs}`);
+    }
+    this.maxRooms = opts.maxRooms ?? DEFAULT_MAX_ROOMS;
+    if (!Number.isInteger(this.maxRooms) || this.maxRooms < 0) {
+      throw new RangeError(`maxRooms must be a non-negative integer, got ${this.maxRooms}`);
+    }
+  }
+
+  private generateCode(): string {
+    for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
+      const bytes = this.randomBytes(ROOM_CODE_LENGTH);
+      if (bytes.length < ROOM_CODE_LENGTH) {
+        throw new Error(`randomBytes(${ROOM_CODE_LENGTH}) returned ${bytes.length} bytes`);
+      }
+      let code = '';
+      for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+        const byte = bytes[i] ?? 0;
+        code += ROOM_CODE_ALPHABET[byte % ROOM_CODE_ALPHABET.length];
+      }
+      if (!this.rooms.has(code)) {
+        return code;
+      }
+    }
+    throw new Error('Failed to generate a unique room code');
+  }
+
+  private generateHexToken(byteCount: number): string {
+    const bytes = this.randomBytes(byteCount);
+    if (bytes.length < byteCount) {
+      throw new Error(`randomBytes(${byteCount}) returned ${bytes.length} bytes`);
+    }
+    return toHex(bytes.subarray(0, byteCount));
+  }
+
+  private getRoom(code: string): InternalRoom {
+    const normalized = normalizeCode(code);
+    const room = this.rooms.get(normalized);
+    if (!room) {
+      throw new RoomError('not-found', `Room '${normalized}' not found`);
+    }
+    return room;
+  }
+
+  private addPlayerToRoom(room: InternalRoom, name: string): InternalPlayer {
+    const trimmed = normalizeName(name);
+    if (room.players.some((p) => p.name === trimmed)) {
+      throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
+    }
+    if (room.players.length >= room.plugin.maxPlayers) {
+      throw new RoomError('room-full', `Room '${room.code}' is full`);
+    }
+
+    const playerId: PlayerId = `p${room.nextPlayerSeq}`;
+    room.nextPlayerSeq += 1;
+    const seatToken = this.generateHexToken(SEAT_TOKEN_BYTES);
+    const player: InternalPlayer = {
+      id: playerId,
+      name: trimmed,
+      seatToken,
+      connected: true,
+    };
+    room.players.push(player);
+    this.seatIndex.set(seatToken, { code: room.code, playerId });
+    return player;
+  }
+
+  createRoom(gameId: string, hostName: string, config?: unknown): CreateRoomResult {
+    if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
+      throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
+    }
+    const plugin = this.registry[gameId];
+    if (!plugin) {
+      throw new RoomError('unknown-game', `Unknown game '${gameId}'`);
+    }
+
+    // Validate hostName before allocating a room code.
+    const trimmedHostName = normalizeName(hostName);
+    if (this.rooms.size >= this.maxRooms) {
+      throw new RoomError('server-full', `Maximum number of rooms (${this.maxRooms}) reached`);
+    }
+    const code = this.generateCode();
+    const room: InternalRoom = {
+      code,
+      gameId,
+      plugin,
+      config,
+      hostId: 'p1',
+      players: [],
+      nextPlayerSeq: 1,
+      started: false,
+      seed: null,
+      state: null,
+      version: 0,
+      lastActiveAt: this.now(),
+    };
+    const host = this.addPlayerToRoom(room, trimmedHostName);
+    room.hostId = host.id;
+    this.rooms.set(code, room);
+    return { code, playerId: host.id, seatToken: host.seatToken };
+  }
+
+  join(code: string, name: string): JoinRoomResult {
+    const room = this.getRoom(code);
+    if (room.started) {
+      throw new RoomError('already-started', `Room '${room.code}' has already started`);
+    }
+    const player = this.addPlayerToRoom(room, name);
+    room.lastActiveAt = this.now();
+    return { playerId: player.id, seatToken: player.seatToken };
+  }
+
+  reconnect(seatToken: string): ReconnectResult {
+    if (typeof seatToken !== 'string' || seatToken.length === 0) {
+      throw new RoomError('invalid-token', 'Invalid seat token');
+    }
+    const entry = this.seatIndex.get(seatToken);
+    if (!entry) {
+      throw new RoomError('invalid-token', 'Unknown seat token');
+    }
+    const room = this.rooms.get(entry.code);
+    if (!room) {
+      this.seatIndex.delete(seatToken);
+      throw new RoomError('invalid-token', 'Room no longer exists');
+    }
+    const player = room.players.find((p) => p.id === entry.playerId);
+    if (!player) {
+      this.seatIndex.delete(seatToken);
+      throw new RoomError('invalid-token', 'Player no longer in room');
+    }
+    player.connected = true;
+    room.lastActiveAt = this.now();
+    return { code: room.code, playerId: player.id };
+  }
+
+  setConnected(code: string, playerId: PlayerId, connected: boolean): void {
+    const room = this.getRoom(code);
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) {
+      throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+    }
+    player.connected = connected;
+    room.lastActiveAt = this.now();
+  }
+
+  start(code: string, playerId: PlayerId): void {
+    const room = this.getRoom(code);
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) {
+      throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+    }
+    if (room.hostId !== playerId) {
+      throw new RoomError('not-host', 'Only the host can start the game');
+    }
+    if (room.started) {
+      throw new RoomError('already-started', `Room '${room.code}' has already started`);
+    }
+    if (room.players.length < room.plugin.minPlayers) {
+      throw new RoomError(
+        'not-enough-players',
+        `Game '${room.gameId}' requires at least ${room.plugin.minPlayers} players`,
+      );
+    }
+
+    const seed = this.generateHexToken(SEED_BYTES);
+    const playerIds = room.players.map((p) => p.id);
+    let initialState: unknown;
+    try {
+      initialState = room.plugin.init(seed, room.config as never, playerIds);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to initialize game';
+      throw new RoomError('invalid-config', message);
+    }
+
+    room.seed = seed;
+    room.state = initialState;
+    room.started = true;
+    room.version = 0;
+    room.lastActiveAt = this.now();
+  }
+
+  submit(code: string, playerId: PlayerId, action: unknown, expectedVersion: number): SubmitResult {
+    const normalized = normalizeCode(code);
+    const room = this.rooms.get(normalized);
+    if (!room) {
+      throw new RoomError('not-in-room', `Room '${normalized}' not found`);
+    }
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) {
+      throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+    }
+    if (!room.started || room.seed === null) {
+      throw new RoomError('not-started', `Room '${room.code}' has not started`);
+    }
+    if (room.plugin.isTerminal(room.state as never)) {
+      throw new RoomError('over', `Game in room '${room.code}' is already over`);
+    }
+    if (expectedVersion !== room.version) {
+      throw new RoomError(
+        'stale',
+        `Expected version ${room.version}, got ${String(expectedVersion)}`,
+      );
+    }
+
+    if (
+      action !== null &&
+      typeof action === 'object' &&
+      'type' in action &&
+      typeof (action as { type: unknown }).type === 'string' &&
+      (action as { type: string }).type.startsWith('system/')
+    ) {
+      throw new RoomError('invalid', 'Players cannot submit system actions');
+    }
+
+    const ctx: Ctx = {
+      seed: room.seed,
+      step: room.version,
+      at: this.now(),
+    };
+
+    const verdict = room.plugin.validate(room.state as never, action as never, playerId, ctx);
+    if (!verdict.ok) {
+      throw new RoomError('invalid', verdict.reason);
+    }
+
+    room.state = room.plugin.apply(room.state as never, action as never, playerId, ctx);
+    room.version += 1;
+    room.lastActiveAt = ctx.at;
+    return { version: room.version };
+  }
+
+  lobbyInfo(code: string): LobbyInfo {
+    const room = this.getRoom(code);
+    return {
+      code: room.code,
+      gameId: room.gameId,
+      host: room.hostId,
+      started: room.started,
+      version: room.version,
+      players: room.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        connected: p.connected,
+      })),
+    };
+  }
+
+  viewFor(code: string, playerId: PlayerId): ViewResult {
+    const room = this.getRoom(code);
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) {
+      throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+    }
+    if (!room.started) {
+      throw new RoomError('not-started', `Room '${room.code}' has not started`);
+    }
+    return {
+      version: room.version,
+      view: room.plugin.viewFor(room.state as never, playerId),
+    };
+  }
+
+  sweepIdle(): number {
+    const cutoff = this.now() - this.idleMs;
+    let swept = 0;
+    for (const [code, room] of this.rooms) {
+      if (room.lastActiveAt <= cutoff) {
+        for (const player of room.players) {
+          this.seatIndex.delete(player.seatToken);
+        }
+        this.rooms.delete(code);
+        swept += 1;
+      }
+    }
+    return swept;
+  }
+}

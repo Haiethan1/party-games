@@ -1,0 +1,309 @@
+import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
+import { RoomError, RoomManager, TokenBucket, type PluginRegistry } from '@party-games/platform';
+import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
+import { defaultRegistry } from './registry.js';
+
+const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
+const SWEEP_INTERVAL_MS = 60_000;
+
+export const ROOM_RATE_LIMIT_CAPACITY = 5;
+export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
+
+export interface CreateServerOptions {
+  port?: number | undefined;
+  registry?: PluginRegistry | undefined;
+  now?: (() => number) | undefined;
+  maxRooms?: number | undefined;
+}
+
+export interface ServerInstance {
+  io: SocketIOServer;
+  httpServer: HttpServer;
+  manager: RoomManager;
+  close(): Promise<void>;
+}
+
+interface SocketBinding {
+  code: string;
+  playerId: string;
+}
+
+export type AckError = {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+  };
+};
+
+export type AckResult<T extends Record<string, unknown> = Record<string, never>> =
+  ({ ok: true } & T) | AckError;
+
+function parseAllowedOrigins(raw: string | undefined): string[] {
+  if (!raw) {
+    return [];
+  }
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function assertPlainObject(value: unknown): Record<string, unknown> {
+  if (!isPlainObject(value)) {
+    throw new RoomError('invalid-payload', 'Payload must be an object');
+  }
+  return value;
+}
+
+function toErrorAck(err: unknown): AckError {
+  if (err instanceof RoomError) {
+    return { ok: false, error: { code: err.code, message: err.message } };
+  }
+  const message = err instanceof Error ? err.message : 'Unexpected server error';
+  return { ok: false, error: { code: 'internal', message } };
+}
+
+function sendAck(ack: unknown, response: AckResult<Record<string, unknown>>): void {
+  if (typeof ack === 'function') {
+    (ack as (res: AckResult<Record<string, unknown>>) => void)(response);
+  }
+}
+
+/** Creates and starts the Socket.IO room server. */
+export async function createServer(opts: CreateServerOptions = {}): Promise<ServerInstance> {
+  const port = opts.port ?? 0;
+  const registry = opts.registry ?? defaultRegistry;
+  const now = opts.now ?? (() => Date.now());
+  const manager = new RoomManager(registry, {
+    now,
+    ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
+  });
+
+  const httpServer = createHttpServer();
+  const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
+  const ioOptions: Partial<ServerOptions> = {
+    maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
+    ...(allowedOrigins.length > 0 ? { cors: { origin: allowedOrigins } } : {}),
+  };
+  const io = new SocketIOServer(httpServer, ioOptions);
+
+  const bindings = new Map<string, SocketBinding>();
+
+  const emitRoomUpdate = (code: string): void => {
+    const info = manager.lobbyInfo(code);
+    const roomChannel = `room:${code}`;
+    const socketIds = io.sockets.adapter.rooms.get(roomChannel);
+    if (!socketIds) {
+      return;
+    }
+    for (const socketId of socketIds) {
+      const target = io.sockets.sockets.get(socketId);
+      const binding = bindings.get(socketId);
+      if (!target || !binding || binding.code !== code) {
+        continue;
+      }
+      target.emit('room:state', info);
+      if (info.started) {
+        const viewPayload = manager.viewFor(code, binding.playerId);
+        target.emit('game:view', viewPayload);
+      }
+    }
+  };
+
+  const detachSocket = (socket: Socket, markDisconnected: boolean): void => {
+    const prev = bindings.get(socket.id);
+    if (!prev) {
+      return;
+    }
+    bindings.delete(socket.id);
+    void socket.leave(`room:${prev.code}`);
+    if (markDisconnected) {
+      try {
+        manager.setConnected(prev.code, prev.playerId, false);
+        emitRoomUpdate(prev.code);
+      } catch {
+        // Room may have already been swept.
+      }
+    }
+  };
+
+  const detachExistingSeatSocket = (
+    code: string,
+    playerId: string,
+    exceptSocketId: string,
+  ): void => {
+    for (const [socketId, existing] of bindings) {
+      if (socketId !== exceptSocketId && existing.code === code && existing.playerId === playerId) {
+        const oldSocket = io.sockets.sockets.get(socketId);
+        bindings.delete(socketId);
+        if (oldSocket) {
+          void oldSocket.leave(`room:${code}`);
+        }
+      }
+    }
+  };
+
+  io.on('connection', (socket) => {
+    const bucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
+    const roomBucket = new TokenBucket({
+      capacity: ROOM_RATE_LIMIT_CAPACITY,
+      refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
+      now,
+    });
+
+    socket.on('error', () => {
+      // Prevent unhandled socket error events from crashing the process.
+    });
+
+    socket.on('room:create', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!roomBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const body = assertPlainObject(payload);
+        if (typeof body['gameId'] !== 'string') {
+          throw new RoomError('invalid-payload', 'gameId must be a string');
+        }
+        if (typeof body['name'] !== 'string') {
+          throw new RoomError('invalid-payload', 'name must be a string');
+        }
+        const res = manager.createRoom(body['gameId'], body['name'], body['config']);
+        detachSocket(socket, true);
+        bindings.set(socket.id, { code: res.code, playerId: res.playerId });
+        void socket.join(`room:${res.code}`);
+        emitRoomUpdate(res.code);
+        sendAck(ack, { ok: true, ...res });
+      } catch (err) {
+        sendAck(ack, toErrorAck(err));
+      }
+    });
+
+    socket.on('room:join', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!roomBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const body = assertPlainObject(payload);
+        if (typeof body['code'] !== 'string') {
+          throw new RoomError('invalid-payload', 'code must be a string');
+        }
+        if (typeof body['name'] !== 'string') {
+          throw new RoomError('invalid-payload', 'name must be a string');
+        }
+        const normalizedCode = body['code'].trim().toUpperCase();
+        const res = manager.join(normalizedCode, body['name']);
+        detachSocket(socket, true);
+        bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
+        void socket.join(`room:${normalizedCode}`);
+        emitRoomUpdate(normalizedCode);
+        sendAck(ack, { ok: true, code: normalizedCode, ...res });
+      } catch (err) {
+        sendAck(ack, toErrorAck(err));
+      }
+    });
+
+    socket.on('room:reconnect', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!roomBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const body = assertPlainObject(payload);
+        if (typeof body['seatToken'] !== 'string') {
+          throw new RoomError('invalid-payload', 'seatToken must be a string');
+        }
+        const res = manager.reconnect(body['seatToken']);
+        const prev = bindings.get(socket.id);
+        const isSameSeat = prev?.code === res.code && prev?.playerId === res.playerId;
+        if (!isSameSeat) {
+          detachSocket(socket, true);
+        }
+        detachExistingSeatSocket(res.code, res.playerId, socket.id);
+        bindings.set(socket.id, { code: res.code, playerId: res.playerId });
+        void socket.join(`room:${res.code}`);
+        emitRoomUpdate(res.code);
+        sendAck(ack, { ok: true, ...res });
+      } catch (err) {
+        sendAck(ack, toErrorAck(err));
+      }
+    });
+
+    socket.on('room:start', (payload: unknown, ack?: unknown) => {
+      const actualAck = typeof payload === 'function' && ack === undefined ? payload : ack;
+      try {
+        if (payload !== undefined && typeof payload !== 'function') {
+          assertPlainObject(payload);
+        }
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        manager.start(binding.code, binding.playerId);
+        emitRoomUpdate(binding.code);
+        sendAck(actualAck, { ok: true });
+      } catch (err) {
+        sendAck(actualAck, toErrorAck(err));
+      }
+    });
+
+    socket.on('game:action', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!bucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        const body = assertPlainObject(payload);
+        const expectedVersion = body['expectedVersion'];
+        if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
+          throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
+        }
+        const res = manager.submit(binding.code, binding.playerId, body['action'], expectedVersion);
+        emitRoomUpdate(binding.code);
+        sendAck(ack, { ok: true, version: res.version });
+      } catch (err) {
+        sendAck(ack, toErrorAck(err));
+      }
+    });
+
+    socket.on('disconnect', () => {
+      detachSocket(socket, true);
+    });
+  });
+
+  const sweepTimer = setInterval(() => {
+    manager.sweepIdle();
+  }, SWEEP_INTERVAL_MS);
+  sweepTimer.unref();
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => {
+      httpServer.off('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      httpServer.off('error', onError);
+      resolve();
+    };
+    httpServer.once('error', onError);
+    httpServer.once('listening', onListening);
+    httpServer.listen(port);
+  });
+
+  const close = async (): Promise<void> => {
+    clearInterval(sweepTimer);
+    await new Promise<void>((resolve) => {
+      void io.close(() => {
+        resolve();
+      });
+    });
+  };
+
+  return { io, httpServer, manager, close };
+}

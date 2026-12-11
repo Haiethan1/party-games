@@ -1,0 +1,398 @@
+import { challenge24, solve, type Challenge24View } from '@party-games/challenge24';
+import type { Ctx, GamePlugin } from '@party-games/game-kit';
+import { describe, expect, it } from 'vitest';
+import { RoomError, RoomManager } from './rooms.js';
+
+const ALLOWED_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/;
+
+function makeCounterRandomBytes(start = 0): (n: number) => Uint8Array {
+  let counter = start;
+  return (n: number) => {
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      out[i] = (counter + i) & 0xff;
+    }
+    counter += n;
+    return out;
+  };
+}
+
+describe('RoomManager', () => {
+  it('creates rooms with 4-letter codes (no I/O) and 16-byte hex seat tokens', () => {
+    const manager = new RoomManager({ challenge24 });
+    const created = manager.createRoom('challenge24', '  Alice  ');
+
+    expect(created.code).toMatch(ALLOWED_CODE_RE);
+    expect(created.code).not.toContain('I');
+    expect(created.code).not.toContain('O');
+    expect(created.seatToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(created.playerId).toBe('p1');
+
+    const info = manager.lobbyInfo(created.code);
+    expect(info).toEqual({
+      code: created.code,
+      gameId: 'challenge24',
+      host: 'p1',
+      started: false,
+      version: 0,
+      players: [{ id: 'p1', name: 'Alice', connected: true }],
+    });
+  });
+
+  it('handles code collisions deterministically with injected randomBytes', () => {
+    const sequence = [
+      new Uint8Array([0, 0, 0, 0]), // AAAA
+      new Uint8Array(16).fill(0x11), // host seat token 1
+      new Uint8Array([0, 0, 0, 0]), // collides AAAA
+      new Uint8Array([1, 2, 3, 4]), // BCDE
+      new Uint8Array(16).fill(0x22), // host seat token 2
+    ];
+    let idx = 0;
+    const manager = new RoomManager(
+      { challenge24 },
+      { randomBytes: () => sequence[idx++] ?? new Uint8Array(16) },
+    );
+
+    const r1 = manager.createRoom('challenge24', 'Alice');
+    const r2 = manager.createRoom('challenge24', 'Bob');
+    expect(r1.code).toBe('AAAA');
+    expect(r2.code).toBe('BCDE');
+  });
+
+  it('produces identical rooms and games given identical injected randomBytes and clock', () => {
+    const makeAndPlay = () => {
+      let nowMs = 1_700_000_000_000;
+      const manager = new RoomManager(
+        { challenge24 },
+        { now: () => nowMs, randomBytes: makeCounterRandomBytes(7) },
+      );
+      const host = manager.createRoom('challenge24', 'Alice', { rounds: 2 });
+      const guest = manager.join(host.code, 'Bob');
+      nowMs += 500;
+      manager.start(host.code, host.playerId);
+      return {
+        host,
+        guest,
+        lobby: manager.lobbyInfo(host.code),
+        view: manager.viewFor(host.code, host.playerId),
+      };
+    };
+
+    expect(makeAndPlay()).toEqual(makeAndPlay());
+  });
+
+  it('validates createRoom, join, reconnect, and start error cases', () => {
+    const manager = new RoomManager({ challenge24 });
+
+    expect(() => manager.createRoom('unknown', 'Alice')).toThrow(RoomError);
+    try {
+      manager.createRoom('unknown', 'Alice');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('unknown-game');
+    }
+
+    expect(() => manager.createRoom('challenge24', '   ')).toThrow(RoomError);
+    expect(() => manager.createRoom('challenge24', 'x'.repeat(21))).toThrow(RoomError);
+
+    const host = manager.createRoom('challenge24', 'Alice', { rounds: 1 });
+    expect(() => manager.join('ZZZZ', 'Bob')).toThrow(RoomError);
+    expect(() => manager.join(host.code, '   ')).toThrow(RoomError);
+    expect(() => manager.join(host.code, ' Alice ')).toThrow(RoomError);
+
+    // Start requires >= minPlayers (2)
+    try {
+      manager.start(host.code, host.playerId);
+      expect.fail('Expected not-enough-players error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('not-enough-players');
+    }
+
+    const p2 = manager.join(host.code, 'Bob');
+    // Only host can start
+    try {
+      manager.start(host.code, p2.playerId);
+      expect.fail('Expected not-host error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('not-host');
+    }
+
+    // Fill up to maxPlayers (8) then reject 9th
+    for (let i = 3; i <= 8; i++) {
+      manager.join(host.code, `Player${i}`);
+    }
+    try {
+      manager.join(host.code, 'Player9');
+      expect.fail('Expected room-full error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('room-full');
+    }
+
+    // Reconnect errors
+    try {
+      manager.reconnect('deadbeef'.repeat(4));
+      expect.fail('Expected invalid-token error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('invalid-token');
+    }
+
+    manager.start(host.code, host.playerId);
+    // Double start rejected
+    try {
+      manager.start(host.code, host.playerId);
+      expect.fail('Expected already-started error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('already-started');
+    }
+  });
+
+  it('rejects join after game has started', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+
+    try {
+      manager.join(host.code, 'Charlie');
+      expect.fail('Expected already-started error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('already-started');
+    }
+  });
+
+  it('handles setConnected and reconnect seat restoration', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const guest = manager.join(host.code, 'Bob');
+
+    manager.setConnected(host.code, guest.playerId, false);
+    expect(
+      manager.lobbyInfo(host.code).players.find((p) => p.id === guest.playerId)?.connected,
+    ).toBe(false);
+
+    const reconnected = manager.reconnect(guest.seatToken);
+    expect(reconnected).toEqual({ code: host.code, playerId: guest.playerId });
+    expect(
+      manager.lobbyInfo(host.code).players.find((p) => p.id === guest.playerId)?.connected,
+    ).toBe(true);
+  });
+
+  it('enforces submit preconditions, stale version, validation, Ctx, and terminal over', () => {
+    const observedCtx: Ctx[] = [];
+    const spyPlugin: GamePlugin<
+      { step: number; over: boolean },
+      { type: 'step' },
+      { step: number }
+    > = {
+      id: 'spy',
+      minPlayers: 2,
+      maxPlayers: 4,
+      init: () => ({ step: 0, over: false }),
+      validate: (state, action, _actor, ctx) => {
+        observedCtx.push(ctx);
+        if (state.over) return { ok: false, reason: 'over' };
+        return action.type === 'step' ? { ok: true } : { ok: false, reason: 'bad type' };
+      },
+      apply: (state) => ({ step: state.step + 1, over: true }),
+      legalActions: (state) => (state.over ? [] : [{ type: 'step' }]),
+      isTerminal: (state) => state.over,
+      viewFor: (state) => ({ step: state.step }),
+      settle: () => ({ p1: 0, p2: 0 }),
+      secretsOf: () => [],
+    };
+
+    let nowMs = 5_000;
+    const manager = new RoomManager(
+      { spy: spyPlugin },
+      { now: () => nowMs, randomBytes: makeCounterRandomBytes(1) },
+    );
+
+    const host = manager.createRoom('spy', 'Alice');
+    const guest = manager.join(host.code, 'Bob');
+
+    // Before start
+    try {
+      manager.submit(host.code, host.playerId, { type: 'step' }, 0);
+      expect.fail('Expected not-started');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('not-started');
+    }
+
+    manager.start(host.code, host.playerId);
+
+    // Not in room
+    try {
+      manager.submit(host.code, 'outsider', { type: 'step' }, 0);
+      expect.fail('Expected not-in-room');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('not-in-room');
+    }
+
+    // Stale version
+    try {
+      manager.submit(host.code, host.playerId, { type: 'step' }, 1);
+      expect.fail('Expected stale');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('stale');
+    }
+
+    // Invalid action
+    try {
+      manager.submit(host.code, host.playerId, { type: 'nope' }, 0);
+      expect.fail('Expected invalid');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('invalid');
+    }
+
+    // System action rejected from players
+    try {
+      manager.submit(host.code, host.playerId, { type: 'system/timeout' }, 0);
+      expect.fail('Expected invalid');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('invalid');
+    }
+
+    // Valid submit passes Ctx with seed, step: 0, at: now()
+    nowMs = 9_999;
+    const res = manager.submit(host.code, guest.playerId, { type: 'step' }, 0);
+    expect(res).toEqual({ version: 1 });
+    const lastCtx = observedCtx[observedCtx.length - 1];
+    expect(lastCtx?.step).toBe(0);
+    expect(lastCtx?.at).toBe(9_999);
+    expect(lastCtx?.seed).toMatch(/^[0-9a-f]{32}$/);
+
+    // Game is now over
+    try {
+      manager.submit(host.code, host.playerId, { type: 'step' }, 1);
+      expect.fail('Expected over');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('over');
+    }
+  });
+
+  it('plays a full challenge24 game and never leaks the seed in any public return value', () => {
+    const manager = new RoomManager({ challenge24 });
+    const created = manager.createRoom('challenge24', 'Alice', { rounds: 2 });
+    const joined = manager.join(created.code, 'Bob');
+    manager.setConnected(created.code, joined.playerId, false);
+    const reconnected = manager.reconnect(joined.seatToken);
+    manager.start(created.code, created.playerId);
+
+    // Read seed from manager internals purely to verify zero-leak invariant
+    const internalRooms = (manager as unknown as { rooms: Map<string, { seed: string | null }> })
+      .rooms;
+    const seed = internalRooms.get(created.code)?.seed;
+    expect(seed).toMatch(/^[0-9a-f]{32}$/);
+
+    const lobbyBefore = manager.lobbyInfo(created.code);
+    const view0 = manager.viewFor(created.code, created.playerId);
+    const hand0 = (view0.view as Challenge24View).hand;
+    const expr0 = solve(hand0);
+    expect(expr0).not.toBeNull();
+
+    const submit1 = manager.submit(
+      created.code,
+      created.playerId,
+      { type: 'answer', expression: expr0 as string },
+      view0.version,
+    );
+    expect(submit1).toEqual({ version: 1 });
+
+    // Stale submit with old version 0 fails
+    try {
+      manager.submit(
+        created.code,
+        joined.playerId,
+        { type: 'answer', expression: expr0 as string },
+        0,
+      );
+      expect.fail('Expected stale version error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('stale');
+    }
+
+    const view1 = manager.viewFor(created.code, joined.playerId);
+    const hand1 = (view1.view as Challenge24View).hand;
+    const expr1 = solve(hand1);
+    expect(expr1).not.toBeNull();
+
+    const submit2 = manager.submit(
+      created.code,
+      joined.playerId,
+      { type: 'answer', expression: expr1 as string },
+      view1.version,
+    );
+    expect(submit2).toEqual({ version: 2 });
+
+    const finalView = manager.viewFor(created.code, created.playerId);
+    expect((finalView.view as Challenge24View).over).toBe(true);
+    const lobbyAfter = manager.lobbyInfo(created.code);
+    const swept = manager.sweepIdle();
+
+    const publicPayloads: unknown[] = [
+      created,
+      joined,
+      reconnected,
+      lobbyBefore,
+      view0,
+      submit1,
+      view1,
+      submit2,
+      finalView,
+      lobbyAfter,
+      swept,
+    ];
+    for (const payload of publicPayloads) {
+      expect(JSON.stringify(payload)).not.toContain(seed as string);
+    }
+  });
+
+  it('sweeps idle rooms and invalidates their seat tokens', () => {
+    let nowMs = 1_000;
+    const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
+    const r1 = manager.createRoom('challenge24', 'Alice');
+    nowMs = 6_000;
+    const r2 = manager.createRoom('challenge24', 'Bob');
+
+    // At 11_000, r1 (lastActiveAt=1_000) is idle (10_000ms), r2 (lastActiveAt=6_000) is active (5_000ms)
+    nowMs = 11_000;
+    expect(manager.sweepIdle()).toBe(1);
+    expect(() => manager.lobbyInfo(r1.code)).toThrow(RoomError);
+    expect(() => manager.reconnect(r1.seatToken)).toThrow(RoomError);
+    expect(manager.lobbyInfo(r2.code).code).toBe(r2.code);
+  });
+
+  it('caps total rooms at maxRooms (default 500) and throws server-full until swept', () => {
+    let nowMs = 1_000;
+    const capped = new RoomManager(
+      { challenge24 },
+      { now: () => nowMs, idleMs: 5_000, maxRooms: 2 },
+    );
+    capped.createRoom('challenge24', 'Alice');
+    capped.createRoom('challenge24', 'Bob');
+
+    try {
+      capped.createRoom('challenge24', 'Charlie');
+      expect.fail('Expected server-full error');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RoomError);
+      expect((err as RoomError).code).toBe('server-full');
+    }
+
+    nowMs = 6_000;
+    expect(capped.sweepIdle()).toBe(2);
+    expect(capped.createRoom('challenge24', 'Charlie').code).toMatch(ALLOWED_CODE_RE);
+
+    // Default maxRooms is 500
+    const defaultManager = new RoomManager({ challenge24 });
+    for (let i = 0; i < 500; i++) {
+      defaultManager.createRoom('challenge24', `Host${i}`);
+    }
+    try {
+      defaultManager.createRoom('challenge24', 'Overflow');
+      expect.fail('Expected default 500 room cap');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RoomError);
+      expect((err as RoomError).code).toBe('server-full');
+    }
+  });
+});

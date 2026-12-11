@@ -1,0 +1,14 @@
+{
+  "name": "@party-games/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@party-games/challenge24": "workspace:*",
+    "@party-games/platform": "workspace:*",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}
