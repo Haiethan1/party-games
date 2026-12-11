@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+.git
+.env*
+!.env.example
+.vitest
+**/.vitest
+dist
+**/dist
+apps/web/e2e/screenshots
+test-results
+**/test-results
+playwright-report
+**/playwright-report
+.review-tmp
+*.log

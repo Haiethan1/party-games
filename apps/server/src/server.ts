@@ -84,7 +84,16 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
   });
 
-  const httpServer = createHttpServer();
+  const httpServer = createHttpServer((req, res) => {
+    const pathname = (req.url ?? '').split('?')[0];
+    if (req.method === 'GET' && pathname === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('ok');
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  });
   const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
   const ioOptions: Partial<ServerOptions> = {
     maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
