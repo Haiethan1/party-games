@@ -9,6 +9,7 @@ scripts/hooks/** @Haiethan1
 packages/verify/src/analyze.ts @Haiethan1
 packages/verify/src/test-weakening.ts @Haiethan1
 packages/verify/src/protected-paths.ts @Haiethan1
+packages/verify/src/protected-paths.test.ts @Haiethan1
 packages/verify/src/review-pr.ts @Haiethan1
 packages/verify/src/review-pr.test.ts @Haiethan1
 REVIEW.md @Haiethan1

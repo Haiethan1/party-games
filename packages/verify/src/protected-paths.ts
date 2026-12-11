@@ -63,7 +63,51 @@ export function matchProtected(files: string[], globs: string[]): string[] {
   return matched;
 }
 
+export const USAGE = 'Usage: tsx packages/verify/src/protected-paths.ts [--label <pr-number>]';
+
+export type CliParseResult =
+  { ok: true; prNumber: string | undefined } | { ok: false; error: string };
+
+export interface ProtectedPathsDeps {
+  readGlobs: () => string[];
+  readFiles: () => string[];
+  labelAndComment: (prNumber: string, matches: string[]) => void;
+  log: (line: string) => void;
+  error: (line: string) => void;
+}
+
+/**
+ * Parse CLI arguments for `protected-paths`.
+ * Accepts optional `--label <pr-number>` (with optional leading `--`).
+ */
+export function parseCliArgs(rawArgs: string[]): CliParseResult {
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
+
+  try {
+    const parsed = parseArgs({
+      args,
+      options: {
+        label: { type: 'string' },
+      },
+      strict: true,
+    });
+    const prNumber = parsed.values.label;
+    if (prNumber !== undefined && !/^\d+$/.test(prNumber)) {
+      return { ok: false, error: `Invalid --label value "${prNumber}": expected a PR number.` };
+    }
+    return { ok: true, prNumber };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
+
 function labelAndCommentPr(prNumber: string, matches: string[]): void {
+  execFileSync('gh', ['label', 'create', 'needs-human', '--color', 'd93f0b', '--force'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+
   execFileSync('gh', ['pr', 'edit', prNumber, '--add-label', 'needs-human'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -103,42 +147,46 @@ function labelAndCommentPr(prNumber: string, matches: string[]): void {
   }
 }
 
-function main(): number {
-  const rawArgs = process.argv.slice(2);
-  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
-
-  let prNumber: string | undefined;
-  try {
-    const parsed = parseArgs({
-      args,
-      options: {
-        label: { type: 'string' },
-      },
-      strict: true,
-    });
-    prNumber = parsed.values.label;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Invalid arguments: ${message}`);
-    return 0;
-  }
-
+function defaultDeps(): ProtectedPathsDeps {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const globsPath = path.resolve(here, '../../../.github/protected-paths.txt');
-  const globs = readFileSync(globsPath, 'utf8').split(/\r?\n/);
-  const files = readFileSync(0, 'utf8').split(/\r?\n/);
+  return {
+    readGlobs: () => readFileSync(globsPath, 'utf8').split(/\r?\n/),
+    readFiles: () => readFileSync(0, 'utf8').split(/\r?\n/),
+    labelAndComment: labelAndCommentPr,
+    log: (line) => console.log(line),
+    error: (line) => console.error(line),
+  };
+}
 
-  const matches = matchProtected(files, globs);
-  for (const file of matches) {
-    console.log(file);
+/**
+ * CLI entrypoint returning exit code: 0 on success, 1 on PR label/comment failure, 2 on bad args.
+ */
+export function main(
+  rawArgs = process.argv.slice(2),
+  deps: ProtectedPathsDeps = defaultDeps(),
+): number {
+  const parsed = parseCliArgs(rawArgs);
+  if (!parsed.ok) {
+    deps.error(`Invalid arguments: ${parsed.error}`);
+    deps.error(USAGE);
+    return 2;
   }
 
-  if (matches.length > 0 && prNumber) {
+  const globs = deps.readGlobs();
+  const files = deps.readFiles();
+  const matches = matchProtected(files, globs);
+  for (const file of matches) {
+    deps.log(file);
+  }
+
+  if (matches.length > 0 && parsed.prNumber) {
     try {
-      labelAndCommentPr(prNumber, matches);
+      deps.labelAndComment(parsed.prNumber, matches);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error(`Warning: failed to label/comment PR #${prNumber}: ${message}`);
+      deps.error(`Failed to label/comment PR #${parsed.prNumber}: ${message}`);
+      return 1;
     }
   }
 

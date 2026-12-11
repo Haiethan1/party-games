@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { matchProtected } from './protected-paths.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  main,
+  matchProtected,
+  parseCliArgs,
+  USAGE,
+  type ProtectedPathsDeps,
+} from './protected-paths.js';
 
 describe('matchProtected', () => {
   it('matches ** across nested directories', () => {
@@ -82,5 +88,94 @@ describe('matchProtected', () => {
   it('returns empty array when no files match or globs are empty', () => {
     expect(matchProtected(['src/index.ts', 'README.md'], ['.github/**'])).toEqual([]);
     expect(matchProtected(['REVIEW.md'], ['# only a comment', ''])).toEqual([]);
+  });
+});
+
+describe('parseCliArgs', () => {
+  it('parses empty args and --label with a numeric PR number', () => {
+    expect(parseCliArgs([])).toEqual({ ok: true, prNumber: undefined });
+    expect(parseCliArgs(['--'])).toEqual({ ok: true, prNumber: undefined });
+    expect(parseCliArgs(['--label', '42'])).toEqual({ ok: true, prNumber: '42' });
+    expect(parseCliArgs(['--', '--label', '108'])).toEqual({ ok: true, prNumber: '108' });
+  });
+
+  it('rejects unknown flags, positional args, missing --label value, and non-numeric PR numbers', () => {
+    expect(parseCliArgs(['--unknown']).ok).toBe(false);
+    expect(parseCliArgs(['extra-positional']).ok).toBe(false);
+    expect(parseCliArgs(['--label']).ok).toBe(false);
+    expect(parseCliArgs(['--label', '']).ok).toBe(false);
+    expect(parseCliArgs(['--label', 'abc']).ok).toBe(false);
+  });
+});
+
+describe('main', () => {
+  function makeDeps(overrides: Partial<ProtectedPathsDeps> = {}) {
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const labelAndComment = vi.fn();
+    const deps: ProtectedPathsDeps = {
+      readGlobs: () => ['.github/**'],
+      readFiles: () => ['.github/CODEOWNERS', 'README.md'],
+      labelAndComment,
+      log: (line) => logs.push(line),
+      error: (line) => errors.push(line),
+      ...overrides,
+    };
+    return { deps, logs, errors, labelAndComment };
+  }
+
+  it('exits 2 with usage message on invalid CLI args without reading files', () => {
+    const readFiles = vi.fn(() => []);
+    const { deps, errors } = makeDeps({ readFiles });
+
+    const code = main(['--bogus'], deps);
+
+    expect(code).toBe(2);
+    expect(readFiles).not.toHaveBeenCalled();
+    expect(errors.some((line) => line.includes(USAGE))).toBe(true);
+  });
+
+  it('exits 0 when protected paths match and no --label is provided', () => {
+    const { deps, logs, labelAndComment } = makeDeps();
+
+    const code = main([], deps);
+
+    expect(code).toBe(0);
+    expect(logs).toEqual(['.github/CODEOWNERS']);
+    expect(labelAndComment).not.toHaveBeenCalled();
+  });
+
+  it('exits 0 when no paths match even with --label', () => {
+    const { deps, logs, labelAndComment } = makeDeps({
+      readFiles: () => ['README.md'],
+    });
+
+    const code = main(['--label', '15'], deps);
+
+    expect(code).toBe(0);
+    expect(logs).toEqual([]);
+    expect(labelAndComment).not.toHaveBeenCalled();
+  });
+
+  it('exits 0 when labeling and commenting succeed', () => {
+    const { deps, labelAndComment } = makeDeps();
+
+    const code = main(['--label', '15'], deps);
+
+    expect(code).toBe(0);
+    expect(labelAndComment).toHaveBeenCalledWith('15', ['.github/CODEOWNERS']);
+  });
+
+  it('exits 1 when labeling or commenting fails', () => {
+    const { deps, errors } = makeDeps({
+      labelAndComment: () => {
+        throw new Error('gh failed');
+      },
+    });
+
+    const code = main(['--label', '15'], deps);
+
+    expect(code).toBe(1);
+    expect(errors.some((line) => line.includes('PR #15') && line.includes('gh failed'))).toBe(true);
   });
 });

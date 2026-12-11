@@ -28,8 +28,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           if ! test -f packages/verify/src/protected-paths.ts; then
             echo "::notice::packages/verify/src/protected-paths.ts not found on base branch (${{ github.base_ref }}); skipping check."
             exit 0
           fi
-          gh pr diff "$PR" --name-only | pnpm -s exec tsx packages/verify/src/protected-paths.ts --label "$PR"
+          changed_files="$(gh pr diff "$PR" --name-only)"
+          printf '%s\n' "$changed_files" | pnpm -s exec tsx packages/verify/src/protected-paths.ts --label "$PR"

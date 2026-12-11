@@ -11,6 +11,7 @@ scripts/hooks/**
 packages/verify/src/analyze.ts
 packages/verify/src/test-weakening.ts
 packages/verify/src/protected-paths.ts
+packages/verify/src/protected-paths.test.ts
 packages/verify/src/review-pr.ts
 packages/verify/src/review-pr.test.ts
 REVIEW.md
