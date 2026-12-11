@@ -1,0 +1,280 @@
+import type { AddressInfo } from 'node:net';
+import { solve, type Challenge24View } from '@party-games/challenge24';
+import type { LobbyInfo } from '@party-games/platform';
+import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createServer, type AckError, type ServerInstance } from './server.js';
+
+interface ViewEvent {
+  version: number;
+  view: Challenge24View;
+}
+
+function serverUrl(server: ServerInstance): string {
+  const addr = server.httpServer.address() as AddressInfo;
+  return `http://127.0.0.1:${addr.port}`;
+}
+
+async function connectClient(url: string, captured: unknown[]): Promise<ClientSocket> {
+  const socket = createClient(url, {
+    transports: ['websocket'],
+    reconnection: false,
+  });
+  socket.onAny((_event, ...args) => {
+    captured.push(...args);
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.once('connect', () => resolve());
+    socket.once('connect_error', (err) => reject(err));
+  });
+  return socket;
+}
+
+async function emitAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+  return await new Promise<T>((resolve) => {
+    socket.emit(event, payload, (res: T) => resolve(res));
+  });
+}
+
+function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  if (predicate()) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      if (predicate()) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() - start > timeoutMs) {
+        clearInterval(timer);
+        reject(new Error('Timed out waiting for condition'));
+      }
+    }, 10);
+  });
+}
+
+describe('Socket.IO room server', () => {
+  const servers: ServerInstance[] = [];
+  const sockets: ClientSocket[] = [];
+
+  afterEach(async () => {
+    for (const s of sockets.splice(0)) {
+      if (s.connected) {
+        s.disconnect();
+      }
+      s.close();
+    }
+    for (const srv of servers.splice(0)) {
+      await srv.close();
+    }
+  });
+
+  it('plays a full challenge24 round, rejects stale/late-join, handles reconnect, and never leaks seed', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const url = serverUrl(srv);
+
+    const capturedAll: unknown[] = [];
+    const alice = await connectClient(url, capturedAll);
+    const bob = await connectClient(url, capturedAll);
+    sockets.push(alice, bob);
+
+    const aliceStates: LobbyInfo[] = [];
+    const aliceViews: ViewEvent[] = [];
+    const bobViews: ViewEvent[] = [];
+    alice.on('room:state', (info: LobbyInfo) => aliceStates.push(info));
+    alice.on('game:view', (view: ViewEvent) => aliceViews.push(view));
+    bob.on('game:view', (view: ViewEvent) => bobViews.push(view));
+
+    const createAck = await emitAck<{
+      ok: true;
+      code: string;
+      playerId: string;
+      seatToken: string;
+    }>(alice, 'room:create', { gameId: 'challenge24', name: 'Alice', config: { rounds: 2 } });
+    capturedAll.push(createAck);
+    expect(createAck.ok).toBe(true);
+    expect(createAck.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/);
+
+    const joinAck = await emitAck<{
+      ok: true;
+      code: string;
+      playerId: string;
+      seatToken: string;
+    }>(bob, 'room:join', { code: createAck.code, name: 'Bob' });
+    capturedAll.push(joinAck);
+    expect(joinAck.ok).toBe(true);
+
+    const startAck = await emitAck<{ ok: true }>(alice, 'room:start', {});
+    capturedAll.push(startAck);
+    expect(startAck.ok).toBe(true);
+
+    await waitForCondition(() => aliceViews.length >= 1 && bobViews.length >= 1);
+
+    // Read seed from manager internals to verify it is never leaked over the wire
+    const internalRooms = (
+      srv.manager as unknown as { rooms: Map<string, { seed: string | null }> }
+    ).rooms;
+    const seed = internalRooms.get(createAck.code)?.seed;
+    expect(seed).toMatch(/^[0-9a-f]{32}$/);
+
+    // Third client trying to join after start is rejected
+    const charlie = await connectClient(url, capturedAll);
+    sockets.push(charlie);
+    const lateJoinAck = await emitAck<AckError>(charlie, 'room:join', {
+      code: createAck.code,
+      name: 'Charlie',
+    });
+    capturedAll.push(lateJoinAck);
+    expect(lateJoinAck.ok).toBe(false);
+    expect(lateJoinAck.error.code).toBe('already-started');
+
+    // Solve round 0
+    const initialView = aliceViews[aliceViews.length - 1]!;
+    expect(initialView.version).toBe(0);
+    const expr0 = solve(initialView.view.hand);
+    expect(expr0).not.toBeNull();
+
+    const actionAck = await emitAck<{ ok: true; version: number }>(alice, 'game:action', {
+      action: { type: 'answer', expression: expr0 },
+      expectedVersion: initialView.version,
+    });
+    capturedAll.push(actionAck);
+    expect(actionAck.ok).toBe(true);
+    expect(actionAck.version).toBe(1);
+
+    await waitForCondition(() => aliceViews.some((v) => v.version === 1));
+
+    // Stale expectedVersion (0) is rejected
+    const staleAck = await emitAck<AckError>(bob, 'game:action', {
+      action: { type: 'answer', expression: expr0 },
+      expectedVersion: 0,
+    });
+    capturedAll.push(staleAck);
+    expect(staleAck.ok).toBe(false);
+    expect(staleAck.error.code).toBe('stale');
+
+    // Disconnect Bob and verify Alice sees connected flip to false
+    const statesBeforeDisconnect = aliceStates.length;
+    bob.disconnect();
+    await waitForCondition(
+      () =>
+        aliceStates.length > statesBeforeDisconnect &&
+        aliceStates[aliceStates.length - 1]?.players.find((p) => p.id === joinAck.playerId)
+          ?.connected === false,
+    );
+
+    // Reconnect Bob on a new socket using seatToken
+    const bobNew = await connectClient(url, capturedAll);
+    sockets.push(bobNew);
+    const bobNewViews: ViewEvent[] = [];
+    bobNew.on('game:view', (view: ViewEvent) => bobNewViews.push(view));
+
+    const statesBeforeReconnect = aliceStates.length;
+    const reconnectAck = await emitAck<{ ok: true; code: string; playerId: string }>(
+      bobNew,
+      'room:reconnect',
+      { seatToken: joinAck.seatToken },
+    );
+    capturedAll.push(reconnectAck);
+    expect(reconnectAck.ok).toBe(true);
+    expect(reconnectAck.code).toBe(createAck.code);
+    expect(reconnectAck.playerId).toBe(joinAck.playerId);
+
+    await waitForCondition(
+      () =>
+        bobNewViews.length >= 1 &&
+        aliceStates.length > statesBeforeReconnect &&
+        aliceStates[aliceStates.length - 1]?.players.find((p) => p.id === joinAck.playerId)
+          ?.connected === true,
+    );
+    expect(bobNewViews[bobNewViews.length - 1]?.version).toBe(1);
+
+    // Complete round 1 to reach terminal state
+    const view1 = bobNewViews[bobNewViews.length - 1]!;
+    const expr1 = solve(view1.view.hand);
+    expect(expr1).not.toBeNull();
+    const finishAck = await emitAck<{ ok: true; version: number }>(bobNew, 'game:action', {
+      action: { type: 'answer', expression: expr1 },
+      expectedVersion: view1.version,
+    });
+    capturedAll.push(finishAck);
+    expect(finishAck.ok).toBe(true);
+    expect(finishAck.version).toBe(2);
+
+    await waitForCondition(() => aliceViews.some((v) => v.version === 2));
+    expect(aliceViews[aliceViews.length - 1]?.view.over).toBe(true);
+
+    // Verify every captured message and ack payload never contains the game seed
+    expect(capturedAll.length).toBeGreaterThan(0);
+    for (const msg of capturedAll) {
+      expect(JSON.stringify(msg)).not.toContain(seed as string);
+    }
+  });
+
+  it('rate limits bursts of game:action and handles malformed or oversized payloads safely', async () => {
+    let nowMs = 1_000_000;
+    const srv = await createServer({ port: 0, now: () => nowMs });
+    servers.push(srv);
+    const url = serverUrl(srv);
+
+    const captured: unknown[] = [];
+    const alice = await connectClient(url, captured);
+    const bob = await connectClient(url, captured);
+    sockets.push(alice, bob);
+
+    // Malformed payloads return structured errors without crashing
+    const badCreate = await emitAck<AckError>(alice, 'room:create', 'not-an-object');
+    expect(badCreate.ok).toBe(false);
+    expect(badCreate.error.code).toBe('invalid-payload');
+
+    const createAck = await emitAck<{ ok: true; code: string }>(alice, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice',
+    });
+    expect(createAck.ok).toBe(true);
+    await emitAck(bob, 'room:join', { code: createAck.code, name: 'Bob' });
+    await emitAck(alice, 'room:start', {});
+
+    // Burst 25 game:action requests at fixed clock; capacity is 20 -> at least last 5 are rate-limited
+    const results = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        emitAck<AckError | { ok: true }>(alice, 'game:action', {
+          action: { type: 'answer', expression: '1+1+1+1' },
+          expectedVersion: 0,
+        }),
+      ),
+    );
+    const rateLimited = results.filter((r) => !r.ok && r.error.code === 'rate-limited');
+    expect(rateLimited.length).toBeGreaterThanOrEqual(5);
+
+    // Advance clock so bucket refills
+    nowMs += 1_000;
+    const afterRefill = await emitAck<AckError>(alice, 'game:action', {
+      action: { type: 'answer', expression: '1+1+1+1' },
+      expectedVersion: 0,
+    });
+    expect(afterRefill.error.code).toBe('invalid');
+
+    // Oversized payload (> 16KB) disconnects offending client without crashing server
+    const abusive = await connectClient(url, captured);
+    sockets.push(abusive);
+    const disconnectPromise = new Promise<void>((resolve) => {
+      abusive.once('disconnect', () => resolve());
+    });
+    abusive.emit('game:action', {
+      action: { type: 'answer', expression: 'x'.repeat(32 * 1024) },
+      expectedVersion: 0,
+    });
+    await disconnectPromise;
+
+    // Server remains healthy for existing clients
+    const pingAck = await emitAck<AckError>(bob, 'room:join', {
+      code: createAck.code,
+      name: 'Bob2',
+    });
+    expect(pingAck.ok).toBe(false);
+    expect(pingAck.error.code).toBe('already-started');
+  });
+});

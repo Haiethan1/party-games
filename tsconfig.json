@@ -3,6 +3,6 @@
   "compilerOptions": {
     "checkJs": false
   },
-  "include": ["packages/**/*.ts", "games/**/*.ts"],
+  "include": ["packages/**/*.ts", "apps/**/*.ts", "games/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }
