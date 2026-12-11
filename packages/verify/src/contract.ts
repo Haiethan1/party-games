@@ -1,0 +1,394 @@
+import {
+  createRng,
+  replay,
+  type Ctx,
+  type GamePlugin,
+  type GameRecord,
+  type PlayerId,
+  type SystemAction,
+} from '@party-games/game-kit';
+
+export type ContractFailure = {
+  code: string;
+  message: string;
+  seed?: string;
+};
+
+export interface ContractOptions {
+  /** Number of fuzz games; defaults to FUZZ_GAMES env var or 200. */
+  games?: number;
+  /** Maximum steps per fuzz game before reporting no-termination; defaults to 2000. */
+  maxSteps?: number;
+  config?: unknown;
+  playerCounts?: number[];
+}
+
+const MAX_FAILURES = 20;
+const BASE_TIMESTAMP_MS = 1_700_000_000_000;
+
+function defaultGamesCount(): number {
+  const raw = typeof process !== 'undefined' ? process.env['FUZZ_GAMES'] : undefined;
+  if (raw !== undefined) {
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return 200;
+}
+
+function resolvePlayerCounts(
+  minPlayers: number,
+  maxPlayers: number,
+  explicit?: number[],
+): number[] {
+  if (explicit && explicit.length > 0) {
+    return explicit;
+  }
+  if (maxPlayers - minPlayers <= 10) {
+    const counts: number[] = [];
+    for (let c = minPlayers; c <= maxPlayers; c++) {
+      counts.push(c);
+    }
+    return counts;
+  }
+  const mid = Math.floor((minPlayers + maxPlayers) / 2);
+  return Array.from(new Set([minPlayers, mid, maxPlayers]));
+}
+
+function makePlayers(count: number): PlayerId[] {
+  return Array.from({ length: count }, (_, idx) => `p${idx + 1}`);
+}
+
+function makeOutsiderId(players: readonly PlayerId[]): PlayerId {
+  let candidate = '__outsider__';
+  while (players.includes(candidate)) {
+    candidate += '_';
+  }
+  return candidate;
+}
+
+/**
+ * Pure contract checker for GamePlugin implementations.
+ * Runs deterministic checks and seeded fuzz games without importing any test runner.
+ */
+export function checkPlugin<State, Action extends { type: string }, View, Config = unknown>(
+  plugin: GamePlugin<State, Action, View, Config>,
+  opts?: ContractOptions,
+): ContractFailure[] {
+  const games = opts?.games ?? defaultGamesCount();
+  const maxSteps = opts?.maxSteps ?? 2000;
+  const counts = resolvePlayerCounts(plugin.minPlayers, plugin.maxPlayers, opts?.playerCounts);
+  const config = opts?.config as Config;
+  const failures: ContractFailure[] = [];
+
+  const recordFailure = (code: string, message: string, seed: string): boolean => {
+    if (failures.length < MAX_FAILURES) {
+      failures.push({ code, message, seed });
+    }
+    return failures.length >= MAX_FAILURES;
+  };
+
+  for (let g = 0; g < games; g++) {
+    if (failures.length >= MAX_FAILURES) {
+      break;
+    }
+
+    const seed = `fuzz-${g}`;
+    const rng = createRng(seed);
+    const playerCount = counts[g % counts.length] ?? plugin.minPlayers;
+    const players = makePlayers(playerCount);
+    const outsider = makeOutsiderId(players);
+
+    const s1 = plugin.init(seed, config, [...players]);
+    const s2 = plugin.init(seed, config, [...players]);
+    if (JSON.stringify(s1) !== JSON.stringify(s2)) {
+      if (
+        recordFailure(
+          'init-nondeterministic',
+          `init() produced different states for identical seed, config, and players`,
+          seed,
+        )
+      ) {
+        return failures;
+      }
+      continue;
+    }
+
+    let state = s1;
+    const record: GameRecord<Action> = {
+      seed,
+      config,
+      players: [...players],
+      log: [],
+    };
+
+    const checkSecrets = (st: State, stepIndex: number): boolean => {
+      const secretsByPlayer = new Map<PlayerId, Set<string>>();
+      const viewJsonByPlayer = new Map<PlayerId, string>();
+      for (const p of players) {
+        secretsByPlayer.set(p, new Set(plugin.secretsOf(st, p)));
+        viewJsonByPlayer.set(p, JSON.stringify(plugin.viewFor(st, p)));
+      }
+      for (const p of players) {
+        const viewJson = viewJsonByPlayer.get(p) ?? '';
+        const ownSecrets = secretsByPlayer.get(p) ?? new Set<string>();
+        for (const q of players) {
+          if (p === q) {
+            continue;
+          }
+          const qSecrets = secretsByPlayer.get(q) ?? new Set<string>();
+          for (const secret of qSecrets) {
+            if (secret.length > 0 && !ownSecrets.has(secret) && viewJson.includes(secret)) {
+              recordFailure(
+                'view-leaks-secret',
+                `step ${stepIndex}: viewFor(${p}) contains secret "${secret}" of ${q}`,
+                seed,
+              );
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+
+    if (checkSecrets(state, 0)) {
+      if (failures.length >= MAX_FAILURES) {
+        return failures;
+      }
+      continue;
+    }
+
+    let abortedGame = false;
+
+    for (let step = 0; step < maxSteps && !plugin.isTerminal(state); step++) {
+      const at = BASE_TIMESTAMP_MS + step * 1000;
+      const ctx: Ctx = { seed, step, at };
+
+      const perPlayerActions: { player: PlayerId; actions: Action[] }[] = [];
+      let firstLegalAction: Action | undefined;
+
+      for (const p of players) {
+        const actions = plugin.legalActions(state, p);
+        for (const action of actions) {
+          firstLegalAction ??= action;
+          const verdict = plugin.validate(state, action, p, ctx);
+          if (!verdict.ok) {
+            recordFailure(
+              'legal-action-rejected',
+              `step ${step}: legal action ${JSON.stringify(action)} for ${p} rejected: ${verdict.reason}`,
+              seed,
+            );
+            abortedGame = true;
+            break;
+          }
+          const beforeJson = JSON.stringify(state);
+          try {
+            plugin.apply(state, action, p, ctx);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            recordFailure(
+              'legal-action-rejected',
+              `step ${step}: apply threw on legal action ${JSON.stringify(action)} for ${p}: ${msg}`,
+              seed,
+            );
+            abortedGame = true;
+            break;
+          }
+          if (JSON.stringify(state) !== beforeJson) {
+            recordFailure(
+              'apply-mutates-input',
+              `step ${step}: apply mutated input state for ${p} on ${JSON.stringify(action)}`,
+              seed,
+            );
+            abortedGame = true;
+            break;
+          }
+        }
+        if (abortedGame) {
+          break;
+        }
+        if (actions.length > 0) {
+          perPlayerActions.push({ player: p, actions });
+        }
+      }
+
+      if (abortedGame) {
+        break;
+      }
+
+      // Garbage checks: unknown action type and unknown actor
+      const bogusAction = { type: '__nope__' } as unknown as Action;
+      const bogusActorTarget = players[0] ?? 'p1';
+      const bogusTypeVerdict = plugin.validate(state, bogusAction, bogusActorTarget, ctx);
+      if (bogusTypeVerdict.ok) {
+        recordFailure(
+          'garbage-accepted',
+          `step ${step}: validate accepted unknown action {type:"__nope__"}`,
+          seed,
+        );
+        abortedGame = true;
+        break;
+      }
+
+      const outsiderAction = firstLegalAction ?? bogusAction;
+      const outsiderVerdict = plugin.validate(state, outsiderAction, outsider, ctx);
+      if (outsiderVerdict.ok) {
+        recordFailure(
+          'garbage-accepted',
+          `step ${step}: validate accepted actor "${outsider}" not in players`,
+          seed,
+        );
+        abortedGame = true;
+        break;
+      }
+
+      // Pick a step action: occasional system action if accepted, else random legal player action
+      let chosenActor: PlayerId | 'system' | undefined;
+      let chosenAction: Action | SystemAction | undefined;
+
+      if (rng.int(10) === 0 || perPlayerActions.length === 0) {
+        const sysTypes: ('system/timeout' | 'system/disconnect')[] = [
+          'system/timeout',
+          'system/disconnect',
+        ];
+        const sysType = rng.pick(sysTypes);
+        const candidates: SystemAction[] = [
+          { type: sysType, player: rng.pick(players) },
+          { type: sysType },
+        ];
+        for (const candidate of candidates) {
+          if (plugin.validate(state, candidate, 'system', ctx).ok) {
+            chosenActor = 'system';
+            chosenAction = candidate;
+            break;
+          }
+        }
+      }
+
+      if (chosenActor === undefined || chosenAction === undefined) {
+        if (perPlayerActions.length === 0) {
+          // Try all system actions as fallback before declaring non-termination
+          const fallbackCandidates: SystemAction[] = [
+            { type: 'system/timeout', player: players[0] ?? 'p1' },
+            { type: 'system/timeout' },
+            { type: 'system/disconnect', player: players[0] ?? 'p1' },
+            { type: 'system/disconnect' },
+          ];
+          for (const candidate of fallbackCandidates) {
+            if (plugin.validate(state, candidate, 'system', ctx).ok) {
+              chosenActor = 'system';
+              chosenAction = candidate;
+              break;
+            }
+          }
+        } else {
+          const group = rng.pick(perPlayerActions);
+          chosenActor = group.player;
+          chosenAction = rng.pick(group.actions);
+        }
+      }
+
+      if (chosenActor === undefined || chosenAction === undefined) {
+        recordFailure(
+          'no-termination',
+          `step ${step}: no legal actions or accepted system actions before terminal state`,
+          seed,
+        );
+        abortedGame = true;
+        break;
+      }
+
+      const beforeJson = JSON.stringify(state);
+      let nextState: State;
+      try {
+        nextState = plugin.apply(state, chosenAction, chosenActor, ctx);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        recordFailure(
+          'legal-action-rejected',
+          `step ${step}: apply threw on ${chosenActor} action ${JSON.stringify(chosenAction)}: ${msg}`,
+          seed,
+        );
+        abortedGame = true;
+        break;
+      }
+
+      if (JSON.stringify(state) !== beforeJson) {
+        recordFailure(
+          'apply-mutates-input',
+          `step ${step}: apply mutated input state on ${chosenActor} action`,
+          seed,
+        );
+        abortedGame = true;
+        break;
+      }
+
+      state = nextState;
+      record.log.push({ actor: chosenActor, action: chosenAction, at });
+
+      if (checkSecrets(state, step + 1)) {
+        abortedGame = true;
+        break;
+      }
+    }
+
+    if (abortedGame) {
+      continue;
+    }
+
+    if (!plugin.isTerminal(state)) {
+      recordFailure('no-termination', `game did not terminate within ${maxSteps} steps`, seed);
+      continue;
+    }
+
+    // Check settle()
+    try {
+      const deltas = plugin.settle(state);
+      const keys = Object.keys(deltas);
+      const exactKeys =
+        keys.length === players.length &&
+        players.every((p) => Object.prototype.hasOwnProperty.call(deltas, p));
+      if (!exactKeys) {
+        recordFailure(
+          'settle-not-zero-sum',
+          `settle() keys [${keys.join(', ')}] do not match players [${players.join(', ')}]`,
+          seed,
+        );
+      } else {
+        let sum = 0;
+        let allInts = true;
+        for (const p of players) {
+          const val = deltas[p];
+          if (typeof val !== 'number' || !Number.isInteger(val)) {
+            allInts = false;
+            break;
+          }
+          sum += val;
+        }
+        if (!allInts) {
+          recordFailure('settle-not-zero-sum', `settle() returned non-integer delta`, seed);
+        } else if (sum !== 0) {
+          recordFailure('settle-not-zero-sum', `settle() deltas sum to ${sum}, expected 0`, seed);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      recordFailure('settle-not-zero-sum', `settle() threw at terminal state: ${msg}`, seed);
+    }
+
+    // Check replay equivalence
+    try {
+      const replayed = replay(plugin, record);
+      if (JSON.stringify(replayed) !== JSON.stringify(state)) {
+        recordFailure('replay-diverges', `replayed final state differs from live game state`, seed);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      recordFailure('replay-diverges', `replay() threw: ${msg}`, seed);
+    }
+  }
+
+  return failures;
+}
