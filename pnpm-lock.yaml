@@ -191,6 +191,16 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15))
 
+  games/challenge24:
+    dependencies:
+      '@party-games/game-kit':
+        specifier: workspace:*
+        version: link:../../packages/game-kit
+    devDependencies:
+      '@party-games/verify':
+        specifier: workspace:*
+        version: link:../../packages/verify
+
   packages/game-kit: {}
 
   packages/verify:
