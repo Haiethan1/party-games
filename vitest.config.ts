@@ -6,5 +6,6 @@ export default defineConfig({
       '{packages,apps,games}/**/*.{test,spec}.{ts,tsx,js,mjs}',
       'scripts/hooks/lib.test.mjs',
     ],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**'],
   },
 });

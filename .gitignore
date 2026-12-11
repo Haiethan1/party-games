@@ -1,5 +1,11 @@
 node_modules
+.vitest/
 dist
 .env
 *.log
 .review-tmp/
+apps/web/e2e/screenshots
+playwright-report
+apps/web/playwright-report
+apps/web/test-results
+test-results
