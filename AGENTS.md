@@ -18,6 +18,7 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 
 - `pnpm install`: install workspace dependencies.
 - `pnpm verify:fast`: run typecheck, lint, format check, and unit tests in sequence (fail fast).
+- `pnpm e2e`: run Playwright end-to-end tests for `@party-games/web` (starts server + web app).
 - `pnpm verify`: run the full verification gate (currently aliases `pnpm verify:fast`; heavier tiers are added later).
 - `pnpm guard`: inspect the git diff against `origin/develop` for potential test-weakening changes.
 - Claude Code's Stop hook (`.claude/settings.json`) runs `pnpm verify:fast` automatically before allowing an agent to finish code changes.

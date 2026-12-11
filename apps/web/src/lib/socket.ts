@@ -1,0 +1,80 @@
+import { io, type Socket } from 'socket.io-client';
+
+export interface AckError {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+  };
+}
+
+export type AckResult<T extends Record<string, unknown> = Record<string, never>> =
+  ({ ok: true } & T) | AckError;
+
+export function getServerUrl(): string {
+  const configured = import.meta.env.VITE_SERVER_URL;
+  if (typeof configured === 'string' && configured.trim().length > 0) {
+    return configured.trim();
+  }
+  return 'http://localhost:3001';
+}
+
+/** Create a Socket.IO client configured for automatic reconnection. */
+export function createGameSocket(url = getServerUrl()): Socket {
+  return io(url, {
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 500,
+    reconnectionDelayMax: 3000,
+  });
+}
+
+/** Emit a Socket.IO event with an acknowledgment timeout fallback. */
+export function emitAck<T extends Record<string, unknown>>(
+  socket: Socket,
+  event: string,
+  payload: unknown,
+  timeoutMs = 8000,
+): Promise<AckResult<T>> {
+  return new Promise<AckResult<T>>((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve({
+          ok: false,
+          error: { code: 'timeout', message: 'Request timed out. Check your connection.' },
+        });
+      }
+    }, timeoutMs);
+
+    socket.emit(event, payload, (response: AckResult<T>) => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(response);
+      }
+    });
+  });
+}
+
+/** Map server error codes to clear player-friendly messages. */
+export function formatServerError(error: { code: string; message: string }): string {
+  switch (error.code) {
+    case 'rate-limited':
+      return 'Too many requests — pause a moment and try again.';
+    case 'stale':
+      return 'Round updated just before your answer arrived.';
+    case 'not-found':
+      return 'Room not found. Double-check the 4-letter code.';
+    case 'already-started':
+      return 'This room has already started.';
+    case 'duplicate-name':
+      return 'That name is already taken in this room.';
+    case 'room-full':
+      return 'This room is full.';
+    default:
+      return error.message;
+  }
+}

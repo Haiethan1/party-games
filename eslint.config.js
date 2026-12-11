@@ -3,7 +3,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/dist/**', 'pnpm-lock.yaml', '.review-tmp/'],
+    ignores: [
+      '**/node_modules/**',
+      '**/dist/**',
+      'pnpm-lock.yaml',
+      '.review-tmp/',
+      '**/playwright-report/**',
+      '**/test-results/**',
+      'apps/web/e2e/screenshots/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

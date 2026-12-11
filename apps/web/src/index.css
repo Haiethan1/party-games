@@ -1,0 +1,29 @@
+@import '@fontsource-variable/fredoka';
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+@source '../../../packages/ui-kit/src';
+@import '@party-games/ui-kit/tokens.css';
+
+html,
+body {
+  min-height: 100%;
+  color: var(--pg-text);
+  font-family: var(--pg-font-body);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  background-color: var(--pg-bg);
+  /* On html so the canvas paints it edge to edge, not only to the content height. */
+  min-height: 100dvh;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(124, 92, 255, 0.2), transparent 65%),
+    radial-gradient(circle at 85% 90%, rgba(255, 207, 74, 0.08), transparent 45%);
+  background-attachment: fixed;
+}
+
+body {
+  margin: 0;
+}
