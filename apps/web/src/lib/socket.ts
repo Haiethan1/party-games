@@ -11,23 +11,25 @@ export interface AckError {
 export type AckResult<T extends Record<string, unknown> = Record<string, never>> =
   ({ ok: true } & T) | AckError;
 
-export function getServerUrl(): string {
+export function getServerUrl(): string | undefined {
   const configured = import.meta.env.VITE_SERVER_URL;
-  if (typeof configured === 'string' && configured.trim().length > 0) {
-    return configured.trim();
+  if (typeof configured === 'string') {
+    const trimmed = configured.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
   }
-  return 'http://localhost:3001';
+  return import.meta.env.DEV ? 'http://localhost:3001' : undefined;
 }
 
 /** Create a Socket.IO client configured for automatic reconnection. */
 export function createGameSocket(url = getServerUrl()): Socket {
-  return io(url, {
+  const opts = {
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 500,
     reconnectionDelayMax: 3000,
-  });
+  };
+  return url !== undefined ? io(url, opts) : io(opts);
 }
 
 /** Emit a Socket.IO event with an acknowledgment timeout fallback. */

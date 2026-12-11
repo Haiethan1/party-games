@@ -6,7 +6,8 @@
   "dependencies": {
     "@party-games/challenge24": "workspace:*",
     "@party-games/platform": "workspace:*",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "socket.io-client": "^4.8.1"

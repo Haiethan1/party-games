@@ -205,6 +205,9 @@ importers:
       socket.io:
         specifier: ^4.8.1
         version: 4.8.4
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
     devDependencies:
       socket.io-client:
         specifier: ^4.8.1
