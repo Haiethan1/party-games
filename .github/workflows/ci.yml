@@ -1,0 +1,30 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Naming script self-check
+        run: bash scripts/test-check-naming.sh
+      # shortcut: nothing else to verify until the monorepo exists (#5); then this runs the real gate (#3).
+      - uses: actions/setup-node@v4
+        if: hashFiles('package.json') != ''
+        with:
+          node-version: 22
+      - name: pnpm verify
+        if: hashFiles('package.json') != ''
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm verify

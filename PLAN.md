@@ -9,6 +9,9 @@ Online versions of real-life party games (Challenge 24, 13, more later) for frie
 - Hosting: dev on the PC; production on the user's Ugreen NAS (Docker installed; model/RAM/CPU arch unchecked) or a Raspberry Pi, undecided. Images multi-arch (amd64 + arm64). Funnel is **off until invite-link login exists (phase 4)**; before that, tailnet-only access.
 - **Points ledger, not gambling.** Per friend group, append-only, zero-sum. The platform never handles money: no deposits, cashouts, payment integration, rake, or in-app dollar conversion. Friends may treat points as money off-site; the platform does not facilitate it. Invite-only, adults, no public discovery. UI wording avoids casino/finance language (say "pool", not "ante/pot"; no "$"; no debt list, "who owes whom", or settle-up export). Short terms: points have no cash value. Not legal advice; see a lawyer before ever going public.
 
+## Workflow
+Issue-per-change, branches and commits `PG-<issue>`, PRs into `develop` close their issue, `develop` -> `main` is a release. See [AGENTS.md](AGENTS.md) and [docs/RELEASING.md](docs/RELEASING.md). Roadmap: umbrella issue #1.
+
 ## Layout
 ```
 packages/platform   rooms, lobby, reconnect, auth, ledger, telemetry

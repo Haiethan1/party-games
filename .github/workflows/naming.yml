@@ -1,0 +1,23 @@
+# Branch and commit names follow PG-<issue>. Logic and its tests live in scripts/ (check-naming.sh).
+name: Naming
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  contents: read
+jobs:
+  branch-and-commit-names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Untrusted strings go through env vars, never interpolated into the script.
+      - env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git log --no-merges --format=%s "$BASE_SHA..$HEAD_SHA" | bash scripts/check-naming.sh
