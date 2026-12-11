@@ -5,6 +5,7 @@ Instructions for AI coding agents (Claude Code, Antigravity/Gemini, etc.). `CLAU
 Online versions of real-life party games (Challenge 24, 13, ...) for a friend group. Design: [PLAN.md](PLAN.md). Verification loop: [docs/VERIFICATION.md](docs/VERIFICATION.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Roadmap: umbrella issue #1.
 
 ## Conventions
+
 - **Every change has a GitHub issue.** If none exists, create one first (link it to the umbrella #1).
 - **Branch:** `PG-<issue>` or `PG-<issue>-ShortName` (e.g. `PG-12`, `PG-12-RoomReconnect`).
 - **Commits:** subject starts with the same `PG-<issue>` (e.g. `PG-12: Add reconnect tokens`).
@@ -13,10 +14,20 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - Mark progress by closing issues; the umbrella's checklist ticks automatically.
 - Backlog lives in GitHub issues (`gh issue list`).
 
+## Commands
+
+- `pnpm install`: install workspace dependencies.
+- `pnpm verify:fast`: run typecheck, lint, format check, and unit tests in sequence (fail fast).
+- `pnpm verify`: run the full verification gate (currently aliases `pnpm verify:fast`; heavier tiers are added later).
+- `pnpm guard`: inspect the git diff against `origin/develop` for potential test-weakening changes.
+- Claude Code's Stop hook (`.claude/settings.json`) runs `pnpm verify:fast` automatically before allowing an agent to finish code changes.
+
 ## Money rule
+
 The platform never handles money: no deposits, cashouts, payments, rake, or dollar amounts. Points have no cash value. UI wording: "pool", not "pot/ante"; no "$"; no debt list or settle-up export.
 
 ## Agent loop rules
+
 - Never weaken the suite to get green: don't delete or loosen an assertion, skip a test, or re-approve a snapshot unless the issue calls for it, and say why in the PR.
 - A bug fix ships with a test that fails on the old code.
 - Write the failing test or invariant first. Stuck after 3 attempts: stop and report.

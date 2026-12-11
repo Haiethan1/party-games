@@ -8,6 +8,6 @@ Part of #1.
 
 ## Goal
 
-
 ## Done when
-- [ ] 
+
+- [ ]
