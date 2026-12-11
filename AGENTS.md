@@ -1,0 +1,26 @@
+# AGENTS.md: party-games
+
+Instructions for AI coding agents (Claude Code, Antigravity/Gemini, etc.). `CLAUDE.md` imports this file.
+
+Online versions of real-life party games (Challenge 24, 13, ...) for a friend group. Design: [PLAN.md](PLAN.md). Verification loop: [docs/VERIFICATION.md](docs/VERIFICATION.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Roadmap: umbrella issue #1.
+
+## Conventions
+- **Every change has a GitHub issue.** If none exists, create one first (link it to the umbrella #1).
+- **Branch:** `PG-<issue>` or `PG-<issue>-ShortName` (e.g. `PG-12`, `PG-12-RoomReconnect`).
+- **Commits:** subject starts with the same `PG-<issue>` (e.g. `PG-12: Add reconnect tokens`).
+- **PR into `develop`** closes its issue: `Closes #N` in the description. Merging `develop` into `main` is a release (see docs/RELEASING.md).
+- CI enforces all of this (`branch-and-commit-names`, `linked-issue`, `build-and-test`). Don't edit `scripts/check-naming.sh` or workflows to get around it.
+- Mark progress by closing issues; the umbrella's checklist ticks automatically.
+- Backlog lives in GitHub issues (`gh issue list`).
+
+## Money rule
+The platform never handles money: no deposits, cashouts, payments, rake, or dollar amounts. Points have no cash value. UI wording: "pool", not "pot/ante"; no "$"; no debt list or settle-up export.
+
+## Agent loop rules
+- Never weaken the suite to get green: don't delete or loosen an assertion, skip a test, or re-approve a snapshot unless the issue calls for it, and say why in the PR.
+- A bug fix ships with a test that fails on the old code.
+- Write the failing test or invariant first. Stuck after 3 attempts: stop and report.
+- No hardcoded stand-ins for missing plumbing. If the right fix needs something that doesn't exist yet, say so and stop.
+- Blocked on the owner? Say so in one line and end with `NEEDS-OWNER: <what you need>`.
+- Turn corrections into checks: propose a rule, a test, or a CI check (prefer the check).
+- Definition of done: `pnpm verify` green (once #3 lands) and its verdict in the PR description.
