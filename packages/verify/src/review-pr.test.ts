@@ -1,5 +1,12 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPrompt, MAX_DIFF_CHARS, parseVerdict } from './review-pr.js';
+import {
+  buildPrompt,
+  buildShortReviewerArg,
+  getPromptFilePaths,
+  MAX_DIFF_CHARS,
+  parseVerdict,
+} from './review-pr.js';
 
 describe('buildPrompt', () => {
   it('includes rubric, PR metadata, and untruncated diff when within limit', () => {
@@ -52,5 +59,25 @@ describe('parseVerdict', () => {
     expect(parseVerdict('')).toBe('unknown');
     expect(parseVerdict('Looks mostly fine, needs review.')).toBe('unknown');
     expect(parseVerdict('VERDICT: maybe')).toBe('unknown');
+  });
+});
+
+describe('getPromptFilePaths', () => {
+  it('returns POSIX relative path and repo-rooted absolute path for the PR prompt', () => {
+    const repoRoot = path.resolve('/tmp/party-games');
+    const paths = getPromptFilePaths(repoRoot, '42');
+
+    expect(paths.relativePath).toBe('.review-tmp/prompt-42.md');
+    expect(paths.absolutePath).toBe(path.join(repoRoot, '.review-tmp', 'prompt-42.md'));
+  });
+});
+
+describe('buildShortReviewerArg', () => {
+  it('instructs the reviewer to read the relative prompt file', () => {
+    const { relativePath } = getPromptFilePaths('/repo', '7');
+
+    expect(buildShortReviewerArg(relativePath)).toBe(
+      'Read the file .review-tmp/prompt-7.md (relative to the current directory) and follow the instructions in it exactly. Output only the review.',
+    );
   });
 });

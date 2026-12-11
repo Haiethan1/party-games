@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -95,7 +95,28 @@ function extractResponse(stdout: string): string {
   throw new Error('Reviewer output did not contain a JSON object with a string "response" field.');
 }
 
-function runReviewer(prompt: string): string {
+/**
+ * Compute the relative and absolute paths for the temporary reviewer prompt file.
+ */
+export function getPromptFilePaths(
+  repoRoot: string,
+  prNumber: string,
+): { absolutePath: string; relativePath: string } {
+  const relativePath = `.review-tmp/prompt-${prNumber}.md`;
+  return {
+    absolutePath: path.join(repoRoot, '.review-tmp', `prompt-${prNumber}.md`),
+    relativePath,
+  };
+}
+
+/**
+ * Build the short CLI instruction telling the reviewer to read the prompt file.
+ */
+export function buildShortReviewerArg(relativePromptPath: string): string {
+  return `Read the file ${relativePromptPath} (relative to the current directory) and follow the instructions in it exactly. Output only the review.`;
+}
+
+function runReviewer(prompt: string, repoRoot: string, prNumber: string): string {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     AGY_MODEL: process.env.AGY_MODEL || 'gemini-4-hydrogen-high',
@@ -110,6 +131,7 @@ function runReviewer(prompt: string): string {
     }
     return execFileSync(cmd, parts.slice(1), {
       input: prompt,
+      cwd: repoRoot,
       encoding: 'utf8',
       env,
       maxBuffer: 50 * 1024 * 1024,
@@ -121,11 +143,21 @@ function runReviewer(prompt: string): string {
     '.claude/skills/antigravity/scripts/agy-run.sh',
   );
   const script = process.env.AGY_RUN || defaultScript;
-  return execFileSync('bash', [script, 'read', prompt], {
-    encoding: 'utf8',
-    env,
-    maxBuffer: 50 * 1024 * 1024,
-  });
+  const { absolutePath, relativePath } = getPromptFilePaths(repoRoot, prNumber);
+  const shortArg = buildShortReviewerArg(relativePath);
+
+  mkdirSync(path.dirname(absolutePath), { recursive: true });
+  try {
+    writeFileSync(absolutePath, prompt, 'utf8');
+    return execFileSync('bash', [script, 'read', shortArg], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env,
+      maxBuffer: 50 * 1024 * 1024,
+    });
+  } finally {
+    rmSync(absolutePath, { force: true });
+  }
 }
 
 function postPrComment(prNumber: string, responseText: string): void {
@@ -170,7 +202,8 @@ function main(): number {
   }
 
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const rubricPath = path.resolve(here, '../../../REVIEW.md');
+  const repoRoot = path.resolve(here, '../../..');
+  const rubricPath = path.join(repoRoot, 'REVIEW.md');
   const rubricText = readFileSync(rubricPath, 'utf8');
 
   const prJson = execFileSync('gh', ['pr', 'view', prNumber, '--json', 'title,body'], {
@@ -189,7 +222,7 @@ function main(): number {
     return 0;
   }
 
-  const rawOutput = runReviewer(prompt);
+  const rawOutput = runReviewer(prompt, repoRoot, prNumber);
   const responseText = extractResponse(rawOutput);
   const verdict = parseVerdict(responseText);
 

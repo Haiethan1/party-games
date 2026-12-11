@@ -15,7 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ github.base_ref }}
+          fetch-depth: 1
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -26,4 +27,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh pr diff "$PR" --name-only | pnpm -s exec tsx packages/verify/src/protected-paths.ts --label "$PR"
+        run: |
+          if ! test -f packages/verify/src/protected-paths.ts; then
+            echo "::notice::packages/verify/src/protected-paths.ts not found on base branch (${{ github.base_ref }}); skipping check."
+            exit 0
+          fi
+          gh pr diff "$PR" --name-only | pnpm -s exec tsx packages/verify/src/protected-paths.ts --label "$PR"
