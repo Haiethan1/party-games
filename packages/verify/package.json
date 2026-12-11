@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/analyze.ts"
+    ".": "./src/analyze.ts",
+    "./contract": "./src/contract.ts",
+    "./contract-suite": "./src/contract.suite.ts"
+  },
+  "dependencies": {
+    "@party-games/game-kit": "workspace:*"
   }
 }

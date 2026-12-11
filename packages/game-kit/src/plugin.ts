@@ -1,0 +1,44 @@
+export type PlayerId = string;
+
+export interface Ctx {
+  seed: string;
+  step: number;
+  /** Milliseconds supplied by the server clock, never read inside rules. */
+  at: number;
+}
+
+export type SystemAction = {
+  type: 'system/timeout' | 'system/disconnect' | 'system/reconnect' | 'system/abandon';
+  player?: PlayerId;
+};
+
+export type ValidationResult = { ok: true } | { ok: false; reason: string };
+
+export interface GamePlugin<State, Action extends { type: string }, View, Config = unknown> {
+  id: string;
+  minPlayers: number;
+  maxPlayers: number;
+  init(seed: string, config: Config, players: PlayerId[]): State;
+  validate(
+    state: State,
+    action: Action | SystemAction,
+    actor: PlayerId | 'system',
+    ctx: Ctx,
+  ): ValidationResult;
+  /** Pure state transition; must not mutate the input state. */
+  apply(state: State, action: Action | SystemAction, actor: PlayerId | 'system', ctx: Ctx): State;
+  legalActions(state: State, actor: PlayerId): Action[];
+  isTerminal(state: State): boolean;
+  viewFor(state: State, player: PlayerId): View;
+  /** Integer point deltas summing to 0; only valid when terminal. */
+  settle(state: State): Record<PlayerId, number>;
+  /** Strings only this player may see (e.g. card ids); [] if none. */
+  secretsOf(state: State, player: PlayerId): string[];
+}
+
+export interface GameRecord<Action> {
+  seed: string;
+  config: unknown;
+  players: PlayerId[];
+  log: { actor: PlayerId | 'system'; action: Action | SystemAction; at: number }[];
+}
