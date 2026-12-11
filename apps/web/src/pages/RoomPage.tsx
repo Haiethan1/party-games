@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import {
@@ -25,6 +25,8 @@ interface GameViewPayload {
 }
 
 const MAX_NAME_LENGTH = 20;
+const CONNECT_TIMEOUT_MS = 8000;
+const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connection and try again.';
 
 /** Room route handling seat reconnect, join-by-link prompt, lobby, gameplay, and game-over. */
 export function RoomPage() {
@@ -42,6 +44,7 @@ export function RoomPage() {
   const [resolvingSeat, setResolvingSeat] = useState(true);
   const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
   const [joinName, setJoinName] = useState<string>(() => loadSeat()?.name ?? '');
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
 
@@ -51,6 +54,9 @@ export function RoomPage() {
   const roomStateRef = useRef<LobbyInfo | null>(null);
   roomStateRef.current = roomState;
 
+  const resolvingSeatRef = useRef(resolvingSeat);
+  resolvingSeatRef.current = resolvingSeat;
+
   const prevViewRef = useRef<{
     round: number;
     wins: Record<string, number>;
@@ -58,7 +64,27 @@ export function RoomPage() {
   } | null>(null);
 
   const bumpTimerRef = useRef<number | null>(null);
+  const connectTimerRef = useRef<number | null>(null);
   const lastWinnerToastRef = useRef<string | null>(null);
+
+  const clearConnectTimer = useCallback(() => {
+    if (connectTimerRef.current !== null) {
+      window.clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleConnectTimeout = useCallback(() => {
+    clearConnectTimer();
+    connectTimerRef.current = window.setTimeout(() => {
+      connectTimerRef.current = null;
+      if (!roomStateRef.current && resolvingSeatRef.current) {
+        setConnectError(CONNECT_ERROR_MESSAGE);
+        resolvingSeatRef.current = false;
+        setResolvingSeat(false);
+      }
+    }, CONNECT_TIMEOUT_MS);
+  }, [clearConnectTimer]);
 
   const attemptReconnect = useCallback(async () => {
     if (!roomCode) {
@@ -104,8 +130,10 @@ export function RoomPage() {
     setRoomState(null);
     setGameView(null);
     setPlayerId(null);
+    resolvingSeatRef.current = true;
     setResolvingSeat(true);
     setNeedsJoinPrompt(false);
+    setConnectError(null);
     setJoinError(null);
     setStartError(null);
 
@@ -153,26 +181,68 @@ export function RoomPage() {
     };
 
     const onConnect = () => {
+      clearConnectTimer();
+      setConnectError(null);
+      resolvingSeatRef.current = true;
+      setResolvingSeat(true);
       void attemptReconnect();
+    };
+
+    const onConnectError = () => {
+      if (roomStateRef.current || !resolvingSeatRef.current) {
+        return;
+      }
+      clearConnectTimer();
+      setConnectError(CONNECT_ERROR_MESSAGE);
+      resolvingSeatRef.current = false;
+      setResolvingSeat(false);
     };
 
     socket.on('room:state', onRoomState);
     socket.on('game:view', onGameView);
     socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
 
     if (socket.connected) {
+      clearConnectTimer();
       void attemptReconnect();
+    } else {
+      scheduleConnectTimeout();
     }
 
     return () => {
+      clearConnectTimer();
       socket.off('room:state', onRoomState);
       socket.off('game:view', onGameView);
       socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
       if (bumpTimerRef.current !== null) {
         window.clearTimeout(bumpTimerRef.current);
       }
     };
-  }, [attemptReconnect, dismissToast, pushToast, roomCode, socket]);
+  }, [
+    attemptReconnect,
+    clearConnectTimer,
+    dismissToast,
+    pushToast,
+    roomCode,
+    scheduleConnectTimeout,
+    socket,
+  ]);
+
+  const handleRetryConnect = () => {
+    setConnectError(null);
+    setJoinError(null);
+    resolvingSeatRef.current = true;
+    setResolvingSeat(true);
+    if (socket.connected) {
+      clearConnectTimer();
+      void attemptReconnect();
+      return;
+    }
+    scheduleConnectTimeout();
+    socket.connect();
+  };
 
   const handleJoinSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -319,11 +389,24 @@ export function RoomPage() {
           </Panel>
         )
       ) : (
-        <Panel variant="elevated" className="flex flex-col gap-4 py-8 text-center">
-          <p className="text-sm text-[#ff8fa0]">{joinError ?? 'Could not connect to room.'}</p>
-          <Button variant="secondary" onClick={() => void navigate('/')}>
-            Back to Hub
-          </Button>
+        <Panel variant="elevated" className="flex flex-col items-center gap-4 py-8 text-center">
+          <div role="alert" className="flex flex-col gap-1.5">
+            <h1 className="font-display text-xl font-bold text-[#eef0ff]">Unable to connect</h1>
+            <p className="text-sm text-[#ff8fa0]">
+              {connectError ?? joinError ?? 'Could not connect to room.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button variant="primary" onClick={handleRetryConnect}>
+              Try again
+            </Button>
+            <Link
+              to="/"
+              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] px-4 py-2.5 text-base font-semibold text-[#eef0ff] shadow-sm transition-all duration-150 ease-out hover:bg-[#2d3556] hover:border-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]"
+            >
+              Back to hub
+            </Link>
+          </div>
         </Panel>
       )}
     </main>

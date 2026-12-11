@@ -52,11 +52,13 @@ export function Challenge24Screen({
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
 
+  const handKey = view.hand.join(',');
+
   // Reset input builder whenever the round or hand changes.
   useEffect(() => {
     dispatch({ type: 'resetHand', hand: view.hand });
     setErrorReason(null);
-  }, [view.round, view.hand]);
+  }, [view.round, handKey]);
 
   const serverExpression = buildServerExpression(builder.tokens);
   const displayExpression = buildDisplayExpression(builder.tokens);

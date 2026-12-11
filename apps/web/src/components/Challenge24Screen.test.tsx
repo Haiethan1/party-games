@@ -92,4 +92,93 @@ describe('Challenge24Screen', () => {
       );
     });
   });
+
+  it('preserves an in-progress expression across re-emitted equal views and resets on a new round', () => {
+    const onSubmitAnswer = vi.fn(async () => ({ ok: true }));
+    const baseRoom = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      started: true,
+      version: 2,
+      players: [
+        { id: 'p1', name: 'Alice', connected: true },
+        { id: 'p2', name: 'Bob', connected: true },
+      ],
+    };
+
+    const { rerender } = render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 1, p2: 0 },
+          over: false,
+        }}
+        version={2}
+        bumpedPlayerId={null}
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('number-tile-0'));
+    fireEvent.click(screen.getByRole('button', { name: 'Multiply' }));
+    fireEvent.click(screen.getByTestId('number-tile-1'));
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6 × 4');
+
+    // Rerender with a brand new view object and hand array reference (e.g. player disconnect)
+    rerender(
+      <Challenge24Screen
+        room={{
+          ...baseRoom,
+          players: [
+            { id: 'p1', name: 'Alice', connected: true },
+            { id: 'p2', name: 'Bob', connected: false },
+          ],
+        }}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 1, p2: 0 },
+          over: false,
+        }}
+        version={2}
+        bumpedPlayerId={null}
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6 × 4');
+    expect(screen.getByTestId('number-tile-0')).toBeDisabled();
+
+    // Advance to a real new round
+    rerender(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 2,
+          rounds: 10,
+          hand: [8, 3, 2, 1],
+          wins: { p1: 1, p2: 1 },
+          over: false,
+        }}
+        version={3}
+        bumpedPlayerId="p2"
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 3 / 10');
+    expect(screen.getByTestId('expression-bar')).not.toHaveTextContent('6 × 4');
+    expect(screen.getByTestId('number-tile-0')).toBeEnabled();
+  });
 });
