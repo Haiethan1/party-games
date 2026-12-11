@@ -13,7 +13,8 @@
     "test": "vitest run",
     "verify:fast": "pnpm -s run typecheck && pnpm -s run lint && pnpm -s run format:check && pnpm -s run test",
     "verify": "pnpm verify:fast",
-    "guard": "tsx packages/verify/src/test-weakening.ts"
+    "guard": "tsx packages/verify/src/test-weakening.ts",
+    "review-pr": "tsx packages/verify/src/review-pr.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

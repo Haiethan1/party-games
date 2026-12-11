@@ -1,0 +1,37 @@
+name: Protected paths
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+jobs:
+  # shortcut: report-only until a second identity can approve (agents act as the owner)
+  protected-paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          fetch-depth: 1
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check protected paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if ! test -f packages/verify/src/protected-paths.ts; then
+            echo "::notice::packages/verify/src/protected-paths.ts not found on base branch (${{ github.base_ref }}); skipping check."
+            exit 0
+          fi
+          changed_files="$(gh pr diff "$PR" --name-only)"
+          printf '%s\n' "$changed_files" | pnpm -s exec tsx packages/verify/src/protected-paths.ts --label "$PR"

@@ -1,0 +1,19 @@
+# Default owner for all files
+* @Haiethan1
+
+# Protected paths (mirrors .github/protected-paths.txt)
+.github/** @Haiethan1
+scripts/check-naming* @Haiethan1
+scripts/hooks/** @Haiethan1
+.claude/settings.json @Haiethan1
+packages/verify/src/analyze.ts @Haiethan1
+packages/verify/src/test-weakening.ts @Haiethan1
+packages/verify/src/protected-paths.ts @Haiethan1
+packages/verify/src/protected-paths.test.ts @Haiethan1
+packages/verify/src/review-pr.ts @Haiethan1
+packages/verify/src/review-pr.test.ts @Haiethan1
+REVIEW.md @Haiethan1
+games/*/scenarios/** @Haiethan1
+packages/platform/src/ledger/** @Haiethan1
+packages/platform/src/auth/** @Haiethan1
+packages/platform/src/views/** @Haiethan1

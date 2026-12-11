@@ -35,3 +35,11 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - Blocked on the owner? Say so in one line and end with `NEEDS-OWNER: <what you need>`.
 - Turn corrections into checks: propose a rule, a test, or a CI check (prefer the check).
 - Definition of done: `pnpm verify` green (once #3 lands) and its verdict in the PR description.
+
+## Protected paths and review
+
+- Protected path globs live in `.github/protected-paths.txt` (mirrored in `.github/CODEOWNERS`).
+- Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
+- Agents must never apply a `human-approved` label.
+- Before merging any PR, run `pnpm review-pr <n>` and fix all findings until it outputs `VERDICT: ok`.
+- Never merge a PR whose reviewer verdict is `changes needed` or `unknown`.
