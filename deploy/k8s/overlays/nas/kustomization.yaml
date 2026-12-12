@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Replace OWNER (or registry prefix) and tag with your pushed multi-arch images before deploying.
+images:
+  - name: party-games-server
+    newName: ghcr.io/OWNER/party-games-server
+    newTag: v0.1.0
+  - name: party-games-web
+    newName: ghcr.io/OWNER/party-games-web
+    newTag: v0.1.0
+
+patches:
+  - path: patch-configmap.yaml
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: party-games
+    patch: |-
+      # Replace with your NAS tailnet MagicDNS hostname or LAN hostname.
+      - op: replace
+        path: /spec/rules/0/host
+        value: party-games.TAILNET.ts.net
