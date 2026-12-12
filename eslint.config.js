@@ -8,6 +8,8 @@ export default tseslint.config(
       '**/dist/**',
       'pnpm-lock.yaml',
       '.review-tmp/',
+      '.stryker-tmp/',
+      'reports/',
       '**/playwright-report/**',
       '**/test-results/**',
       'apps/web/e2e/screenshots/**',

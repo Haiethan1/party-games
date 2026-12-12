@@ -12,8 +12,14 @@ export function runContractSuite<State, Action extends { type: string }, View, C
   describe(`${plugin.id} contract`, () => {
     it('passes the plugin contract', () => {
       const file = fileURLToPath(new URL(`../regressions/${plugin.id}.json`, import.meta.url));
-      const failures = checkPlugin(plugin, { ...opts, replayGames: loadRegressions(file) });
-      saveRegressions(file, failures);
+      // Under mutation testing failures are deliberate: run fewer games and record nothing.
+      const mutating = process.env['STRYKER_MUTATOR_WORKER'] !== undefined;
+      const failures = checkPlugin(plugin, {
+        ...opts,
+        ...(mutating ? { games: 20 } : {}),
+        replayGames: loadRegressions(file),
+      });
+      if (!mutating) saveRegressions(file, failures);
       const summary = failures
         .map((f) => `[${f.code}]${f.seed ? ` (${f.seed})` : ''} ${f.message}`)
         .join('\n');

@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "inPlace": true,
+  "disableTypeChecks": false,
+  "concurrency": 2,
+  "testRunner": "vitest",
+  "vitest": {
+    "related": true
+  },
+  "mutate": [
+    "games/challenge24/src/**/*.ts",
+    "games/thirteen/src/**/*.ts",
+    "!games/**/src/**/*.test.ts",
+    "!games/**/src/**/index.ts"
+  ],
+  "reporters": ["progress", "clear-text", "html", "json"],
+  "coverageAnalysis": "perTest"
+}
