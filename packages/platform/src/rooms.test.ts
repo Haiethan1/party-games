@@ -346,6 +346,16 @@ describe('RoomManager', () => {
     }
   });
 
+  it('rejects actions that are not objects with a string type', () => {
+    const manager = new RoomManager({ challenge24 });
+    const r = manager.createRoom('challenge24', 'Alice');
+    manager.join(r.code, 'Bob');
+    manager.start(r.code, r.playerId);
+    for (const bad of [null, undefined, 'x', 5, {}, { type: 3 }]) {
+      expect(() => manager.submit(r.code, r.playerId, bad, 0)).toThrow(/string type/);
+    }
+  });
+
   it('sweeps idle rooms and invalidates their seat tokens', () => {
     let nowMs = 1_000;
     const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });

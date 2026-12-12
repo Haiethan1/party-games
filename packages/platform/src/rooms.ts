@@ -375,12 +375,13 @@ export class RoomManager {
     }
 
     if (
-      action !== null &&
-      typeof action === 'object' &&
-      'type' in action &&
-      typeof (action as { type: unknown }).type === 'string' &&
-      (action as { type: string }).type.startsWith('system/')
+      action === null ||
+      typeof action !== 'object' ||
+      typeof (action as { type?: unknown }).type !== 'string'
     ) {
+      throw new RoomError('invalid', 'Action must be an object with a string type');
+    }
+    if ((action as { type: string }).type.startsWith('system/')) {
       throw new RoomError('invalid', 'Players cannot submit system actions');
     }
 

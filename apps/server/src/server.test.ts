@@ -364,6 +364,20 @@ describe('Socket.IO room server', () => {
     expect(actionAck).toEqual({ ok: true, version: 1 });
   });
 
+  it('rate limits room joins per IP across fresh connections', async () => {
+    const srv = await createServer({ port: 0, now: () => 3_000_000 });
+    servers.push(srv);
+    const captured: unknown[] = [];
+    const results: AckError[] = [];
+    for (let i = 0; i < 35; i++) {
+      const s = await connectClient(serverUrl(srv), captured);
+      sockets.push(s);
+      results.push(await emitAck<AckError>(s, 'room:join', { code: 'ZZZZ', name: 'x' }));
+    }
+    expect(results.slice(0, 30).every((r) => r.error.code === 'not-found')).toBe(true);
+    expect(results.slice(30).every((r) => r.error.code === 'rate-limited')).toBe(true);
+  });
+
   it('rate limits room:create/join/reconnect with a separate stricter bucket and surfaces server-full via ack', async () => {
     let nowMs = 2_000_000;
     const srv = await createServer({ port: 0, now: () => nowMs, maxRooms: 1 });
