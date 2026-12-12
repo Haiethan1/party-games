@@ -15,6 +15,7 @@ COPY packages/platform/package.json ./packages/platform/package.json
 COPY packages/ui-kit/package.json ./packages/ui-kit/package.json
 COPY packages/verify/package.json ./packages/verify/package.json
 COPY games/challenge24/package.json ./games/challenge24/package.json
+COPY games/thirteen/package.json ./games/thirteen/package.json
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 FROM deps AS server-build

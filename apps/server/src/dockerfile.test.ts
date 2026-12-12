@@ -33,4 +33,16 @@ describe('Dockerfile server-build stage', () => {
     for (const d of dirs) expect(copied, d).toContain(d.replaceAll('\\', '/'));
     expect(readdirSync(join(root, 'games'))).toContain('thirteen');
   });
+
+  it('deps stage copies package.json of every workspace package (frozen-lockfile install)', () => {
+    const dockerfile = readFileSync(join(root, 'Dockerfile'), 'utf8');
+    const stage = dockerfile.split(/^FROM /m).find((s) => s.includes(' AS deps')) ?? '';
+    const copied = [...stage.matchAll(/^COPY (\S+) /gm)].map((m) => m[1]);
+    for (const parent of ['apps', 'packages', 'games']) {
+      for (const d of readdirSync(join(root, parent))) {
+        if (!existsSync(join(root, parent, d, 'package.json'))) continue;
+        expect(copied, `${parent}/${d}`).toContain(`${parent}/${d}/package.json`);
+      }
+    }
+  });
 });
