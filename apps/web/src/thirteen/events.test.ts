@@ -55,6 +55,17 @@ describe('thirteen events', () => {
     });
   });
 
+  it('emits breaker toast when a chop-on-chop replaces the debt', () => {
+    const prev = makeView({
+      transfers: [{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' }],
+    });
+    const next = makeView({
+      transfers: [{ from: 'p3', to: 'p4', amount: 3, reason: 'breaker-on-2' }],
+    });
+
+    expect(detectBreakerToast(prev, next, NAMES)?.description).toBe('Dan broke Cara (+3 pts)');
+  });
+
   it('emits breaker toast for breaker-over-breaker without transfer', () => {
     const prev = makeView({
       lastPlay: {
@@ -85,7 +96,7 @@ describe('thirteen events', () => {
 
     expect(detectKnockoutToast(prev, next, NAMES)).toEqual({
       title: 'Knock-out! Dan knocked out',
-      description: '2x penalty applies for finishing without a play',
+      description: 'Pays the knock-out amount plus any held 2s',
       variant: 'danger',
     });
   });

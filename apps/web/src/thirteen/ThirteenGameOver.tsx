@@ -68,7 +68,8 @@ export function ThirteenGameOver({ room, playerId, view, onBackToHub }: Thirteen
             data-testid="thirteen-ko-summary"
             className="rounded-[12px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-[#ff9ead]"
           >
-            Knock-out: {koNames.join(', ')} did not play a card (2x penalty + held 2s)
+            Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus held
+            2s)
           </p>
         ) : null}
       </Panel>

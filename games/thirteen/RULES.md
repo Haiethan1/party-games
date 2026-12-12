@@ -58,8 +58,8 @@ All settlements are integer point deltas summing to `0` (`settle(state)`).
 - **Base payouts:**
   - Normal (0 knock-outs): 4th pays 1st `basePayouts.fourthToFirst` (`2`); 3rd pays 2nd `basePayouts.thirdToSecond` (`1`).
   - With knock-outs: each knocked-out player pays 1st `basePayouts.fourthToFirst * knockoutMultiplier` (`2 * 1 = 2` by default, so a knocked-out player pays the normal amount plus held-2 penalties). If exactly 1 player was knocked out, 3rd still pays 2nd `basePayouts.thirdToSecond` (`1`). If 2 or 3 players were knocked out, no 3rd-to-2nd payment applies.
-- **Held 2-penalty at game end:** Each player in 4th place or knocked out pays 1st extra for each `2` remaining in their hand: `penalties.blackTwo` (`1`) per black `2` (`2S`, `2C`) and `penalties.redTwo` (`2`) per red `2` (`2D`, `2H`), stacking.
-- **Breaker-on-2 transfer:** Whenever a breaker beats a non-breaker combo containing `2`s (single, pair, or triple of `2`s), the broken player immediately records a transfer to the breaker's player of `1` per black `2` and `2` per red `2` in the broken combo, stacking. Breaker-over-breaker has no payout. All transfers fold into `settle()`.
+- **Held 2s at game end:** `penalties.blackTwo` (`1`) per black `2` and `penalties.redTwo` (`2`) per red `2`, paid to whoever beat the holder. Knocked-out players pay 1st. The last player holding cards pays the last player who went out. With 2 or more knock-outs the automatic 2nd pays nothing for 2s.
+- **Breaker-on-2 transfer:** Whenever a breaker beats a non-breaker combo containing `2`s (single, pair, or triple of `2`s), the broken player immediately records a transfer to the breaker's player of `1` per black `2` and `2` per red `2` in the broken combo, stacking. **Chop-on-chop** moves that debt up: the player just chopped pays the new chopper the 2 value plus `chopBonus` for the winning chop (`pair_run_3` 1, `quad` 1, `pair_run_4` 2), and the player who played the 2 pays nothing. Only the latest chopper collects. Chops with no `2` underneath pay nothing. All transfers fold into `settle()`.
 
 ## Actions & System Contract
 

@@ -65,6 +65,8 @@ export interface ThirteenState {
   readonly instantWinReason: InstantWinReason | null;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
+  /** 2 value under the current run of chops; 0 when no 2 was chopped. */
+  readonly chopStake: number;
   readonly over: boolean;
 }
 
@@ -222,6 +224,7 @@ export function initThirteenFromHands(
         instantWinReason: reason,
         rankings: [player, ...players.filter((p) => p !== player)],
         transfers: [],
+        chopStake: 0,
         over: true,
       };
     }
@@ -250,6 +253,7 @@ export function initThirteenFromHands(
     instantWinReason: null,
     rankings: null,
     transfers: [],
+    chopStake: 0,
     over: false,
   };
 }
@@ -491,20 +495,24 @@ function applyPlayerAction(
     [actor]: true,
   };
 
-  // Breaker-on-2 immediate transfer (breaker over breaker has no payout).
+  // Chopping a 2 pays at once; chopping that chop moves the debt up to the chopped player.
   const nextTransfers: Transfer[] = [...state.transfers];
+  let chopStake = 0;
   if (state.lastPlay !== null && isBreakerKind(combo.kind)) {
     const prevCombo = comboFromPlayRecord(state.lastPlay, state.config);
-    if (!isBreakerKind(prevCombo.kind)) {
-      const penalty = calculateTwoPenalty(prevCombo.cards, state.config.penalties);
-      if (penalty > 0) {
-        nextTransfers.push({
-          from: state.lastPlay.player,
-          to: actor,
-          amount: penalty,
-          reason: 'breaker-on-2',
-        });
-      }
+    const chopOnChop = isBreakerKind(prevCombo.kind);
+    chopStake = chopOnChop
+      ? state.chopStake
+      : calculateTwoPenalty(prevCombo.cards, state.config.penalties);
+    if (chopStake > 0) {
+      // The debt being replaced is always the latest transfer: nothing else records between chops.
+      if (chopOnChop) nextTransfers.pop();
+      nextTransfers.push({
+        from: state.lastPlay.player,
+        to: actor,
+        amount: chopStake + (chopOnChop ? state.config.chopBonus[combo.kind] : 0),
+        reason: 'breaker-on-2',
+      });
     }
   }
 
@@ -541,6 +549,7 @@ function applyPlayerAction(
       finishedOrder: nextFinishedOrder,
       knockedOut: nextKnockedOut,
       transfers: nextTransfers,
+      chopStake,
       currentTurn: null,
       trickLeader: null,
       lastPlay: {
@@ -587,6 +596,7 @@ function applyPlayerAction(
     finishedOrder: nextFinishedOrder,
     knockedOut: nextKnockedOut,
     transfers: nextTransfers,
+    chopStake,
     currentTurn: turnResolution.currentTurn,
     trickLeader: turnResolution.trickLeader,
     lastPlay: turnResolution.lastPlay,
@@ -673,19 +683,21 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
     }
   }
 
-  // 2-penalty: 4th place and knocked-out players holding cards at game end pay 1st.
-  for (const p of state.players) {
-    if (p === first) {
-      continue;
+  // Held 2s go to whoever beat the holder.
+  const payHeldTwos = (from: PlayerId, to: PlayerId): void => {
+    const cards = parseCards(state.hands[from] ?? []);
+    if (cards) {
+      pay(from, to, calculateTwoPenalty(cards, state.config.penalties));
     }
-    if (p === fourth || koSet.has(p)) {
-      const cardIds = state.hands[p] ?? [];
-      const cards = parseCards(cardIds);
-      if (cards) {
-        const penalty = calculateTwoPenalty(cards, state.config.penalties);
-        pay(p, first, penalty);
-      }
-    }
+  };
+  for (const p of state.knockedOut) {
+    payHeldTwos(p, first);
+  }
+  // The last card holder pays the last player out; with 2+ knock-outs they pay nothing.
+  const lastHolder = state.finishedOrder.at(-1);
+  const beater = state.finishedOrder.at(-2);
+  if (koSet.size < 2 && lastHolder && beater) {
+    payHeldTwos(lastHolder, beater);
   }
 
   // Fold running breaker-on-2 transfers into final settlement.

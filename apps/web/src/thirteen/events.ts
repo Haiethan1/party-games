@@ -32,7 +32,8 @@ export function detectBreakerToast(
     return null;
   }
 
-  if (nextView.transfers.length > prevView.transfers.length) {
+  // A chop-on-chop replaces the last transfer instead of adding one.
+  if (JSON.stringify(nextView.transfers) !== JSON.stringify(prevView.transfers)) {
     const transfer = nextView.transfers[nextView.transfers.length - 1];
     if (transfer) {
       const brokenCards = prevView.lastPlay ? formatBrokenTwos(prevView.lastPlay.cards) : '2';
@@ -85,7 +86,7 @@ export function detectKnockoutToast(
   const names = newlyKnockedOut.map((id) => playerNames.get(id) ?? id);
   return {
     title: `Knock-out! ${names.join(', ')} knocked out`,
-    description: '2x penalty applies for finishing without a play',
+    description: 'Pays the knock-out amount plus any held 2s',
     variant: 'danger',
   };
 }

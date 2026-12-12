@@ -30,6 +30,8 @@ export interface ThirteenConfig {
   instantWinPerOpponent?: number;
   knockoutMultiplier?: number;
   penalties?: Partial<PenaltyValuesConfig>;
+  /** Points added to the 2 value when a chop is itself chopped, by the winning chop's kind. */
+  chopBonus?: Partial<Record<BreakerKind, number>>;
   basePayouts?: Partial<BasePayoutsConfig>;
 }
 
@@ -39,6 +41,7 @@ export interface ResolvedThirteenConfig {
   readonly instantWinPerOpponent: number;
   readonly knockoutMultiplier: number;
   readonly penalties: PenaltyValuesConfig;
+  readonly chopBonus: Record<BreakerKind, number>;
   readonly basePayouts: BasePayoutsConfig;
 }
 
@@ -60,6 +63,11 @@ export const DEFAULT_THIRTEEN_CONFIG: ResolvedThirteenConfig = {
   penalties: {
     blackTwo: 1,
     redTwo: 2,
+  },
+  chopBonus: {
+    pair_run_3: 1,
+    quad: 1,
+    pair_run_4: 2,
   },
   basePayouts: {
     fourthToFirst: 2,
@@ -142,6 +150,20 @@ export function resolveConfig(config?: ThirteenConfig): ResolvedThirteenConfig {
       redTwo: assertNonNegativeInt(
         'penalties.redTwo',
         config?.penalties?.redTwo ?? DEFAULT_THIRTEEN_CONFIG.penalties.redTwo,
+      ),
+    },
+    chopBonus: {
+      pair_run_3: assertNonNegativeInt(
+        'chopBonus.pair_run_3',
+        config?.chopBonus?.pair_run_3 ?? DEFAULT_THIRTEEN_CONFIG.chopBonus.pair_run_3,
+      ),
+      quad: assertNonNegativeInt(
+        'chopBonus.quad',
+        config?.chopBonus?.quad ?? DEFAULT_THIRTEEN_CONFIG.chopBonus.quad,
+      ),
+      pair_run_4: assertNonNegativeInt(
+        'chopBonus.pair_run_4',
+        config?.chopBonus?.pair_run_4 ?? DEFAULT_THIRTEEN_CONFIG.chopBonus.pair_run_4,
       ),
     },
     basePayouts: {
