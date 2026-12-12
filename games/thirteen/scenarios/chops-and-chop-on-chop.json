@@ -1,0 +1,146 @@
+{
+  "topic": "chops-and-chop-on-chop",
+  "beats": [
+    {
+      "name": "3-pair run beats a single 2",
+      "prev": ["2H"],
+      "next": ["3S", "3C", "4S", "4C", "5S", "5C"],
+      "expectedBeats": true
+    },
+    {
+      "name": "3-pair run cannot beat a pair of 2s",
+      "prev": ["2S", "2C"],
+      "next": ["3S", "3C", "4S", "4C", "5S", "5C"],
+      "expectedBeats": false
+    },
+    {
+      "name": "Quad beats a pair of 2s",
+      "prev": ["2S", "2H"],
+      "next": ["3S", "3C", "3D", "3H"],
+      "expectedBeats": true
+    },
+    {
+      "name": "Quad cannot beat a triple of 2s",
+      "prev": ["2S", "2C", "2D"],
+      "next": ["AS", "AC", "AD", "AH"],
+      "expectedBeats": false
+    },
+    {
+      "name": "4-pair run beats a triple of 2s",
+      "prev": ["2S", "2C", "2H"],
+      "next": ["3S", "3C", "4S", "4C", "5S", "5C", "6S", "6C"],
+      "expectedBeats": true
+    },
+    {
+      "name": "Quad beats a 3-pair run (breaker ladder)",
+      "prev": ["QS", "QC", "KS", "KC", "AS", "AC"],
+      "next": ["3S", "3C", "3D", "3H"],
+      "expectedBeats": true
+    },
+    {
+      "name": "4-pair run beats a quad (breaker ladder)",
+      "prev": ["AS", "AC", "AD", "AH"],
+      "next": ["3S", "3C", "4S", "4C", "5S", "5C", "6S", "6C"],
+      "expectedBeats": true
+    },
+    {
+      "name": "3-pair run cannot beat a quad",
+      "prev": ["3S", "3C", "3D", "3H"],
+      "next": ["QS", "QC", "KS", "KC", "AS", "AC"],
+      "expectedBeats": false
+    },
+    {
+      "name": "Higher quad beats lower quad",
+      "prev": ["3S", "3C", "3D", "3H"],
+      "next": ["4S", "4C", "4D", "4H"],
+      "expectedBeats": true
+    }
+  ],
+  "play": [
+    {
+      "name": "Single black 2 chopped by 3-pair run transfers 1 point",
+      "hands": [
+        ["3S", "8D", "9D", "QS", "QC", "KS", "KC", "AS", "AD", "AH", "2S", "2C", "2H"],
+        ["3C", "4S", "4C", "5S", "5C", "6S", "6C", "10D", "JD", "QD", "KD", "AC", "2D"],
+        ["3D", "4D", "5D", "6D", "7S", "7C", "7D", "7H", "8H", "9H", "10H", "JH", "QH"],
+        ["3H", "4H", "5H", "6H", "8S", "8C", "9S", "9C", "10S", "10C", "JS", "JC", "KH"]
+      ],
+      "actions": [
+        { "actor": "p1", "type": "play", "cards": ["3S"] },
+        { "actor": "p2", "type": "pass" },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "play", "cards": ["2S"] },
+        { "actor": "p2", "type": "play", "cards": ["4S", "4C", "5S", "5C", "6S", "6C"] }
+      ],
+      "expectedTransfers": [{ "from": "p1", "to": "p2", "amount": 1 }]
+    },
+    {
+      "name": "Chop-on-chop: 2H -> 3-pair -> quad (+1) -> 4-pair (+2) leaves only p3 paying p4 4 points",
+      "hands": [
+        ["3S", "8D", "9D", "QS", "QC", "KS", "KC", "AS", "AD", "AH", "2S", "2C", "2H"],
+        ["3C", "4S", "4C", "5S", "5C", "6S", "6C", "10D", "JD", "QD", "KD", "AC", "2D"],
+        ["3D", "4D", "5D", "6D", "7S", "7C", "7D", "7H", "8H", "9H", "10H", "JH", "QH"],
+        ["3H", "4H", "5H", "6H", "8S", "8C", "9S", "9C", "10S", "10C", "JS", "JC", "KH"]
+      ],
+      "actions": [
+        { "actor": "p1", "type": "play", "cards": ["3S"] },
+        { "actor": "p2", "type": "pass" },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "play", "cards": ["2H"] },
+        { "actor": "p2", "type": "play", "cards": ["4S", "4C", "5S", "5C", "6S", "6C"] },
+        { "actor": "p3", "type": "play", "cards": ["7S", "7C", "7D", "7H"] },
+        {
+          "actor": "p4",
+          "type": "play",
+          "cards": ["8S", "8C", "9S", "9C", "10S", "10C", "JS", "JC"]
+        }
+      ],
+      "expectedTransfers": [{ "from": "p3", "to": "p4", "amount": 4 }]
+    },
+    {
+      "name": "Passed player can still play 4-pair run to chop a 2 in the same trick",
+      "hands": [
+        ["3S", "8D", "9D", "QS", "QC", "KS", "KC", "AS", "AD", "AH", "2S", "2C", "2H"],
+        ["3C", "4S", "4C", "5S", "5C", "6S", "6C", "10D", "JD", "QD", "KD", "AC", "2D"],
+        ["3D", "4D", "5D", "6D", "7S", "7C", "7D", "7H", "8H", "9H", "10H", "JH", "QH"],
+        ["3H", "4H", "5H", "6H", "8S", "8C", "9S", "9C", "10S", "10C", "JS", "JC", "KH"]
+      ],
+      "actions": [
+        { "actor": "p1", "type": "play", "cards": ["3S"] },
+        { "actor": "p2", "type": "play", "cards": ["10D"] },
+        { "actor": "p3", "type": "play", "cards": ["JH"] },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "play", "cards": ["2H"] },
+        { "actor": "p2", "type": "pass" },
+        { "actor": "p3", "type": "pass" },
+        {
+          "actor": "p4",
+          "type": "play",
+          "cards": ["8S", "8C", "9S", "9C", "10S", "10C", "JS", "JC"]
+        }
+      ],
+      "expectedTransfers": [{ "from": "p1", "to": "p4", "amount": 2 }]
+    },
+    {
+      "name": "Chopping a 3-pair run with no 2 underneath transfers nothing",
+      "hands": [
+        ["3S", "8D", "9D", "QS", "QC", "KS", "KC", "AS", "AD", "AH", "2S", "2C", "2H"],
+        ["3C", "4S", "4C", "5S", "5C", "6S", "6C", "10D", "JD", "QD", "KD", "AC", "2D"],
+        ["3D", "4D", "5D", "6D", "7S", "7C", "7D", "7H", "8H", "9H", "10H", "JH", "QH"],
+        ["3H", "4H", "5H", "6H", "8S", "8C", "9S", "9C", "10S", "10C", "JS", "JC", "KH"]
+      ],
+      "actions": [
+        { "actor": "p1", "type": "play", "cards": ["3S"] },
+        { "actor": "p2", "type": "play", "cards": ["10D"] },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "pass" },
+        { "actor": "p2", "type": "play", "cards": ["4S", "4C", "5S", "5C", "6S", "6C"] },
+        { "actor": "p3", "type": "play", "cards": ["7S", "7C", "7D", "7H"] }
+      ],
+      "expectedTransfers": []
+    }
+  ]
+}
