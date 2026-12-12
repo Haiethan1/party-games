@@ -299,11 +299,11 @@ describe('knock-out, 2-penalty, and breaker-on-2 payouts', () => {
     expect(state.knockedOut).toEqual(['p2', 'p3', 'p4']);
     expect(state.rankings).toEqual(['p1', 'p2', 'p3', 'p4']);
 
-    // Base KO payment: each KO pays 1st: 2 * 2 = 4.
+    // Base KO payment: the normal 4th-to-1st amount, 2 (knockoutMultiplier 1), plus held-2 penalties.
     // Held 2s: p2 has 0, p3 has 2C(1) + 2H(2) = 3, p4 has 2S(1) + 2D(2) = 3.
-    // Total: p2 = -4, p3 = -7, p4 = -7, p1 = +18. Sum = 0!
+    // Total: p2 = -2, p3 = -5, p4 = -5, p1 = +12. Sum = 0!
     const deltas = thirteen.settle(state);
-    expect(deltas).toEqual({ p1: 18, p2: -4, p3: -7, p4: -7 });
+    expect(deltas).toEqual({ p1: 12, p2: -2, p3: -5, p4: -5 });
     expect(thirteen.viewFor(state, 'p1').pointDeltas).toEqual(deltas);
   });
 
@@ -373,9 +373,9 @@ describe('knock-out, 2-penalty, and breaker-on-2 payouts', () => {
 
     expect(thirteen.isTerminal(state)).toBe(true);
     expect(state.rankings).toEqual(['p3', 'p1', 'p2', 'p4']);
-    // p4 (KO, holds 2H) pays p3: 4 (base*2) + 2 (red 2) = 6.
+    // p4 (KO, holds 2H) pays p3: 2 (normal amount) + 2 (red 2) = 4.
     // p2 (3rd) pays p1 (2nd): 1.
-    expect(thirteen.settle(state)).toEqual({ p1: 1, p2: -1, p3: 6, p4: -6 });
+    expect(thirteen.settle(state)).toEqual({ p1: 1, p2: -1, p3: 4, p4: -4 });
   });
 });
 
