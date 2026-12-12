@@ -1,3 +1,19 @@
+export {
+  InMemoryLedgerRepo,
+  SqlLedgerRepo,
+  createPgExecutor,
+  loadMigrations,
+  migrate,
+  type AccountBalance,
+  type LedgerHistoryEntry,
+  type LedgerRepo,
+  type RecordSettlementInput,
+  type RecordSettlementResult,
+  type SqlClient,
+  type SqlExecutor,
+  type SqlMigration,
+  type SqlQueryResult,
+} from './ledger/index.js';
 export { TokenBucket, type TokenBucketOptions } from './rateLimit.js';
 export {
   RoomError,
@@ -13,5 +29,6 @@ export {
   type RoomErrorCode,
   type RoomManagerOptions,
   type SubmitResult,
+  type TerminalSettlement,
   type ViewResult,
 } from './rooms.js';

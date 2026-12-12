@@ -346,6 +346,12 @@ describe('RoomManager', () => {
     }
   });
 
+  it('treats player names case-insensitively when checking duplicates', () => {
+    const manager = new RoomManager({ challenge24 });
+    const r = manager.createRoom('challenge24', 'Alice');
+    expect(() => manager.join(r.code, 'alice')).toThrow(/already taken/);
+  });
+
   it('rejects actions that are not objects with a string type', () => {
     const manager = new RoomManager({ challenge24 });
     const r = manager.createRoom('challenge24', 'Alice');
@@ -523,5 +529,66 @@ describe('RoomManager', () => {
     nowMs = 15_000;
     expect(manager.sweepIdle()).toBe(2);
     expect(manager.activeRoomCount).toBe(0);
+  });
+
+  it('settleIfTerminal computes plugin.settle once, uses unique room instance ids, and never includes seed', () => {
+    let settleCalls = 0;
+    const spyPlugin: GamePlugin<{ over: boolean }, { type: 'finish' }, { over: boolean }> = {
+      id: 'spy-settle',
+      minPlayers: 2,
+      maxPlayers: 2,
+      init: () => ({ over: false }),
+      validate: () => ({ ok: true }),
+      apply: () => ({ over: true }),
+      legalActions: (state) => (state.over ? [] : [{ type: 'finish' }]),
+      isTerminal: (state) => state.over,
+      viewFor: (state) => state,
+      settle: () => {
+        settleCalls += 1;
+        return { p1: 1, p2: -1 };
+      },
+      secretsOf: () => [],
+    };
+
+    const fixedCodeBytes = () => new Uint8Array(16).fill(0);
+    let nowMs = 1_000;
+    const manager = new RoomManager(
+      { 'spy-settle': spyPlugin },
+      { now: () => nowMs, idleMs: 1_000, randomBytes: fixedCodeBytes },
+    );
+
+    const r1 = manager.createRoom('spy-settle', 'Alice');
+    manager.join(r1.code, 'Bob');
+    expect(manager.settleIfTerminal(r1.code)).toBeNull();
+
+    manager.start(r1.code, r1.playerId);
+    expect(manager.settleIfTerminal(r1.code)).toBeNull();
+
+    manager.submit(r1.code, r1.playerId, { type: 'finish' }, 0);
+    const s1 = manager.settleIfTerminal(r1.code);
+    expect(s1).not.toBeNull();
+    expect(s1?.settlementId).toMatch(new RegExp(`^${r1.code}:.+$`));
+    expect(s1?.deltas).toEqual({ p1: 1, p2: -1 });
+    expect(s1?.players).toEqual([
+      { id: 'p1', name: 'Alice' },
+      { id: 'p2', name: 'Bob' },
+    ]);
+    expect(settleCalls).toBe(1);
+
+    // Second call is a no-op
+    expect(manager.settleIfTerminal(r1.code)).toBeNull();
+    expect(settleCalls).toBe(1);
+
+    // Sweeping and creating a new room with the same code produces a distinct settlementId
+    nowMs += 2_000;
+    expect(manager.sweepIdle()).toBe(1);
+    const r2 = manager.createRoom('spy-settle', 'Alice');
+    expect(r2.code).toBe(r1.code);
+    manager.join(r2.code, 'Bob');
+    manager.start(r2.code, r2.playerId);
+    manager.submit(r2.code, r2.playerId, { type: 'finish' }, 0);
+    const s2 = manager.settleIfTerminal(r2.code);
+    expect(s2?.settlementId).not.toBe(s1?.settlementId);
+    expect(s2?.settlementId).not.toContain('0000000000000000');
   });
 });

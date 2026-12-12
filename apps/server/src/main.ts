@@ -1,3 +1,10 @@
+import {
+  InMemoryLedgerRepo,
+  SqlLedgerRepo,
+  createPgExecutor,
+  migrate,
+  type LedgerRepo,
+} from '@party-games/platform';
 import { createLogger } from './log.js';
 import { createServer } from './server.js';
 import { initTelemetry } from './telemetry.js';
@@ -13,13 +20,31 @@ async function main(): Promise<void> {
 
   const logger = createLogger();
   const otel = initTelemetry();
-  const server = await createServer({ port, telemetry: otel.telemetry, logger });
+
+  const databaseUrl = process.env['DATABASE_URL']?.trim();
+  let ledger: LedgerRepo;
+  let closeStorage: (() => Promise<void>) | undefined;
+  if (databaseUrl) {
+    const executor = createPgExecutor(databaseUrl);
+    await migrate(executor);
+    ledger = new SqlLedgerRepo(executor);
+    closeStorage = async () => {
+      await executor.close?.();
+    };
+    logger.info('ledger.initialized', { storage: 'postgres' });
+  } else {
+    ledger = new InMemoryLedgerRepo();
+    logger.info('ledger.initialized', { storage: 'memory' });
+  }
+
+  const server = await createServer({ port, telemetry: otel.telemetry, logger, ledger });
   const address = server.httpServer.address();
   const actualPort = typeof address === 'object' && address !== null ? address.port : port;
   logger.info('server.listening', { port: actualPort, otelEnabled: otel.enabled });
 
   const shutdown = async (): Promise<void> => {
     await server.close();
+    await closeStorage?.();
     await otel.shutdown();
   };
   process.once('SIGINT', () => {
