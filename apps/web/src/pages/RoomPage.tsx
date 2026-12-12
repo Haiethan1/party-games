@@ -17,7 +17,7 @@ import { AppHeader } from '../components/AppHeader.js';
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
-import { fetchAuthConfig, loadSession } from '../lib/auth.js';
+import { createInvite, fetchAuthConfig, loadSession } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
@@ -204,6 +204,18 @@ export function RoomPage() {
     },
     [clearReconnectRetryTimer, roomCode, socket],
   );
+
+  // With login on, the shared link must also let a friend without an account in: it carries a
+  // group invite. Minted on entering the lobby, because copying after a fetch fails on Safari.
+  const [groupInvite, setGroupInvite] = useState<string | null>(null);
+  const inLobby = roomState !== null && !roomState.started && playerId !== null;
+  useEffect(() => {
+    const session = loadSession();
+    if (!inLobby || !session || openMode) return;
+    createInvite(session.token)
+      .then(setGroupInvite)
+      .catch(() => {});
+  }, [inLobby, openMode]);
 
   // Listen to room:state and game:view updates for this room.
   useEffect(() => {
@@ -593,6 +605,11 @@ export function RoomPage() {
             onRemoveBot={(id) => void handleRemoveBot(id)}
             botBusy={botBusy}
             botError={botError}
+            inviteUrl={
+              groupInvite
+                ? `${window.location.origin}/join/${groupInvite}?room=${roomCode}`
+                : undefined
+            }
             onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
             onLeave={handleLeave}
           />

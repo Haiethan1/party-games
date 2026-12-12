@@ -8,6 +8,7 @@ import {
   CopyIcon,
   Panel,
   PlayerChip,
+  TextField,
 } from '@party-games/ui-kit';
 
 export interface LobbyViewProps {
@@ -20,6 +21,8 @@ export interface LobbyViewProps {
   onRemoveBot?: (botPlayerId: string) => void;
   botBusy?: boolean;
   botError?: string | null;
+  /** Link to share; defaults to the plain room URL. */
+  inviteUrl?: string | undefined;
   onCopied: () => void;
   onLeave: () => void;
 }
@@ -47,22 +50,27 @@ export function LobbyView({
   onRemoveBot,
   botBusy = false,
   botError = null,
+  inviteUrl,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const shareUrl = inviteUrl ?? `${window.location.origin}/r/${room.code}`;
   const { label, minPlayers, maxPlayers, supportsBots } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
   const canStart = room.players.length >= minPlayers;
   const isFull = room.players.length >= maxPlayers;
 
   const handleCopyInvite = async () => {
-    const inviteUrl = `${window.location.origin}/r/${room.code}`;
     try {
-      await navigator.clipboard.writeText(inviteUrl);
+      await navigator.clipboard.writeText(shareUrl);
     } catch {
-      // Clipboard API may be unavailable in non-secure contexts; still show feedback.
+      // Unavailable on plain-http hosts other than localhost: show the link to copy by hand.
+      setCopyFailed(true);
+      return;
     }
+    setCopyFailed(false);
     setCopied(true);
     onCopied();
     window.setTimeout(() => setCopied(false), 2000);
@@ -109,6 +117,16 @@ export function LobbyView({
             <span>{copied ? 'Copied link' : 'Copy invite link'}</span>
           </Button>
         </div>
+
+        {copyFailed ? (
+          <TextField
+            label="Invite link"
+            value={shareUrl}
+            readOnly
+            hint="Could not copy automatically. Select the link and copy it."
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        ) : null}
       </Panel>
 
       <Panel className="flex flex-col gap-3">
