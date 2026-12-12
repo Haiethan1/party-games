@@ -374,7 +374,16 @@ export class RoomManager {
     const room = this.getRoom(code);
     if (room.started) {
       this.setConnected(code, playerId, false);
-      return true;
+      // A finished game has nothing to rejoin: free the room once no human is left.
+      if (
+        !room.plugin.isTerminal(room.state as never) ||
+        room.players.some((p) => !p.isBot && p.connected)
+      ) {
+        return true;
+      }
+      for (const p of room.players) if (p.seatToken) this.seatIndex.delete(p.seatToken);
+      this.rooms.delete(room.code);
+      return false;
     }
     const idx = room.players.findIndex((p) => p.id === playerId);
     const [gone] = idx === -1 ? [] : room.players.splice(idx, 1);

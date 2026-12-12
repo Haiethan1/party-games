@@ -590,6 +590,13 @@ describe('RoomManager', () => {
     const s2 = manager.settleIfTerminal(r2.code);
     expect(s2?.settlementId).not.toBe(s1?.settlementId);
     expect(s2?.settlementId).not.toContain('0000000000000000');
+
+    // A finished room is freed once every human has left it.
+    const bob = manager.lobbyInfo(r2.code).players[1]!.id;
+    expect(manager.leave(r2.code, r2.playerId)).toBe(true);
+    expect(manager.leave(r2.code, bob)).toBe(false);
+    expect(manager.roomGameId(r2.code)).toBeUndefined();
+    expect(() => manager.reconnect(r2.seatToken)).toThrow(RoomError);
   });
 });
 
