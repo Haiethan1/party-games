@@ -7,5 +7,7 @@ export default defineConfig({
       'scripts/hooks/lib.test.mjs',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**'],
+    // PGlite boots a WASM Postgres per test; under load (parallel files, CI) 5s is not enough.
+    testTimeout: 30_000,
   },
 });

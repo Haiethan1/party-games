@@ -662,7 +662,29 @@ describe('Socket.IO room server', () => {
       }
     };
 
-    await emitAck(alice, 'room:start', {});
+    // About 1 in 13 deals is an instant win (6 pairs) that ends the game at the deal, so no bot turn
+    // is pending. Redeal into a fresh room until the game is playable.
+    const startPlayable = async (
+      views: { version: number; view: ThirteenView }[],
+    ): Promise<void> => {
+      for (let attempt = 0; attempt < 25; attempt++) {
+        views.length = 0;
+        expect((await emitAck<{ ok: true }>(alice, 'room:start', {})).ok).toBe(true);
+        await waitForCondition(() => views.length >= 1);
+        if (!views[views.length - 1]!.view.over) return;
+        nowMs += 10_000; // rate-limit buckets refill on the fake clock; the abandoned room is swept
+        const again = await emitAck<{ ok: true }>(alice, 'room:create', {
+          gameId: 'thirteen',
+          name: 'Alice',
+        });
+        expect(again.ok).toBe(true);
+        for (let i = 0; i < 3; i++)
+          expect((await emitAck<{ ok: true }>(alice, 'room:addBot', {})).ok).toBe(true);
+      }
+      throw new Error('no playable deal after 25 attempts');
+    };
+
+    await startPlayable(aliceViews);
     await playOpeningIfOurTurn(aliceViews, created.playerId);
 
     // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
@@ -687,7 +709,7 @@ describe('Socket.IO room server', () => {
     alice.on('game:view', (payload: { version: number; view: ThirteenView }) =>
       views2.push(payload),
     );
-    expect((await emitAck<{ ok: true }>(alice, 'room:start', {})).ok).toBe(true);
+    await startPlayable(views2);
     await playOpeningIfOurTurn(views2, created2.playerId);
     await waitForCondition(() => botTimers.length > 0);
     await srv.close();

@@ -24,6 +24,8 @@ services:
       PORT: '3001'
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
       TRUST_PROXY: '1'
+      # Invite login on by default. Set REQUIRE_AUTH=0 for a throwaway open-mode dev stack.
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-1}
       DATABASE_URL: postgresql://${POSTGRES_USER:-partygames}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/${POSTGRES_DB:-partygames}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     depends_on:

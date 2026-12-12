@@ -236,6 +236,9 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.3
+        version: 0.6.3
       socket.io-client:
         specifier: ^4.8.1
         version: 4.8.4

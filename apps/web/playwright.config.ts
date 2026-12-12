@@ -27,6 +27,7 @@ export default defineConfig({
       timeout: 30_000,
       env: {
         BOT_DELAY_MS: '50',
+        ALLOWED_ORIGINS: 'http://localhost:4173',
       },
     },
     {

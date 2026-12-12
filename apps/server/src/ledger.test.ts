@@ -40,7 +40,7 @@ function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<v
   });
 }
 
-describe('Server ledger settlement and GET /leaderboard', () => {
+describe('Server ledger settlement and GET /api/leaderboard', () => {
   const servers: ServerInstance[] = [];
   const sockets: ClientSocket[] = [];
 
@@ -66,7 +66,7 @@ describe('Server ledger settlement and GET /leaderboard', () => {
     return socket;
   }
 
-  it('records one zero-sum settlement when Challenge 24 finishes, prevents double-recording, and serves /leaderboard', async () => {
+  it('records one zero-sum settlement when Challenge 24 finishes, prevents double-recording, and serves /api/leaderboard', async () => {
     const ledger = new InMemoryLedgerRepo();
     let recordCalls = 0;
     const spyLedger: LedgerRepo = {
@@ -137,22 +137,22 @@ describe('Server ledger settlement and GET /leaderboard', () => {
     expect(recordCalls).toBe(1);
     expect(await ledger.history('default', 'guest:alice', 10)).toHaveLength(1);
 
-    // GET /leaderboard returns guest: stripped and defaults group to 'default'
-    const resDefault = await fetch(`${url}/leaderboard`);
+    // GET /api/leaderboard returns guest: stripped and defaults group to 'default'
+    const resDefault = await fetch(`${url}/api/leaderboard`);
     expect(resDefault.status).toBe(200);
     expect(await resDefault.json()).toEqual([
       { name: 'alice', points: 1 },
       { name: 'bob', points: -1 },
     ]);
 
-    const resExplicit = await fetch(`${url}/leaderboard?group=default`);
+    const resExplicit = await fetch(`${url}/api/leaderboard?group=default`);
     expect(resExplicit.status).toBe(200);
     expect(await resExplicit.json()).toEqual([
       { name: 'alice', points: 1 },
       { name: 'bob', points: -1 },
     ]);
 
-    const resOther = await fetch(`${url}/leaderboard?group=other`);
+    const resOther = await fetch(`${url}/api/leaderboard?group=other`);
     expect(resOther.status).toBe(200);
     expect(await resOther.json()).toEqual([]);
   });

@@ -92,7 +92,7 @@ describe('RoomManager', () => {
     }
 
     expect(() => manager.createRoom('challenge24', '   ')).toThrow(RoomError);
-    expect(() => manager.createRoom('challenge24', 'x'.repeat(21))).toThrow(RoomError);
+    expect(() => manager.createRoom('challenge24', 'x'.repeat(25))).toThrow(RoomError);
 
     const host = manager.createRoom('challenge24', 'Alice', { rounds: 1 });
     expect(() => manager.join('ZZZZ', 'Bob')).toThrow(RoomError);

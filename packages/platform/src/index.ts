@@ -14,6 +14,7 @@ export {
   type SqlMigration,
   type SqlQueryResult,
 } from './ledger/index.js';
+export * from './auth/index.js';
 export { TokenBucket, type TokenBucketOptions } from './rateLimit.js';
 export {
   RoomError,
@@ -28,6 +29,7 @@ export {
   type ReconnectResult,
   type RoomErrorCode,
   type RoomManagerOptions,
+  type SeatIdentity,
   type SubmitResult,
   type TerminalSettlement,
   type ViewResult,

@@ -24,6 +24,21 @@ docker compose up --build
 - `server` exposes `GET /healthz` (`200 ok`) and `GET /leaderboard?group=default` (`200` JSON `[{ name, points }]`, provisional unauthenticated read-only endpoint until invite-login lands) and connects to `web` internally on `:3001`.
 - **Points ledger storage:** when `DATABASE_URL` is set (wired automatically in `compose.yaml`), `server` runs SQL migrations at startup and persists zero-sum points settlements to Postgres; when `DATABASE_URL` is unset (e.g. `pnpm dev:server`), `server` uses an in-memory ledger.
 
+## Invite login (groups and accounts)
+
+The server runs with `REQUIRE_AUTH=1` by default in Compose and Kubernetes: every socket and the leaderboard need a session. Accounts are made by redeeming an invite link, and points are tracked per account inside a group.
+
+```bash
+# First group + first invite (needs the stack running; prints "invite path: /join/<token>")
+docker compose exec server node --import tsx src/createGroup.ts "Friends"
+# Open http://localhost:8080/join/<token>, pick a name. Logged-in members can mint more invites in the app.
+```
+
+- Invites last 7 days and work 10 times. Only hashes of invites and session tokens are stored.
+- A session lives in the browser (localStorage). There is no password reset: lose the browser, get a new invite and a new name.
+- `REQUIRE_AUTH=0` (Compose) gives the old open mode for throwaway dev. Never expose open mode publicly.
+- **Do not enable Tailscale Funnel unless `REQUIRE_AUTH=1`.**
+
 ## Tailnet-only exposure (Tailscale Serve)
 
 Expose the local Compose port only to your tailnet:

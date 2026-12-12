@@ -1,9 +1,11 @@
 import {
+  AuthService,
   InMemoryLedgerRepo,
   SqlLedgerRepo,
   createPgExecutor,
   migrate,
   type LedgerRepo,
+  type SqlExecutor,
 } from '@party-games/platform';
 import { createLogger } from './log.js';
 import { createServer } from './server.js';
@@ -23,6 +25,7 @@ async function main(): Promise<void> {
 
   const databaseUrl = process.env['DATABASE_URL']?.trim();
   let ledger: LedgerRepo;
+  let auth: AuthService | undefined;
   let closeStorage: (() => Promise<void>) | undefined;
   if (databaseUrl) {
     const executor = createPgExecutor(databaseUrl, (err) =>
@@ -30,19 +33,27 @@ async function main(): Promise<void> {
     );
     await migrate(executor);
     ledger = new SqlLedgerRepo(executor);
+    if (process.env['REQUIRE_AUTH'] === '1') auth = new AuthService(executor as SqlExecutor);
     closeStorage = async () => {
       await executor.close?.();
     };
     logger.info('ledger.initialized', { storage: 'postgres' });
   } else {
+    if (process.env['REQUIRE_AUTH'] === '1') {
+      throw new Error('REQUIRE_AUTH=1 needs DATABASE_URL (accounts must be stored in Postgres)');
+    }
     ledger = new InMemoryLedgerRepo();
     logger.info('ledger.initialized', { storage: 'memory' });
   }
 
-  const server = await createServer({ port, telemetry: otel.telemetry, logger, ledger });
+  const server = await createServer({ port, telemetry: otel.telemetry, logger, ledger, auth });
   const address = server.httpServer.address();
   const actualPort = typeof address === 'object' && address !== null ? address.port : port;
-  logger.info('server.listening', { port: actualPort, otelEnabled: otel.enabled });
+  logger.info('server.listening', {
+    port: actualPort,
+    otelEnabled: otel.enabled,
+    authRequired: auth !== undefined,
+  });
 
   const shutdown = async (): Promise<void> => {
     await server.close();
