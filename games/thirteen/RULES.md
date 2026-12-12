@@ -57,7 +57,7 @@ All settlements are integer point deltas summing to `0` (`settle(state)`).
 - **Knock-out:** When the 1st-place player empties their hand, any opponent who has not played a single card (`hasPlayed === false`) is immediately knocked out (frozen) and ranked below all non-knocked-out players (ties broken by seat order). Remaining active players continue play if 2 or more remain to decide 2nd/3rd.
 - **Base payouts:**
   - Normal (0 knock-outs): 4th pays 1st `basePayouts.fourthToFirst` (`2`); 3rd pays 2nd `basePayouts.thirdToSecond` (`1`).
-  - With knock-outs: each knocked-out player pays 1st `basePayouts.fourthToFirst * knockoutMultiplier` (`2 * 2 = 4`). If exactly 1 player was knocked out, 3rd still pays 2nd `basePayouts.thirdToSecond` (`1`). If 2 or 3 players were knocked out, no 3rd-to-2nd payment applies.
+  - With knock-outs: each knocked-out player pays 1st `basePayouts.fourthToFirst * knockoutMultiplier` (`2 * 1 = 2` by default, so a knocked-out player pays the normal amount plus held-2 penalties). If exactly 1 player was knocked out, 3rd still pays 2nd `basePayouts.thirdToSecond` (`1`). If 2 or 3 players were knocked out, no 3rd-to-2nd payment applies.
 - **Held 2-penalty at game end:** Each player in 4th place or knocked out pays 1st extra for each `2` remaining in their hand: `penalties.blackTwo` (`1`) per black `2` (`2S`, `2C`) and `penalties.redTwo` (`2`) per red `2` (`2D`, `2H`), stacking.
 - **Breaker-on-2 transfer:** Whenever a breaker beats a non-breaker combo containing `2`s (single, pair, or triple of `2`s), the broken player immediately records a transfer to the breaker's player of `1` per black `2` and `2` per red `2` in the broken combo, stacking. Breaker-over-breaker has no payout. All transfers fold into `settle()`.
 
@@ -76,7 +76,7 @@ All settlements are integer point deltas summing to `0` (`settle(state)`).
 | `breakerRules.ladder`         | `['pair_run_3', 'quad', 'pair_run_4']`                                                                       | Breaker hierarchy low to high                         |
 | `breakerRules.beatsTwoCombos` | `{ pair_run_3: ['single_2'], quad: ['single_2', 'pair_2'], pair_run_4: ['single_2', 'pair_2', 'triple_2'] }` | Which 2-combos each breaker beats                     |
 | `instantWinPerOpponent`       | `3`                                                                                                          | Points each opponent pays instant-win winner          |
-| `knockoutMultiplier`          | `2`                                                                                                          | Multiplier on `fourthToFirst` for knocked-out players |
+| `knockoutMultiplier`          | `1`                                                                                                          | Multiplier on `fourthToFirst` for knocked-out players |
 | `penalties.blackTwo`          | `1`                                                                                                          | Points per black `2` (`2S`, `2C`)                     |
 | `penalties.redTwo`            | `2`                                                                                                          | Points per red `2` (`2D`, `2H`)                       |
 | `basePayouts.fourthToFirst`   | `2`                                                                                                          | Base payment from 4th place to 1st place              |

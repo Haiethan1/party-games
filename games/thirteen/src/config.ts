@@ -56,7 +56,7 @@ export const DEFAULT_THIRTEEN_CONFIG: ResolvedThirteenConfig = {
     },
   },
   instantWinPerOpponent: 3,
-  knockoutMultiplier: 2,
+  knockoutMultiplier: 1,
   penalties: {
     blackTwo: 1,
     redTwo: 2,
