@@ -72,7 +72,7 @@ export function JoinPage() {
     } catch (err) {
       if (err instanceof AuthApiError) {
         const message = formatAuthError(err.code, err.message);
-        if (err.code === 'name-taken' || err.code === 'invalid-name') {
+        if (err.code === 'invalid-name') {
           setNameError(message);
         } else {
           setFormError(message);

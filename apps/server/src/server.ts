@@ -266,6 +266,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           res,
           200,
           rows.map((row) => ({
+            // Names can repeat, so clients tell rows apart by member id.
+            ...(names.has(row.accountId) ? { id: row.accountId } : {}),
             name: names.get(row.accountId) ?? stripGuestPrefix(row.accountId),
             points: row.points,
           })),

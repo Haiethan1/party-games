@@ -52,13 +52,13 @@ describe('AuthService', () => {
     expect(await codeOf(auth.redeem(second, 'Late'))).toBe('invalid-invite');
   });
 
-  it('name clashes (case-insensitive) fail without spending an invite use', async () => {
-    const { auth, db } = await setup();
+  it('lets two members of a group share a name, as separate accounts', async () => {
+    const { auth } = await setup();
     const { invite } = await auth.createGroup('G');
-    await auth.redeem(invite, 'Alice');
-    expect(await codeOf(auth.redeem(invite, 'aLICE'))).toBe('name-taken');
-    const uses = await db.query<{ uses: number }>('SELECT uses FROM invites');
-    expect(uses.rows[0]?.uses).toBe(1);
+    const first = await auth.redeem(invite, 'Alice');
+    const second = await auth.redeem(invite, 'alice');
+    expect(second.member.id).not.toBe(first.member.id);
+    expect((await auth.authenticate(first.token))?.id).toBe(first.member.id);
   });
 
   it('allows the same name in different groups and validates names', async () => {
