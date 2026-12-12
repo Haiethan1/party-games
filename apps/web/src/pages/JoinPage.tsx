@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Badge, Button, Panel, SparklesIcon, TextField } from '@party-games/ui-kit';
+import { Badge, Button, Panel, TextField } from '@party-games/ui-kit';
+import { AppHeader } from '../components/AppHeader.js';
 import { AuthApiError, formatAuthError, redeemInvite, saveSession } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 
@@ -60,15 +61,7 @@ export function JoinPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-col gap-5 px-3.5 py-6 sm:px-6 sm:py-10">
-      <header className="flex flex-col gap-2 text-center sm:text-left">
-        <div className="inline-flex items-center justify-center sm:justify-start gap-2 text-[#ffcf4a]">
-          <SparklesIcon size={20} />
-          <span className="text-xs font-semibold uppercase tracking-[0.18em]">Cozy Game Night</span>
-        </div>
-        <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#eef0ff]">
-          Party Games
-        </h1>
-      </header>
+      <AppHeader />
 
       <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
         <div className="flex items-center justify-between gap-2">

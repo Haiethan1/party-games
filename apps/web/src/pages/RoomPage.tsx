@@ -13,6 +13,7 @@ import {
   ToastViewport,
   useToasts,
 } from '@party-games/ui-kit';
+import { AppHeader } from '../components/AppHeader.js';
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
@@ -524,6 +525,7 @@ export function RoomPage() {
         retryLabel="Retry"
         retrying={reconnectingSeat}
       />
+      <AppHeader compact />
 
       {resolvingSeat && !roomState ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
