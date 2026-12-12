@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Pool } from './Pool.js';
+import { Scoreboard } from './Scoreboard.js';
+import { Seat } from './Seat.js';
+import { Timer } from './Timer.js';
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('Pool', () => {
+  it('displays integer points labelled "Pool" without currency symbols', () => {
+    render(<Pool points={48} />);
+    const pool = screen.getByTestId('pool-display');
+    expect(pool).toHaveTextContent('Pool');
+    expect(pool).toHaveTextContent('48');
+    expect(pool).toHaveTextContent('pts');
+    expect(pool.textContent).not.toMatch(/[$€£¥]/);
+  });
+});
+
+describe('Timer', () => {
+  it('counts down from deadline using injectable clock and fires onExpire once', () => {
+    vi.useFakeTimers();
+    let fakeNow = 10_000;
+    const clock = () => fakeNow;
+    const onExpire = vi.fn();
+
+    render(
+      <Timer
+        deadlineMs={22_000}
+        durationMs={15_000}
+        now={clock}
+        tickIntervalMs={100}
+        onExpire={onExpire}
+      />,
+    );
+
+    const timer = screen.getByRole('timer');
+    expect(timer).toHaveTextContent('12s');
+    expect(timer).toHaveAttribute('data-expired', 'false');
+    expect(onExpire).not.toHaveBeenCalled();
+
+    // Advance injectable clock into urgent zone (3s remaining)
+    act(() => {
+      fakeNow = 19_000;
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.getByRole('timer')).toHaveTextContent('3s');
+    expect(screen.getByRole('timer')).toHaveAttribute('data-urgent', 'true');
+    expect(onExpire).not.toHaveBeenCalled();
+
+    // Advance past deadline -> expires and invokes onExpire once
+    act(() => {
+      fakeNow = 22_500;
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.getByRole('timer')).toHaveTextContent('0s');
+    expect(screen.getByRole('timer')).toHaveAttribute('data-expired', 'true');
+    expect(onExpire).toHaveBeenCalledTimes(1);
+
+    // Further ticks do not re-fire onExpire for same deadline
+    act(() => {
+      fakeNow = 23_000;
+      vi.advanceTimersByTime(200);
+    });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Seat', () => {
+  it('renders player name, card count, active turn highlight, and dealer chip', () => {
+    const { rerender } = render(<Seat name="Alice" cardCount={13} isActiveTurn isDealer isSelf />);
+
+    const seat = screen.getByTestId('player-seat');
+    expect(seat).toHaveAttribute('data-active-turn', 'true');
+    expect(seat).toHaveTextContent('Alice');
+    expect(seat).toHaveTextContent('(you)');
+    expect(screen.getByLabelText('13 cards')).toBeInTheDocument();
+    expect(screen.getByLabelText('Dealer')).toBeInTheDocument();
+    expect(screen.getByText('Turn')).toBeInTheDocument();
+
+    rerender(<Seat name="Bob" cardCount={1} connected={false} passed />);
+    expect(screen.getByTestId('player-seat')).toHaveAttribute('data-active-turn', 'false');
+    expect(screen.getByLabelText('1 card')).toBeInTheDocument();
+    expect(screen.getByLabelText('Disconnected')).toBeInTheDocument();
+    expect(screen.getByText('Passed')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Dealer')).toBeNull();
+  });
+});
+
+describe('Scoreboard', () => {
+  it('lists players sorted by score with +/- signed integer deltas and no currency symbol', () => {
+    render(
+      <Scoreboard
+        entries={[
+          { id: 'p2', name: 'Bob', score: 12, delta: -6 },
+          { id: 'p1', name: 'Alice', score: 30, delta: 12, isSelf: true },
+          { id: 'p3', name: 'Cara', score: 18, delta: 0 },
+        ]}
+      />,
+    );
+
+    const board = screen.getByTestId('scoreboard');
+    const items = board.querySelectorAll('li');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('Alice');
+    expect(items[0]).toHaveTextContent('+12');
+    expect(items[0]).toHaveTextContent('30');
+    expect(items[1]).toHaveTextContent('Cara');
+    expect(items[1]).toHaveTextContent('0');
+    expect(items[2]).toHaveTextContent('Bob');
+    expect(items[2]).toHaveTextContent('-6');
+    expect(board.textContent).not.toMatch(/[$€£¥]/);
+
+    // Ensure no interactive warning when clicking scoreboard rows
+    fireEvent.click(board);
+  });
+});
