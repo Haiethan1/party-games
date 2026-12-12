@@ -46,8 +46,7 @@ tailscale serve --bg 8080
 
 Set `ALLOWED_ORIGINS` in `.env` to your tailnet origin (for example `https://your-host.tailnet.ts.net`) before restarting Compose.
 
-> [!WARNING]
-> **Do NOT use `tailscale funnel`.** Public internet exposure is gated on invite-link login (issue #8) and room-layer hardening (issue #31).
+> To publish to the internet with Funnel, follow [NAS.md](NAS.md). Funnel requires `REQUIRE_AUTH=1` (the Compose default).
 
 ## Multi-arch builds
 
