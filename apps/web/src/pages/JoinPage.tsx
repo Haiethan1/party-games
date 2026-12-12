@@ -1,8 +1,15 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Panel, TextField } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
-import { AuthApiError, formatAuthError, redeemInvite, saveSession } from '../lib/auth.js';
+import {
+  AuthApiError,
+  fetchMe,
+  formatAuthError,
+  loadSession,
+  redeemInvite,
+  saveSession,
+} from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 
 const MIN_NAME_LENGTH = 1;
@@ -20,6 +27,25 @@ export function JoinPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const inviteToken = (invite ?? '').trim();
+  // A room link carries ?room=CODE. It comes from the URL, so only a plain code becomes a path.
+  const roomParam = useSearchParams()[0].get('room') ?? '';
+  const room = /^[a-z]{4}$/i.test(roomParam) ? roomParam.toUpperCase() : null;
+  const destination = room ? `/r/${room}` : '/';
+
+  // Someone already logged in goes straight to the room instead of making a second account.
+  useEffect(() => {
+    const stored = loadSession();
+    if (!room || !stored) return;
+    let active = true;
+    fetchMe(stored.token)
+      .then((member) => {
+        if (active && member) void navigate(`/r/${room}`, { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [room, navigate]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,7 +68,7 @@ export function JoinPage() {
       const session = await redeemInvite(inviteToken, trimmed);
       saveSession(session);
       refreshSocketAuth();
-      void navigate('/', { replace: true });
+      void navigate(destination, { replace: true });
     } catch (err) {
       if (err instanceof AuthApiError) {
         const message = formatAuthError(err.code, err.message);

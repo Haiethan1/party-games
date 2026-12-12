@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadSession } from '../lib/auth.js';
+import { loadSession, saveSession } from '../lib/auth.js';
 import { JoinPage } from './JoinPage.js';
 
 const refreshSocketAuthMock = vi.fn();
@@ -31,6 +31,7 @@ function renderJoinPage(path = '/join/inv-123') {
       <Routes>
         <Route path="/join/:invite" element={<JoinPage />} />
         <Route path="/" element={<div>Hub home</div>} />
+        <Route path="/r/:code" element={<div>Room page</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -76,6 +77,40 @@ describe('JoinPage', () => {
     });
     expect(loadSession()).toEqual(session);
     expect(refreshSocketAuthMock).toHaveBeenCalledTimes(1);
+  });
+
+  const session = {
+    token: 'tok-99',
+    member: { id: 'm1', name: 'Alice', groupId: 'g1', groupName: 'Friday Crew' },
+  };
+
+  it('goes to the shared room after redeeming a room link', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(session));
+    renderJoinPage('/join/inv-123?room=abcd');
+
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
+
+    expect(await screen.findByText('Room page')).toBeInTheDocument();
+  });
+
+  it('skips the form for someone already logged in who opens a room link', async () => {
+    saveSession(session);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ member: session.member }));
+    renderJoinPage('/join/inv-123?room=ABCD');
+
+    expect(await screen.findByText('Room page')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a room value that is not a 4-letter code', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(session));
+    renderJoinPage('/join/inv-123?room=../x');
+
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
+
+    expect(await screen.findByText('Hub home')).toBeInTheDocument();
   });
 
   it('validates 1-24 character name before submitting', () => {

@@ -299,3 +299,62 @@ describe('RoomPage mid-game reconnect handling', () => {
     expect(screen.getByText('Hub page')).toBeInTheDocument();
   });
 });
+
+describe('RoomPage lobby invite link', () => {
+  async function enterLobby(required: boolean, inviteStatus = 200) {
+    vi.useRealTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/api/auth/config')
+          ? new Response(JSON.stringify({ required }))
+          : new Response(JSON.stringify({ invite: 'inv-1' }), { status: inviteStatus }),
+      ),
+    );
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    saveSession({ token: 't', member: { id: 'm1', name: 'Ann', groupId: 'g1', groupName: 'G' } });
+    saveSeat({ seatToken: 's', code: 'ABCD', name: 'Ann' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:reconnect' && typeof ack === 'function') {
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId: 'p1' });
+      }
+    });
+    renderRoomPage();
+    await act(async () => {});
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [{ id: 'p1', name: 'Ann', connected: true, isBot: false }],
+      });
+    });
+    return writeText;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [true, `${window.location.origin}/join/inv-1?room=ABCD`],
+    [false, `${window.location.origin}/r/ABCD`],
+  ])('copies the right link when login required is %s', async (required, expected) => {
+    const writeText = await enterLobby(required);
+    const button = await screen.findByRole('button', { name: 'Copy invite link' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expected));
+  });
+
+  it('offers a retry, not the plain room link, when no invite could be made', async () => {
+    await enterLobby(true, 429);
+    expect(await screen.findByRole('button', { name: 'Retry invite link' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Copy invite link' })).not.toBeInTheDocument();
+  });
+});

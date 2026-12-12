@@ -8,6 +8,7 @@ import {
   CopyIcon,
   Panel,
   PlayerChip,
+  TextField,
 } from '@party-games/ui-kit';
 
 export interface LobbyViewProps {
@@ -20,6 +21,10 @@ export interface LobbyViewProps {
   onRemoveBot?: (botPlayerId: string) => void;
   botBusy?: boolean;
   botError?: string | null;
+  /** Link to share: undefined means the plain room URL, null means not ready yet. */
+  inviteUrl?: string | null | undefined;
+  /** Set when making the link failed. */
+  onRetryInvite?: (() => void) | undefined;
   onCopied: () => void;
   onLeave: () => void;
 }
@@ -47,22 +52,32 @@ export function LobbyView({
   onRemoveBot,
   botBusy = false,
   botError = null,
+  inviteUrl,
+  onRetryInvite,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const shareUrl = inviteUrl !== undefined ? inviteUrl : `${window.location.origin}/r/${room.code}`;
   const { label, minPlayers, maxPlayers, supportsBots } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
   const canStart = room.players.length >= minPlayers;
   const isFull = room.players.length >= maxPlayers;
 
   const handleCopyInvite = async () => {
-    const inviteUrl = `${window.location.origin}/r/${room.code}`;
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-    } catch {
-      // Clipboard API may be unavailable in non-secure contexts; still show feedback.
+    if (shareUrl === null) {
+      onRetryInvite?.();
+      return;
     }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      // Unavailable on plain-http hosts other than localhost: show the link to copy by hand.
+      setCopyFailed(true);
+      return;
+    }
+    setCopyFailed(false);
     setCopied(true);
     onCopied();
     window.setTimeout(() => setCopied(false), 2000);
@@ -103,12 +118,25 @@ export function LobbyView({
             variant="secondary"
             size="md"
             onClick={() => void handleCopyInvite()}
+            disabled={shareUrl === null && !onRetryInvite}
             className="shrink-0"
           >
             {copied ? <CheckIcon size={18} className="text-[#35c48b]" /> : <CopyIcon size={18} />}
-            <span>{copied ? 'Copied link' : 'Copy invite link'}</span>
+            <span>
+              {onRetryInvite ? 'Retry invite link' : copied ? 'Copied link' : 'Copy invite link'}
+            </span>
           </Button>
         </div>
+
+        {copyFailed && shareUrl !== null ? (
+          <TextField
+            label="Invite link"
+            value={shareUrl}
+            readOnly
+            hint="Could not copy automatically. Select the link and copy it."
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        ) : null}
       </Panel>
 
       <Panel className="flex flex-col gap-3">

@@ -127,3 +127,46 @@ describe('LobbyView bot controls', () => {
     expect(screen.queryByRole('button', { name: 'Add bot' })).toBeNull();
   });
 });
+
+describe('LobbyView invite link', () => {
+  const view = (inviteUrl: string, onCopied = vi.fn()) =>
+    render(
+      <LobbyView
+        room={makeLobby()}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        inviteUrl={inviteUrl}
+        onCopied={onCopied}
+        onLeave={vi.fn()}
+      />,
+    );
+
+  it('copies the invite url it is given', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const onCopied = vi.fn();
+    view('http://x/join/t?room=ABCD', onCopied);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+
+    await screen.findByRole('button', { name: 'Copied link' });
+    expect(writeText).toHaveBeenCalledWith('http://x/join/t?room=ABCD');
+    expect(onCopied).toHaveBeenCalled();
+  });
+
+  it('shows the link to copy by hand when the clipboard is unavailable', async () => {
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+    const onCopied = vi.fn();
+    view('http://x/join/t?room=ABCD', onCopied);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+
+    expect(await screen.findByLabelText('Invite link')).toHaveValue('http://x/join/t?room=ABCD');
+    expect(onCopied).not.toHaveBeenCalled();
+  });
+});
