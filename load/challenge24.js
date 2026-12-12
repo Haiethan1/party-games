@@ -327,7 +327,8 @@ export default function () {
           { expectedVersion: version, action: { type: 'answer', expression: expr } },
           (ack, elapsedMs) => {
             actionAckDuration.add(elapsedMs);
-            check(ack, { 'game:action ok': (r) => r && r.ok === true });
+            // A rejected answer leaves the round stuck, so end the game now.
+            if (!check(ack, { 'game:action ok': (r) => r && r.ok === true })) cleanup();
           },
         );
       }
