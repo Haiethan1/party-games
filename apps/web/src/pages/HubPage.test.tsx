@@ -232,6 +232,24 @@ describe('HubPage auth modes', () => {
     expect(loadSession()).not.toBeNull();
   });
 
+  it('highlights only your own leaderboard row when two members share a name', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          { id: 'm-old', name: 'Alice', points: 5 },
+          { id: SAMPLE_SESSION.member.id, name: 'Alice', points: -5 },
+        ]),
+      );
+    renderHubPage();
+
+    const rows = (await screen.findByTestId('group-leaderboard')).querySelectorAll('li');
+    expect(rows[0]?.className).not.toContain('border-[#7c5cff]');
+    expect(rows[1]?.className).toContain('border-[#7c5cff]');
+  });
+
   it('transitions to invite-needed screen when socket reports authRejected', async () => {
     saveSession(SAMPLE_SESSION);
     fetchMock
