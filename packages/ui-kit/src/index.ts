@@ -35,7 +35,11 @@ export {
 } from './cards/model.js';
 export { StagingTray, type StagingTrayProps } from './cards/StagingTray.js';
 export { SuitIcon, type SuitIconProps } from './cards/SuitIcon.js';
-export { ConnectionBanner, type ConnectionBannerProps } from './ConnectionBanner.js';
+export {
+  ConnectionBanner,
+  type ConnectionBannerProps,
+  type ConnectionBannerVariant,
+} from './ConnectionBanner.js';
 export {
   BackspaceIcon,
   CardsStackIcon,

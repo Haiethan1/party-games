@@ -35,6 +35,8 @@ function isThirteenView(view: Challenge24View | ThirteenView): view is ThirteenV
 const MAX_NAME_LENGTH = 20;
 const CONNECT_TIMEOUT_MS = 8000;
 const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connection and try again.';
+const MAX_RECONNECT_RETRIES = 3;
+const RECONNECT_RETRY_BASE_MS = 1000;
 
 /** Room route handling seat reconnect, join-by-link prompt, lobby, gameplay, and game-over. */
 export function RoomPage() {
@@ -55,6 +57,9 @@ export function RoomPage() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const [reconnectError, setReconnectError] = useState<string | null>(null);
+  const [reconnectingSeat, setReconnectingSeat] = useState(false);
+  const [reconnectRetryCount, setReconnectRetryCount] = useState(0);
 
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -63,6 +68,12 @@ export function RoomPage() {
 
   const roomStateRef = useRef<LobbyInfo | null>(null);
   roomStateRef.current = roomState;
+
+  const playerIdRef = useRef<string | null>(null);
+  playerIdRef.current = playerId;
+
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   const resolvingSeatRef = useRef(resolvingSeat);
   resolvingSeatRef.current = resolvingSeat;
@@ -76,12 +87,21 @@ export function RoomPage() {
 
   const bumpTimerRef = useRef<number | null>(null);
   const connectTimerRef = useRef<number | null>(null);
+  const reconnectRetryTimerRef = useRef<number | null>(null);
+  const reconnectSeqRef = useRef(0);
   const lastWinnerToastRef = useRef<string | null>(null);
 
   const clearConnectTimer = useCallback(() => {
     if (connectTimerRef.current !== null) {
       window.clearTimeout(connectTimerRef.current);
       connectTimerRef.current = null;
+    }
+  }, []);
+
+  const clearReconnectRetryTimer = useCallback(() => {
+    if (reconnectRetryTimerRef.current !== null) {
+      window.clearTimeout(reconnectRetryTimerRef.current);
+      reconnectRetryTimerRef.current = null;
     }
   }, []);
 
@@ -97,46 +117,86 @@ export function RoomPage() {
     }, CONNECT_TIMEOUT_MS);
   }, [clearConnectTimer]);
 
-  const attemptReconnect = useCallback(async () => {
-    if (!roomCode) {
+  const attemptReconnect = useCallback(
+    async (retryIndex = 0) => {
+      clearReconnectRetryTimer();
+      const seq = ++reconnectSeqRef.current;
+
+      if (!roomCode) {
+        setResolvingSeat(false);
+        setNeedsJoinPrompt(true);
+        return;
+      }
+
+      const stored = loadSeat();
+      if (!stored || stored.code.toUpperCase() !== roomCode) {
+        setResolvingSeat(false);
+        setNeedsJoinPrompt(true);
+        return;
+      }
+
+      setReconnectingSeat(true);
+      const ack = await emitAck<{ code: string; playerId: string }>(socket, 'room:reconnect', {
+        seatToken: stored.seatToken,
+      });
+
+      if (seq !== reconnectSeqRef.current) {
+        return;
+      }
+
+      setReconnectingSeat(false);
       setResolvingSeat(false);
-      setNeedsJoinPrompt(true);
-      return;
-    }
 
-    const stored = loadSeat();
-    if (!stored || stored.code.toUpperCase() !== roomCode) {
-      setResolvingSeat(false);
-      setNeedsJoinPrompt(true);
-      return;
-    }
+      if (ack.ok) {
+        setPlayerId(ack.playerId);
+        setNeedsJoinPrompt(false);
+        setJoinError(null);
+        setReconnectError(null);
+        setReconnectRetryCount(0);
+        return;
+      }
 
-    const ack = await emitAck<{ code: string; playerId: string }>(socket, 'room:reconnect', {
-      seatToken: stored.seatToken,
-    });
-    setResolvingSeat(false);
+      if (ack.error.code === 'invalid-token') {
+        clearSeat();
+        setPlayerId(null);
+        setRoomState(null);
+        setGameView(null);
+        setJoinError(null);
+        setReconnectError(null);
+        setReconnectRetryCount(0);
+        void navigateRef.current('/', { replace: true });
+        return;
+      }
 
-    if (ack.ok) {
-      setPlayerId(ack.playerId);
-      setNeedsJoinPrompt(false);
-      setJoinError(null);
-      return;
-    }
+      const errorMessage = formatServerError(ack.error);
+      if (roomStateRef.current !== null || playerIdRef.current !== null) {
+        setReconnectError(errorMessage);
+      } else {
+        setJoinError(errorMessage);
+      }
 
-    if (ack.error.code === 'invalid-token') {
-      clearSeat();
-      setPlayerId(null);
-      setRoomState(null);
-      setGameView(null);
-      setNeedsJoinPrompt(true);
-      return;
-    }
-
-    setJoinError(formatServerError(ack.error));
-  }, [roomCode, socket]);
+      if (retryIndex < MAX_RECONNECT_RETRIES) {
+        const nextRetry = retryIndex + 1;
+        setReconnectRetryCount(retryIndex);
+        const delayMs = RECONNECT_RETRY_BASE_MS * 2 ** retryIndex;
+        reconnectRetryTimerRef.current = window.setTimeout(() => {
+          reconnectRetryTimerRef.current = null;
+          if (seq !== reconnectSeqRef.current) {
+            return;
+          }
+          void attemptReconnect(nextRetry);
+        }, delayMs);
+      } else {
+        setReconnectRetryCount(MAX_RECONNECT_RETRIES);
+      }
+    },
+    [clearReconnectRetryTimer, roomCode, socket],
+  );
 
   // Listen to room:state and game:view updates for this room.
   useEffect(() => {
+    clearReconnectRetryTimer();
+    reconnectSeqRef.current += 1;
     prevViewRef.current = null;
     prevThirteenViewRef.current = null;
     setRoomState(null);
@@ -147,6 +207,9 @@ export function RoomPage() {
     setNeedsJoinPrompt(false);
     setConnectError(null);
     setJoinError(null);
+    setReconnectError(null);
+    setReconnectingSeat(false);
+    setReconnectRetryCount(0);
     setStartError(null);
     setBotError(null);
 
@@ -219,9 +282,18 @@ export function RoomPage() {
     const onConnect = () => {
       clearConnectTimer();
       setConnectError(null);
-      resolvingSeatRef.current = true;
-      setResolvingSeat(true);
-      void attemptReconnect();
+      setReconnectError(null);
+      if (!roomStateRef.current && !playerIdRef.current) {
+        resolvingSeatRef.current = true;
+        setResolvingSeat(true);
+      }
+      void attemptReconnect(0);
+    };
+
+    const onDisconnect = () => {
+      clearReconnectRetryTimer();
+      reconnectSeqRef.current += 1;
+      setReconnectingSeat(false);
     };
 
     const onConnectError = () => {
@@ -237,20 +309,24 @@ export function RoomPage() {
     socket.on('room:state', onRoomState);
     socket.on('game:view', onGameView);
     socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
 
     if (socket.connected) {
       clearConnectTimer();
-      void attemptReconnect();
+      void attemptReconnect(0);
     } else {
       scheduleConnectTimeout();
     }
 
     return () => {
       clearConnectTimer();
+      clearReconnectRetryTimer();
+      reconnectSeqRef.current += 1;
       socket.off('room:state', onRoomState);
       socket.off('game:view', onGameView);
       socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
       if (bumpTimerRef.current !== null) {
         window.clearTimeout(bumpTimerRef.current);
@@ -259,6 +335,7 @@ export function RoomPage() {
   }, [
     attemptReconnect,
     clearConnectTimer,
+    clearReconnectRetryTimer,
     dismissToast,
     pushToast,
     roomCode,
@@ -273,10 +350,19 @@ export function RoomPage() {
     setResolvingSeat(true);
     if (socket.connected) {
       clearConnectTimer();
-      void attemptReconnect();
+      void attemptReconnect(0);
       return;
     }
     scheduleConnectTimeout();
+    socket.connect();
+  };
+
+  const handleRetryReconnect = () => {
+    setReconnectRetryCount(0);
+    if (socket.connected) {
+      void attemptReconnect(0);
+      return;
+    }
     socket.connect();
   };
 
@@ -362,6 +448,8 @@ export function RoomPage() {
     submitGameAction(action, expectedVersion);
 
   const handleLeave = () => {
+    clearReconnectRetryTimer();
+    reconnectSeqRef.current += 1;
     clearSeat();
     void navigate('/');
   };
@@ -402,11 +490,29 @@ export function RoomPage() {
 
   const showDisconnectBanner =
     everConnected && !connected && (playerId !== null || roomState !== null);
+  const showReconnectRetryBanner =
+    !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
+  const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-3.5 px-3 py-4 sm:px-6 sm:py-6">
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <ConnectionBanner visible={showDisconnectBanner} />
+      <ConnectionBanner
+        visible={showReconnectRetryBanner}
+        variant="danger"
+        message={reconnectError ?? ''}
+        description={
+          reconnectingSeat
+            ? 'Rejoining room...'
+            : autoRetriesExhausted
+              ? 'Automatic retries paused. Tap Retry to rejoin.'
+              : `Retrying automatically (${reconnectRetryCount + 1}/${MAX_RECONNECT_RETRIES})...`
+        }
+        onRetry={handleRetryReconnect}
+        retryLabel="Retry"
+        retrying={reconnectingSeat}
+      />
 
       {resolvingSeat && !roomState ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">

@@ -125,12 +125,27 @@ describe('ui-kit components', () => {
     expect(onTap).toHaveBeenCalledTimes(1);
   });
 
-  it('renders ConnectionBanner only when visible', () => {
+  it('renders ConnectionBanner only when visible and supports danger retry action', () => {
+    const onRetry = vi.fn();
     const { rerender } = render(<ConnectionBanner visible={false} />);
     expect(screen.queryByRole('status')).toBeNull();
 
     rerender(<ConnectionBanner visible />);
     expect(screen.getByRole('status')).toHaveTextContent('Reconnecting...');
+
+    rerender(
+      <ConnectionBanner
+        visible
+        variant="danger"
+        message="Request timed out."
+        description="Tap Retry to rejoin."
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Request timed out.');
+    expect(screen.getByText('Tap Retry to rejoin.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('manages Toast notifications via useToasts and auto-dismisses', () => {
