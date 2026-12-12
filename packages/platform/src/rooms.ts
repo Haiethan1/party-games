@@ -1,4 +1,4 @@
-import { randomBytes as nodeRandomBytes } from 'node:crypto';
+import { randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
 import {
   rngFor,
   type Ctx,
@@ -118,6 +118,15 @@ export interface BotTurn {
   chooseAction: () => { type: string };
 }
 
+export interface TerminalSettlement {
+  settlementId: string;
+  roomCode: string;
+  gameId: string;
+  at: number;
+  deltas: Record<PlayerId, number>;
+  players: { id: PlayerId; name: string }[];
+}
+
 interface InternalPlayer {
   id: PlayerId;
   name: string;
@@ -127,6 +136,7 @@ interface InternalPlayer {
 }
 
 interface InternalRoom {
+  readonly id: string;
   code: string;
   gameId: string;
   plugin: GamePluginLike;
@@ -135,6 +145,7 @@ interface InternalRoom {
   players: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
+  settled: boolean;
   seed: string | null;
   state: unknown;
   version: number;
@@ -232,7 +243,7 @@ export class RoomManager {
 
   private addPlayerToRoom(room: InternalRoom, name: string): InternalPlayer {
     const trimmed = normalizeName(name);
-    if (room.players.some((p) => p.name === trimmed)) {
+    if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
     if (room.players.length >= room.plugin.maxPlayers) {
@@ -287,6 +298,7 @@ export class RoomManager {
     }
     const code = this.generateCode();
     const room: InternalRoom = {
+      id: randomUUID(),
       code,
       gameId,
       plugin,
@@ -295,6 +307,7 @@ export class RoomManager {
       players: [],
       nextPlayerSeq: 1,
       started: false,
+      settled: false,
       seed: null,
       state: null,
       version: 0,
@@ -563,6 +576,24 @@ export class RoomManager {
 
   roomGameId(code: string): string | undefined {
     return this.rooms.get(normalizeCode(code))?.gameId;
+  }
+
+  /** Computes and consumes terminal settlement data once per room; returns null if not terminal or already settled. */
+  settleIfTerminal(code: string): TerminalSettlement | null {
+    const room = this.getRoom(code);
+    if (!room.started || room.settled || !room.plugin.isTerminal(room.state as never)) {
+      return null;
+    }
+    room.settled = true;
+    const deltas = room.plugin.settle(room.state as never);
+    return {
+      settlementId: `${room.code}:${room.id}`,
+      roomCode: room.code,
+      gameId: room.gameId,
+      at: room.lastActiveAt,
+      deltas,
+      players: room.players.map((p) => ({ id: p.id, name: p.name })),
+    };
   }
 
   sweepIdle(): number {

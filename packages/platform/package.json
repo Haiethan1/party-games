@@ -7,9 +7,12 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@party-games/game-kit": "workspace:*"
+    "@party-games/game-kit": "workspace:*",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@party-games/challenge24": "workspace:*"
+    "@electric-sql/pglite": "^0.6.3",
+    "@party-games/challenge24": "workspace:*",
+    "@types/pg": "^8.23.1"
   }
 }

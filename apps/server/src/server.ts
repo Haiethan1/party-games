@@ -1,5 +1,18 @@
-import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
-import { RoomError, RoomManager, TokenBucket, type PluginRegistry } from '@party-games/platform';
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server as HttpServer,
+  type ServerResponse,
+} from 'node:http';
+import {
+  InMemoryLedgerRepo,
+  RoomError,
+  RoomManager,
+  TokenBucket,
+  type LedgerRepo,
+  type PluginRegistry,
+  type TerminalSettlement,
+} from '@party-games/platform';
 import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
 import { createLogger, type Logger } from './log.js';
 import { defaultRegistry } from './registry.js';
@@ -26,12 +39,14 @@ export interface CreateServerOptions {
   trustProxy?: boolean | undefined;
   telemetry?: ServerTelemetry | undefined;
   logger?: Logger | undefined;
+  ledger?: LedgerRepo | undefined;
 }
 
 export interface ServerInstance {
   io: SocketIOServer;
   httpServer: HttpServer;
   manager: RoomManager;
+  ledger: LedgerRepo;
   close(): Promise<void>;
 }
 
@@ -86,6 +101,22 @@ function sendAck(ack: unknown, response: AckResult<Record<string, unknown>>): vo
   }
 }
 
+function stripGuestPrefix(accountId: string): string {
+  return accountId.startsWith('guest:') ? accountId.slice('guest:'.length) : accountId;
+}
+
+function buildGuestDeltas(settlement: TerminalSettlement): Record<string, number> {
+  // TODO(#8 slice B): provisional 'guest:<lowercased-name>' account ids until invite-login exists.
+  const nameById = new Map(settlement.players.map((p) => [p.id, p.name]));
+  const accountDeltas: Record<string, number> = {};
+  for (const [playerId, delta] of Object.entries(settlement.deltas)) {
+    const displayName = nameById.get(playerId) ?? playerId;
+    const accountId = `guest:${displayName.trim().toLowerCase()}`;
+    accountDeltas[accountId] = (accountDeltas[accountId] ?? 0) + delta;
+  }
+  return accountDeltas;
+}
+
 /** Creates and starts the Socket.IO room server. */
 export async function createServer(opts: CreateServerOptions = {}): Promise<ServerInstance> {
   const port = opts.port ?? 0;
@@ -98,6 +129,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   }
   const telemetry = opts.telemetry ?? createNoopTelemetry();
   const logger = opts.logger ?? createLogger();
+  const ledger = opts.ledger ?? new InMemoryLedgerRepo();
   const manager = new RoomManager(registry, {
     now,
     ...(opts.idleMs !== undefined ? { idleMs: opts.idleMs } : {}),
@@ -127,15 +159,70 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
   syncConnectedPlayers();
 
-  const httpServer = createHttpServer((req, res) => {
-    const pathname = (req.url ?? '').split('?')[0];
-    if (req.method === 'GET' && pathname === '/healthz') {
+  const pendingSettlements = new Set<Promise<void>>();
+  const recordSettlementSafely = async (settlement: TerminalSettlement): Promise<void> => {
+    try {
+      await ledger.recordSettlement({
+        settlementId: settlement.settlementId,
+        groupId: 'default',
+        gameId: settlement.gameId,
+        roomCode: settlement.roomCode,
+        deltas: buildGuestDeltas(settlement),
+        at: new Date(settlement.at),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger.error('ledger.settlement_failed', {
+        settlementId: settlement.settlementId,
+        deltas: buildGuestDeltas(settlement),
+        error: message,
+      });
+    }
+  };
+
+  const handleHttpRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('ok');
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/leaderboard') {
+      // NOTE(#8 slice B): unauthenticated read-only endpoint; lock down behind invite-login / group auth in slice B.
+      const rawGroup = url.searchParams.get('group');
+      const groupId = rawGroup !== null && rawGroup.trim().length > 0 ? rawGroup.trim() : 'default';
+      try {
+        const rows = await ledger.balances(groupId);
+        const body = rows.map((row) => ({
+          name: stripGuestPrefix(row.accountId),
+          points: row.points,
+        }));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(body));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.error('ledger.leaderboard_failed', { groupId, error: message });
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Internal Server Error' }));
+      }
+      return;
+    }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
+  };
+
+  const httpServer = createHttpServer((req, res) => {
+    handleHttpRequest(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
   });
   const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
   const ioOptions: Partial<ServerOptions> = {
@@ -432,57 +519,86 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     });
 
     socket.on('game:action', (payload: unknown, ack?: unknown) => {
-      const startNs = process.hrtime.bigint();
-      let game = 'unknown';
-      telemetry.withActionSpan((span) => {
-        try {
-          if (!bucket.consume()) {
-            throw new RoomError('rate-limited', 'Rate limit exceeded');
-          }
-          const binding = bindings.get(socket.id);
-          if (!binding) {
-            throw new RoomError('not-in-room', 'Socket is not in a room');
-          }
-          game = manager.roomGameId(binding.code) ?? 'unknown';
-          span.setGame(game);
-          span.setAttribute('room.code', binding.code);
-          span.setAttribute('player.id', binding.playerId);
+      void (async () => {
+        const startNs = process.hrtime.bigint();
+        let game = 'unknown';
+        const submitOutcome = telemetry.withActionSpan(
+          (span): { ok: true; code: string; version: number } | { ok: false } => {
+            try {
+              if (!bucket.consume()) {
+                throw new RoomError('rate-limited', 'Rate limit exceeded');
+              }
+              const binding = bindings.get(socket.id);
+              if (!binding) {
+                throw new RoomError('not-in-room', 'Socket is not in a room');
+              }
+              game = manager.roomGameId(binding.code) ?? 'unknown';
+              span.setGame(game);
+              span.setAttribute('room.code', binding.code);
+              span.setAttribute('player.id', binding.playerId);
 
-          const body = assertPlainObject(payload);
-          const expectedVersion = body['expectedVersion'];
-          if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
-            throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
-          }
-          const res = manager.submit(
-            binding.code,
-            binding.playerId,
-            body['action'],
-            expectedVersion,
-          );
-          emitRoomUpdate(binding.code);
-          scheduleBotTurnIfNeeded(binding.code);
-          span.recordSuccess(res.version);
-          logger.info('game.action', {
-            code: binding.code,
-            game,
-            playerId: binding.playerId,
-            version: res.version,
-          });
-          sendAck(ack, { ok: true, version: res.version });
-        } catch (err) {
-          const errorAck = toErrorAck(err);
-          telemetry.recordRejectedAction(errorAck.error.code);
-          span.recordRejection(errorAck.error.code);
-          logger.warn('game.action.rejected', {
-            game,
-            reason: errorAck.error.code,
-          });
-          sendAck(ack, errorAck);
-        } finally {
-          const durationSeconds = Number(process.hrtime.bigint() - startNs) / 1e9;
-          telemetry.recordActionDuration(durationSeconds, game);
+              const body = assertPlainObject(payload);
+              const expectedVersion = body['expectedVersion'];
+              if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
+                throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
+              }
+              const res = manager.submit(
+                binding.code,
+                binding.playerId,
+                body['action'],
+                expectedVersion,
+              );
+              span.recordSuccess(res.version);
+              logger.info('game.action', {
+                code: binding.code,
+                game,
+                playerId: binding.playerId,
+                version: res.version,
+              });
+              return { ok: true, code: binding.code, version: res.version };
+            } catch (err) {
+              const errorAck = toErrorAck(err);
+              telemetry.recordRejectedAction(errorAck.error.code);
+              span.recordRejection(errorAck.error.code);
+              logger.warn('game.action.rejected', {
+                game,
+                reason: errorAck.error.code,
+              });
+              sendAck(ack, errorAck);
+              return { ok: false };
+            } finally {
+              const durationSeconds = Number(process.hrtime.bigint() - startNs) / 1e9;
+              telemetry.recordActionDuration(durationSeconds, game);
+            }
+          },
+        );
+
+        if (!submitOutcome.ok) {
+          return;
         }
-      });
+
+        // Respond first: a slow ledger write must not stall the game-over screen.
+        try {
+          emitRoomUpdate(submitOutcome.code);
+          scheduleBotTurnIfNeeded(submitOutcome.code);
+        } catch (err) {
+          logger.error('game.post_submit_failed', { code: submitOutcome.code, error: String(err) });
+        }
+        sendAck(ack, { ok: true, version: submitOutcome.version });
+
+        try {
+          const settlement = manager.settleIfTerminal(submitOutcome.code);
+          // Games with bots are unrated: bot points must never enter the ledger.
+          if (settlement && !manager.hasBots(submitOutcome.code)) {
+            const pending = recordSettlementSafely(settlement);
+            pendingSettlements.add(pending);
+            await pending;
+            pendingSettlements.delete(pending);
+          }
+        } catch (err) {
+          logger.error('ledger.settle_failed', { code: submitOutcome.code, error: String(err) });
+        }
+      })();
     });
 
     socket.on('disconnect', () => {
@@ -525,6 +641,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       clearTimeout(timer);
     }
     botTimers.clear();
+    await Promise.allSettled([...pendingSettlements]);
     await new Promise<void>((resolve) => {
       void io.close(() => {
         resolve();
@@ -532,5 +649,5 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     });
   };
 
-  return { io, httpServer, manager, close };
+  return { io, httpServer, manager, ledger, close };
 }
