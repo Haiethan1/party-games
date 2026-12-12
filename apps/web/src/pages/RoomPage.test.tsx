@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSeat, saveSeat } from '../lib/storage.js';
 import { RoomPage } from './RoomPage.js';
 
 type Listener = (...args: unknown[]) => void;
@@ -102,5 +103,178 @@ describe('RoomPage connection error handling', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/could not connect/i);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to hub' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('RoomPage mid-game reconnect handling', () => {
+  const seat = { seatToken: 'tok-123', code: 'ABCD', name: 'Alice' };
+
+  async function enterMidGame(
+    onReconnect: (payload: unknown, ack: (res: unknown) => void) => void,
+  ): Promise<void> {
+    saveSeat(seat);
+    mockSocket.connected = true;
+
+    let initialDone = false;
+    mockSocket.emit.mockImplementation((event: string, payload: unknown, ack?: unknown) => {
+      if (event !== 'room:reconnect' || typeof ack !== 'function') {
+        return;
+      }
+      if (!initialDone) {
+        initialDone = true;
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId: 'p1' });
+        return;
+      }
+      onReconnect(payload, ack as (res: unknown) => void);
+    });
+
+    renderRoomPage();
+    await act(async () => {});
+
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 1,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 0, p2: 0 },
+          over: false,
+        },
+      });
+    });
+
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+  }
+
+  it('shows retry banner on mid-game room:reconnect timeout and succeeds on retry', async () => {
+    let shouldSucceed = false;
+    await enterMidGame((_payload, ack) => {
+      if (shouldSucceed) {
+        ack({ ok: true, code: 'ABCD', playerId: 'p1' });
+      }
+      // Otherwise leave ack uncalled so emitAck times out after 8000ms.
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+
+    expect(loadSeat()).toEqual(seat);
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+    expect(screen.getByRole('alert')).toHaveTextContent(/timed out/i);
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    expect(retryButton).toBeInTheDocument();
+
+    shouldSucceed = true;
+    await act(async () => {
+      fireEvent.click(retryButton);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+    expect(loadSeat()).toEqual(seat);
+  });
+
+  it('retries with backoff on rate-limited up to 3 automatic tries and allows manual retry', async () => {
+    let midGameCalls = 0;
+    let shouldSucceed = false;
+
+    await enterMidGame((payload, ack) => {
+      expect(payload).toEqual({ seatToken: 'tok-123' });
+      midGameCalls += 1;
+      if (shouldSucceed) {
+        ack({ ok: true, code: 'ABCD', playerId: 'p1' });
+        return;
+      }
+      ack({ ok: false, error: { code: 'rate-limited', message: 'Rate limit exceeded' } });
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(midGameCalls).toBe(1);
+    expect(loadSeat()).toEqual(seat);
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+    // Verify exponential backoff for up to 3 automatic retries (1s, 2s, 4s).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(999);
+    });
+    expect(midGameCalls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(midGameCalls).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1999);
+    });
+    expect(midGameCalls).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(midGameCalls).toBe(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3999);
+    });
+    expect(midGameCalls).toBe(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(midGameCalls).toBe(4);
+
+    // No further automatic retries after max 3 tries.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+    expect(midGameCalls).toBe(4);
+    expect(loadSeat()).toEqual(seat);
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+
+    shouldSucceed = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
+
+    expect(midGameCalls).toBe(5);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears session and returns to hub on invalid-token', async () => {
+    await enterMidGame((_payload, ack) => {
+      ack({ ok: false, error: { code: 'invalid-token', message: 'Invalid seat token' } });
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(loadSeat()).toBeNull();
+    expect(screen.getByText('Hub page')).toBeInTheDocument();
   });
 });
