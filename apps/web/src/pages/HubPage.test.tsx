@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSession, saveSession, type AuthSession } from '../lib/auth.js';
+import { saveSeat } from '../lib/storage.js';
 import { HubPage } from './HubPage.js';
 
 let mockAuthRejected = false;
@@ -248,6 +249,15 @@ describe('HubPage auth modes', () => {
     const rows = (await screen.findByTestId('group-leaderboard')).querySelectorAll('li');
     expect(rows[0]?.className).not.toContain('border-[#7c5cff]');
     expect(rows[1]?.className).toContain('border-[#7c5cff]');
+  });
+
+  it('links back to the room you have a seat in', async () => {
+    saveSeat({ seatToken: 't', code: 'ABCD', name: 'Alice' });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ required: false }));
+    renderHubPage();
+
+    const link = await screen.findByRole('link', { name: 'Back to room ABCD' });
+    expect(link.getAttribute('href')).toBe('/r/ABCD');
   });
 
   it('transitions to invite-needed screen when socket reports authRejected', async () => {
