@@ -344,12 +344,57 @@ export class RoomManager {
       // Same error as a missing room, so codes of other groups' rooms are not revealed.
       throw new RoomError('not-found', `Room '${normalizeCode(code)}' not found`);
     }
+    // A member who lost their seat token (other device, cleared storage) gets their own seat back.
+    const own = identity && room.players.find((p) => p.accountId === identity.accountId);
+    if (own) {
+      own.connected = true;
+      room.lastActiveAt = this.now();
+      return { playerId: own.id, seatToken: own.seatToken! };
+    }
     if (room.started) {
       throw new RoomError('already-started', `Room '${room.code}' has already started`);
     }
     const player = this.addPlayerToRoom(room, name, identity?.accountId);
     room.lastActiveAt = this.now();
     return { playerId: player.id, seatToken: player.seatToken! };
+  }
+
+  /**
+   * A player leaving on purpose. In a lobby the seat is freed and host passes to the next human;
+   * a started game keeps the seat so the player can come back. Returns false if the room closed.
+   */
+  leave(code: string, playerId: PlayerId): boolean {
+    const room = this.getRoom(code);
+    if (room.started) {
+      this.setConnected(code, playerId, false);
+      return true;
+    }
+    const idx = room.players.findIndex((p) => p.id === playerId);
+    const [gone] = idx === -1 ? [] : room.players.splice(idx, 1);
+    if (!gone) {
+      throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+    }
+    if (gone.seatToken) this.seatIndex.delete(gone.seatToken);
+    room.lastActiveAt = this.now();
+    const heir = room.players.find((p) => !p.isBot);
+    if (!heir) {
+      this.rooms.delete(room.code);
+      return false;
+    }
+    if (room.hostId === playerId) room.hostId = heir.id;
+    return true;
+  }
+
+  /** Leaves every room this account sits in; returns their codes. */
+  removeMember(accountId: string): string[] {
+    const codes: string[] = [];
+    for (const room of [...this.rooms.values()]) {
+      for (const p of room.players.filter((q) => q.accountId === accountId)) {
+        this.leave(room.code, p.id);
+        codes.push(room.code);
+      }
+    }
+    return codes;
   }
 
   addBot(code: string, requesterId: PlayerId): LobbyPlayerInfo {

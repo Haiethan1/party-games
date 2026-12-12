@@ -28,7 +28,7 @@ import {
 } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
-import { loadSeat, saveSeat } from '../lib/storage.js';
+import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 24;
 type SelectableGameId = 'challenge24' | 'thirteen';
@@ -245,6 +245,7 @@ export function HubPage() {
       setFormError('Could not log out. Check your connection and try again.');
       return;
     }
+    clearSeat();
     clearSession();
     setSession(null);
     setAuthStatus('invite-needed');

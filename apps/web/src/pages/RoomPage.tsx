@@ -318,6 +318,14 @@ export function RoomPage() {
       setResolvingSeat(false);
     };
 
+    // This player left from another tab.
+    const onRoomLeft = (info: { code: string }) => {
+      if (info.code !== roomCode) return;
+      clearSeat();
+      void navigateRef.current('/', { replace: true });
+    };
+
+    socket.on('room:left', onRoomLeft);
     socket.on('room:state', onRoomState);
     socket.on('game:view', onGameView);
     socket.on('connect', onConnect);
@@ -335,6 +343,7 @@ export function RoomPage() {
       clearConnectTimer();
       clearReconnectRetryTimer();
       reconnectSeqRef.current += 1;
+      socket.off('room:left', onRoomLeft);
       socket.off('room:state', onRoomState);
       socket.off('game:view', onGameView);
       socket.off('connect', onConnect);
@@ -463,6 +472,7 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     clearSeat();
+    socket.emit('room:leave', {}, () => {});
     void navigate('/');
   };
 

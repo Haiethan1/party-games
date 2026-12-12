@@ -592,3 +592,44 @@ describe('RoomManager', () => {
     expect(s2?.settlementId).not.toContain('0000000000000000');
   });
 });
+
+describe('RoomManager leaving a lobby', () => {
+  const identity = (accountId: string) => ({ accountId, groupId: 'g' });
+
+  it('frees the seat and hands host to the next human', () => {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann', undefined, identity('m1'));
+    const b = manager.join(a.code, 'Ben', identity('m2'));
+    expect(manager.leave(a.code, a.playerId)).toBe(true);
+    const info = manager.lobbyInfo(a.code);
+    expect(info.host).toBe(b.playerId);
+    expect(info.players.map((p) => p.name)).toEqual(['Ben']);
+    expect(() => manager.reconnect(a.seatToken)).toThrow(RoomError);
+  });
+
+  it('closes the room when no human remains', () => {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann');
+    expect(manager.leave(a.code, a.playerId)).toBe(false);
+    expect(manager.roomGameId(a.code)).toBeUndefined();
+  });
+
+  it('keeps the seat of a started game, only marking it disconnected', () => {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann');
+    manager.join(a.code, 'Ben');
+    manager.start(a.code, a.playerId);
+    expect(manager.leave(a.code, a.playerId)).toBe(true);
+    expect(manager.lobbyInfo(a.code).players[0]).toMatchObject({ name: 'Ann', connected: false });
+    expect(manager.reconnect(a.seatToken).playerId).toBe(a.playerId);
+  });
+
+  it('removes a member from every room, and lets a member rejoin their own seat', () => {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann', undefined, identity('m1'));
+    const b = manager.join(a.code, 'Ben', identity('m2'));
+    expect(manager.join(a.code, 'Ben', identity('m2'))).toEqual(b);
+    expect(manager.removeMember('m1')).toEqual([a.code]);
+    expect(manager.lobbyInfo(a.code).host).toBe(b.playerId);
+  });
+});
