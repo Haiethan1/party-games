@@ -233,7 +233,7 @@ export function HubPage() {
     if (
       !session ||
       !window.confirm(
-        `Log out? You cannot get back into "${session.member.name}". To play again you need a new invite and a new name.`,
+        `Log out? You cannot get back into "${session.member.name}". To play again you need a new invite, which starts a new account at 0 points.`,
       )
     ) {
       return;

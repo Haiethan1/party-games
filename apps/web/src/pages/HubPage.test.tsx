@@ -205,7 +205,7 @@ describe('HubPage auth modes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
 
     await screen.findByText('You need an invite link from a friend');
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new name'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new account'));
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/auth/logout',
       expect.objectContaining({ method: 'POST' }),
