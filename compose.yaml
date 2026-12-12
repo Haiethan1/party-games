@@ -88,9 +88,23 @@ services:
       - '--storage.tsdb.path=/prometheus'
     volumes:
       - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     depends_on:
       - otel-collector
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: ['observability']
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    ports:
+      - '127.0.0.1:9093:9093'
+    volumes:
+      - ./deploy/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
 
   grafana:
     image: grafana/grafana:11.4.0
@@ -118,6 +132,7 @@ services:
 volumes:
   postgres_data:
   prometheus_data:
+  alertmanager_data:
   loki_data:
   tempo_data:
   grafana_data:
