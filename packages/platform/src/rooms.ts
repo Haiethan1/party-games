@@ -432,6 +432,26 @@ export class RoomManager {
     };
   }
 
+  get activeRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  get connectedPlayerCount(): number {
+    let count = 0;
+    for (const room of this.rooms.values()) {
+      for (const player of room.players) {
+        if (player.connected) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  roomGameId(code: string): string | undefined {
+    return this.rooms.get(normalizeCode(code))?.gameId;
+  }
+
   sweepIdle(): number {
     const cutoff = this.now() - this.idleMs;
     let swept = 0;

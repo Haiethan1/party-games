@@ -1,4 +1,6 @@
+import { createLogger } from './log.js';
 import { createServer } from './server.js';
+import { initTelemetry } from './telemetry.js';
 
 const DEFAULT_PORT = 3001;
 
@@ -9,13 +11,27 @@ async function main(): Promise<void> {
     throw new RangeError(`Invalid PORT: ${String(rawPort)}`);
   }
 
-  const { httpServer } = await createServer({ port });
-  const address = httpServer.address();
+  const logger = createLogger();
+  const otel = initTelemetry();
+  const server = await createServer({ port, telemetry: otel.telemetry, logger });
+  const address = server.httpServer.address();
   const actualPort = typeof address === 'object' && address !== null ? address.port : port;
-  console.log(`party-games server listening on port ${actualPort}`);
+  logger.info('server.listening', { port: actualPort, otelEnabled: otel.enabled });
+
+  const shutdown = async (): Promise<void> => {
+    await server.close();
+    await otel.shutdown();
+  };
+  process.once('SIGINT', () => {
+    void shutdown().finally(() => process.exit(0));
+  });
+  process.once('SIGTERM', () => {
+    void shutdown().finally(() => process.exit(0));
+  });
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
+  const logger = createLogger();
+  logger.error('server.fatal', { err });
   process.exitCode = 1;
 });

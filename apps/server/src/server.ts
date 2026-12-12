@@ -1,7 +1,9 @@
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { RoomError, RoomManager, TokenBucket, type PluginRegistry } from '@party-games/platform';
 import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
+import { createLogger, type Logger } from './log.js';
 import { defaultRegistry } from './registry.js';
+import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
 
 const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
 const SWEEP_INTERVAL_MS = 60_000;
@@ -14,6 +16,8 @@ export interface CreateServerOptions {
   registry?: PluginRegistry | undefined;
   now?: (() => number) | undefined;
   maxRooms?: number | undefined;
+  telemetry?: ServerTelemetry | undefined;
+  logger?: Logger | undefined;
 }
 
 export interface ServerInstance {
@@ -79,10 +83,17 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const port = opts.port ?? 0;
   const registry = opts.registry ?? defaultRegistry;
   const now = opts.now ?? (() => Date.now());
+  const telemetry = opts.telemetry ?? createNoopTelemetry();
+  const logger = opts.logger ?? createLogger();
   const manager = new RoomManager(registry, {
     now,
     ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
   });
+  telemetry.observeActiveRooms(() => manager.activeRoomCount);
+  const syncConnectedPlayers = (): void => {
+    telemetry.setConnectedPlayers(manager.connectedPlayerCount);
+  };
+  syncConnectedPlayers();
 
   const httpServer = createHttpServer((req, res) => {
     const pathname = (req.url ?? '').split('?')[0];
@@ -135,6 +146,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       try {
         manager.setConnected(prev.code, prev.playerId, false);
         emitRoomUpdate(prev.code);
+        syncConnectedPlayers();
+        logger.info('player.disconnected', { code: prev.code, playerId: prev.playerId });
       } catch {
         // Room may have already been swept.
       }
@@ -186,9 +199,17 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
         emitRoomUpdate(res.code);
+        syncConnectedPlayers();
+        logger.info('room.created', {
+          code: res.code,
+          gameId: body['gameId'],
+          playerId: res.playerId,
+        });
         sendAck(ack, { ok: true, ...res });
       } catch (err) {
-        sendAck(ack, toErrorAck(err));
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:create', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
       }
     });
 
@@ -210,9 +231,13 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
         void socket.join(`room:${normalizedCode}`);
         emitRoomUpdate(normalizedCode);
+        syncConnectedPlayers();
+        logger.info('room.joined', { code: normalizedCode, playerId: res.playerId });
         sendAck(ack, { ok: true, code: normalizedCode, ...res });
       } catch (err) {
-        sendAck(ack, toErrorAck(err));
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:join', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
       }
     });
 
@@ -235,9 +260,14 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
         emitRoomUpdate(res.code);
+        telemetry.recordReconnect();
+        syncConnectedPlayers();
+        logger.info('room.reconnected', { code: res.code, playerId: res.playerId });
         sendAck(ack, { ok: true, ...res });
       } catch (err) {
-        sendAck(ack, toErrorAck(err));
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:reconnect', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
       }
     });
 
@@ -253,32 +283,66 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         manager.start(binding.code, binding.playerId);
         emitRoomUpdate(binding.code);
+        logger.info('room.started', { code: binding.code, playerId: binding.playerId });
         sendAck(actualAck, { ok: true });
       } catch (err) {
-        sendAck(actualAck, toErrorAck(err));
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:start', reason: errorAck.error.code });
+        sendAck(actualAck, errorAck);
       }
     });
 
     socket.on('game:action', (payload: unknown, ack?: unknown) => {
-      try {
-        if (!bucket.consume()) {
-          throw new RoomError('rate-limited', 'Rate limit exceeded');
+      const startNs = process.hrtime.bigint();
+      let game = 'unknown';
+      telemetry.withActionSpan((span) => {
+        try {
+          if (!bucket.consume()) {
+            throw new RoomError('rate-limited', 'Rate limit exceeded');
+          }
+          const binding = bindings.get(socket.id);
+          if (!binding) {
+            throw new RoomError('not-in-room', 'Socket is not in a room');
+          }
+          game = manager.roomGameId(binding.code) ?? 'unknown';
+          span.setGame(game);
+          span.setAttribute('room.code', binding.code);
+          span.setAttribute('player.id', binding.playerId);
+
+          const body = assertPlainObject(payload);
+          const expectedVersion = body['expectedVersion'];
+          if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
+            throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
+          }
+          const res = manager.submit(
+            binding.code,
+            binding.playerId,
+            body['action'],
+            expectedVersion,
+          );
+          emitRoomUpdate(binding.code);
+          span.recordSuccess(res.version);
+          logger.info('game.action', {
+            code: binding.code,
+            game,
+            playerId: binding.playerId,
+            version: res.version,
+          });
+          sendAck(ack, { ok: true, version: res.version });
+        } catch (err) {
+          const errorAck = toErrorAck(err);
+          telemetry.recordRejectedAction(errorAck.error.code);
+          span.recordRejection(errorAck.error.code);
+          logger.warn('game.action.rejected', {
+            game,
+            reason: errorAck.error.code,
+          });
+          sendAck(ack, errorAck);
+        } finally {
+          const durationSeconds = Number(process.hrtime.bigint() - startNs) / 1e9;
+          telemetry.recordActionDuration(durationSeconds, game);
         }
-        const binding = bindings.get(socket.id);
-        if (!binding) {
-          throw new RoomError('not-in-room', 'Socket is not in a room');
-        }
-        const body = assertPlainObject(payload);
-        const expectedVersion = body['expectedVersion'];
-        if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
-          throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
-        }
-        const res = manager.submit(binding.code, binding.playerId, body['action'], expectedVersion);
-        emitRoomUpdate(binding.code);
-        sendAck(ack, { ok: true, version: res.version });
-      } catch (err) {
-        sendAck(ack, toErrorAck(err));
-      }
+      });
     });
 
     socket.on('disconnect', () => {
@@ -287,7 +351,11 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   });
 
   const sweepTimer = setInterval(() => {
-    manager.sweepIdle();
+    const swept = manager.sweepIdle();
+    if (swept > 0) {
+      syncConnectedPlayers();
+      logger.info('rooms.swept', { count: swept });
+    }
   }, SWEEP_INTERVAL_MS);
   sweepTimer.unref();
 
