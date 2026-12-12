@@ -92,6 +92,7 @@ export interface ThirteenView {
   readonly instantWinReason: InstantWinReason | null;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
+  readonly pointDeltas: Record<PlayerId, number> | null;
   readonly over: boolean;
 }
 
@@ -615,6 +616,85 @@ function timeoutActionForCurrentTurn(state: ThirteenState): ThirteenAction {
   return { type: 'play', cards: lowest.cards.map((c) => c.id) };
 }
 
+function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
+  if (!state.over) {
+    throw new Error('Cannot settle before terminal state');
+  }
+
+  const deltas: Record<PlayerId, number> = {};
+  for (const p of state.players) {
+    deltas[p] = 0;
+  }
+
+  const pay = (from: PlayerId, to: PlayerId, amount: number): void => {
+    if (amount === 0 || from === to) {
+      return;
+    }
+    deltas[from] = (deltas[from] ?? 0) - amount;
+    deltas[to] = (deltas[to] ?? 0) + amount;
+  };
+
+  // Instant win: each opponent pays instantWinPerOpponent to the winner.
+  if (state.instantWinner !== null) {
+    for (const p of state.players) {
+      if (p !== state.instantWinner) {
+        pay(p, state.instantWinner, state.config.instantWinPerOpponent);
+      }
+    }
+    return deltas;
+  }
+
+  const rankings = state.rankings ?? [...state.finishedOrder, ...state.knockedOut];
+  const first = rankings[0];
+  const second = rankings[1];
+  const third = rankings[2];
+  const fourth = rankings[3];
+  if (!first || !second || !third || !fourth) {
+    throw new Error('Incomplete rankings at terminal state');
+  }
+
+  const koSet = new Set(state.knockedOut);
+
+  if (koSet.size === 0) {
+    pay(fourth, first, state.config.basePayouts.fourthToFirst);
+    pay(third, second, state.config.basePayouts.thirdToSecond);
+  } else {
+    for (const koPlayer of state.knockedOut) {
+      pay(
+        koPlayer,
+        first,
+        state.config.basePayouts.fourthToFirst * state.config.knockoutMultiplier,
+      );
+    }
+    // If only 1 player was knocked out, 2nd and 3rd played out normally.
+    if (koSet.size === 1) {
+      pay(third, second, state.config.basePayouts.thirdToSecond);
+    }
+  }
+
+  // 2-penalty: 4th place and knocked-out players holding cards at game end pay 1st.
+  for (const p of state.players) {
+    if (p === first) {
+      continue;
+    }
+    if (p === fourth || koSet.has(p)) {
+      const cardIds = state.hands[p] ?? [];
+      const cards = parseCards(cardIds);
+      if (cards) {
+        const penalty = calculateTwoPenalty(cards, state.config.penalties);
+        pay(p, first, penalty);
+      }
+    }
+  }
+
+  // Fold running breaker-on-2 transfers into final settlement.
+  for (const t of state.transfers) {
+    pay(t.from, t.to, t.amount);
+  }
+
+  return deltas;
+}
+
 export const thirteen: GamePlugin<
   ThirteenState,
   ThirteenAction,
@@ -711,87 +791,13 @@ export const thirteen: GamePlugin<
       instantWinReason: state.instantWinReason,
       rankings: state.rankings ? [...state.rankings] : null,
       transfers: state.transfers.map((t) => ({ ...t })),
+      pointDeltas: state.over ? settleThirteenState(state) : null,
       over: state.over,
     };
   },
 
   settle(state) {
-    if (!state.over) {
-      throw new Error('Cannot settle before terminal state');
-    }
-
-    const deltas: Record<PlayerId, number> = {};
-    for (const p of state.players) {
-      deltas[p] = 0;
-    }
-
-    const pay = (from: PlayerId, to: PlayerId, amount: number): void => {
-      if (amount === 0 || from === to) {
-        return;
-      }
-      deltas[from] = (deltas[from] ?? 0) - amount;
-      deltas[to] = (deltas[to] ?? 0) + amount;
-    };
-
-    // Instant win: each opponent pays instantWinPerOpponent to the winner.
-    if (state.instantWinner !== null) {
-      for (const p of state.players) {
-        if (p !== state.instantWinner) {
-          pay(p, state.instantWinner, state.config.instantWinPerOpponent);
-        }
-      }
-      return deltas;
-    }
-
-    const rankings = state.rankings ?? [...state.finishedOrder, ...state.knockedOut];
-    const first = rankings[0];
-    const second = rankings[1];
-    const third = rankings[2];
-    const fourth = rankings[3];
-    if (!first || !second || !third || !fourth) {
-      throw new Error('Incomplete rankings at terminal state');
-    }
-
-    const koSet = new Set(state.knockedOut);
-
-    if (koSet.size === 0) {
-      pay(fourth, first, state.config.basePayouts.fourthToFirst);
-      pay(third, second, state.config.basePayouts.thirdToSecond);
-    } else {
-      for (const koPlayer of state.knockedOut) {
-        pay(
-          koPlayer,
-          first,
-          state.config.basePayouts.fourthToFirst * state.config.knockoutMultiplier,
-        );
-      }
-      // If only 1 player was knocked out, 2nd and 3rd played out normally.
-      if (koSet.size === 1) {
-        pay(third, second, state.config.basePayouts.thirdToSecond);
-      }
-    }
-
-    // 2-penalty: 4th place and knocked-out players holding cards at game end pay 1st.
-    for (const p of state.players) {
-      if (p === first) {
-        continue;
-      }
-      if (p === fourth || koSet.has(p)) {
-        const cardIds = state.hands[p] ?? [];
-        const cards = parseCards(cardIds);
-        if (cards) {
-          const penalty = calculateTwoPenalty(cards, state.config.penalties);
-          pay(p, first, penalty);
-        }
-      }
-    }
-
-    // Fold running breaker-on-2 transfers into final settlement.
-    for (const t of state.transfers) {
-      pay(t.from, t.to, t.amount);
-    }
-
-    return deltas;
+    return settleThirteenState(state);
   },
 
   secretsOf(state, player) {

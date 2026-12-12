@@ -16,6 +16,8 @@ export interface StagingTrayProps extends HTMLAttributes<HTMLDivElement> {
   clearLabel?: string;
   recheckLabel?: string;
   disabled?: boolean;
+  submitDisabled?: boolean | undefined;
+  statusMessage?: string | undefined;
   emptyMessage?: string;
 }
 
@@ -31,13 +33,15 @@ export function StagingTray({
   clearLabel = 'Clear',
   recheckLabel = 'Re-check',
   disabled = false,
+  submitDisabled = false,
+  statusMessage,
   emptyMessage = 'Tap cards in your hand to stage a pre-move',
   className = '',
   ...props
 }: StagingTrayProps) {
   const hasCards = cards.length > 0;
   const stale = isStagingStale(stateVersion, stagedAtVersion, cards.length);
-  const canSubmit = hasCards && !stale && !disabled;
+  const canSubmit = hasCards && !stale && !disabled && !submitDisabled;
 
   const handleSubmit = () => {
     if (!canSubmit) {
@@ -104,6 +108,10 @@ export function StagingTray({
         <p role="status" className="text-xs sm:text-sm font-medium text-[#ff9ead]">
           Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
           before submitting.
+        </p>
+      ) : statusMessage ? (
+        <p role="status" className="text-xs text-[#9aa3c7]">
+          {statusMessage}
         </p>
       ) : null}
 

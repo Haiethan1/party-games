@@ -10,7 +10,17 @@ export interface SeatProps extends HTMLAttributes<HTMLDivElement> {
   isSelf?: boolean;
   connected?: boolean;
   passed?: boolean;
+  rank?: number | undefined;
+  knockedOut?: boolean | undefined;
+  compact?: boolean | undefined;
   score?: number;
+}
+
+function formatOrdinalRank(rank: number): string {
+  if (rank === 1) return '1st';
+  if (rank === 2) return '2nd';
+  if (rank === 3) return '3rd';
+  return `${rank}th`;
 }
 
 /** Table seat card showing player name, connection status, card count, active turn highlight, and dealer chip. */
@@ -22,6 +32,9 @@ export function Seat({
   isSelf = false,
   connected = true,
   passed = false,
+  rank,
+  knockedOut = false,
+  compact = false,
   score,
   className = '',
   ...props
@@ -34,7 +47,8 @@ export function Seat({
       data-active-turn={isActiveTurn ? 'true' : 'false'}
       aria-current={isActiveTurn ? 'step' : undefined}
       className={[
-        'flex flex-col gap-2 rounded-[16px] border px-3.5 py-2.5 transition-all duration-150',
+        'flex min-w-0 flex-col rounded-[16px] border transition-all duration-150',
+        compact ? 'gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5' : 'gap-2 px-3.5 py-2.5',
         isActiveTurn
           ? 'border-[#ffcf4a] bg-gradient-to-b from-[#2a2f52] to-[#1f2440] shadow-[0_0_0_2px_rgba(255,207,74,0.22),0_12px_26px_rgba(7,9,18,0.5)]'
           : isSelf
@@ -48,7 +62,7 @@ export function Seat({
       {...props}
     >
       <div className="flex items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <span
             role="img"
             aria-label={connected ? 'Connected' : 'Disconnected'}
@@ -78,18 +92,27 @@ export function Seat({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span
           aria-label={cardLabel}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#12141f]/80 px-2.5 py-0.5 text-xs font-semibold text-[#eef0ff] tabular-nums"
+          className="inline-flex items-center gap-1 rounded-full bg-[#12141f]/80 px-2 py-0.5 text-xs font-semibold text-[#eef0ff] tabular-nums"
         >
-          <CardsStackIcon size={14} className="text-[#c5b8ff]" />
+          <CardsStackIcon size={13} className="text-[#c5b8ff]" />
           <span>{cardCount}</span>
         </span>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {score !== undefined ? (
             <span className="text-xs font-semibold text-[#9aa3c7] tabular-nums">{score} pts</span>
+          ) : null}
+          {knockedOut ? <Badge variant="danger">KO</Badge> : null}
+          {rank !== undefined ? (
+            <Badge
+              variant={rank === 1 ? 'accent' : 'success'}
+              aria-label={`Finished ${formatOrdinalRank(rank)}`}
+            >
+              {formatOrdinalRank(rank)}
+            </Badge>
           ) : null}
           {passed ? <Badge variant="default">Passed</Badge> : null}
           {isActiveTurn ? <Badge variant="accent">Turn</Badge> : null}

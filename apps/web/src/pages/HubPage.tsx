@@ -7,12 +7,14 @@ import { emitAck, formatServerError } from '../lib/socket.js';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 20;
+type SelectableGameId = 'challenge24' | 'thirteen';
 
 /** Landing hub for picking a game, creating a room, or joining with a 4-letter code. */
 export function HubPage() {
   const navigate = useNavigate();
   const { socket } = useRoomSocket();
 
+  const [selectedGame, setSelectedGame] = useState<SelectableGameId>('challenge24');
   const [name, setName] = useState<string>(() => loadSeat()?.name ?? '');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [code, setCode] = useState<string>('');
@@ -42,7 +44,7 @@ export function HubPage() {
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:create',
-      { gameId: 'challenge24', name: trimmedName },
+      { gameId: selectedGame, name: trimmedName },
     );
     setCreating(false);
 
@@ -110,12 +112,20 @@ export function HubPage() {
           Choose a game
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div
-            role="region"
-            aria-label="Challenge 24"
-            className="flex flex-col justify-between gap-3 rounded-[18px] border-2 border-[#7c5cff]/75 bg-gradient-to-b from-[#262b4a] to-[#1b1f33] p-4 shadow-[0_0_0_1px_rgba(124,92,255,0.25),0_14px_30px_rgba(7,9,18,0.45)]"
+          <button
+            type="button"
+            data-testid="game-card-challenge24"
+            aria-pressed={selectedGame === 'challenge24'}
+            onClick={() => setSelectedGame('challenge24')}
+            className={[
+              'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+              selectedGame === 'challenge24'
+                ? 'border-2 border-[#7c5cff]/85 bg-gradient-to-b from-[#262b4a] to-[#1b1f33] shadow-[0_0_0_1px_rgba(124,92,255,0.25),0_14px_30px_rgba(7,9,18,0.45)]'
+                : 'border border-white/15 bg-[#171a2b]/85 hover:border-white/30',
+            ].join(' ')}
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex w-full items-start justify-between gap-2">
               <div>
                 <h3 className="font-display text-xl font-bold text-[#eef0ff]">Challenge 24</h3>
                 <p className="mt-1 text-xs font-medium text-[#c5b8ff]">2–8 players · Speed math</p>
@@ -126,22 +136,42 @@ export function HubPage() {
               Combine 4 dealt numbers using +, −, ×, ÷ to make 24. Fastest correct answer wins the
               round.
             </p>
-          </div>
+          </button>
+
+          <button
+            type="button"
+            data-testid="game-card-thirteen"
+            aria-pressed={selectedGame === 'thirteen'}
+            onClick={() => setSelectedGame('thirteen')}
+            className={[
+              'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+              selectedGame === 'thirteen'
+                ? 'border-2 border-[#7c5cff]/85 bg-gradient-to-b from-[#262b4a] to-[#1b1f33] shadow-[0_0_0_1px_rgba(124,92,255,0.25),0_14px_30px_rgba(7,9,18,0.45)]'
+                : 'border border-white/15 bg-[#171a2b]/85 hover:border-white/30',
+            ].join(' ')}
+          >
+            <div className="flex w-full items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-xl font-bold text-[#eef0ff]">13</h3>
+                <p className="mt-1 text-xs font-medium text-[#c5b8ff]">4 players · Card game</p>
+              </div>
+              <Badge variant="success">Playable</Badge>
+            </div>
+            <p className="text-sm leading-relaxed text-[#9aa3c7]">
+              Classic shedding card game with combos, breakers, and points pools.
+            </p>
+          </button>
 
           <div
             aria-disabled="true"
-            className="flex flex-col justify-between gap-3 rounded-[18px] border border-white/10 bg-[#171a2b]/75 p-4 opacity-70"
+            className="sm:col-span-2 flex items-center justify-between gap-3 rounded-[18px] border border-white/10 bg-[#171a2b]/70 px-4 py-3 opacity-70"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-display text-xl font-bold text-[#eef0ff]">13</h3>
-                <p className="mt-1 text-xs font-medium text-[#9aa3c7]">4 players · Card game</p>
-              </div>
-              <Badge variant="default">Coming soon</Badge>
+            <div>
+              <h3 className="font-display text-base font-bold text-[#eef0ff]">More games</h3>
+              <p className="text-xs text-[#9aa3c7]">New table games are on the way.</p>
             </div>
-            <p className="text-sm leading-relaxed text-[#9aa3c7]">
-              Classic shedding card game with combos, bombs, and points pools.
-            </p>
+            <Badge variant="default">Coming soon</Badge>
           </div>
         </div>
       </section>
@@ -179,7 +209,9 @@ export function HubPage() {
           {/* Create Room */}
           <div className="flex flex-col gap-2 rounded-[16px] border border-white/10 bg-[#141726]/70 p-4">
             <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Start a new room</h2>
-            <p className="text-xs text-[#9aa3c7]">Host Challenge 24 and invite your friends.</p>
+            <p className="text-xs text-[#9aa3c7]">
+              Host {selectedGame === 'thirteen' ? '13' : 'Challenge 24'} and invite your friends.
+            </p>
             <Button
               variant="primary"
               size="lg"

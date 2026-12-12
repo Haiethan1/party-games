@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { LobbyInfo } from '@party-games/platform';
+import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ThirteenGameOver } from './ThirteenGameOver.js';
+import { ThirteenScreen } from './ThirteenScreen.js';
+
+afterEach(() => {
+  cleanup();
+});
+
+const ROOM: LobbyInfo = {
+  code: 'ABCD',
+  gameId: 'thirteen',
+  host: 'p1',
+  started: true,
+  version: 1,
+  players: [
+    { id: 'p1', name: 'Alice', connected: true },
+    { id: 'p2', name: 'Bob', connected: true },
+    { id: 'p3', name: 'Cara', connected: true },
+    { id: 'p4', name: 'Dan', connected: true },
+  ],
+};
+
+function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
+  return {
+    players: ['p1', 'p2', 'p3', 'p4'],
+    hand: ['3S', '3C', '5D', '6D', '7D', '2H'],
+    handCounts: { p1: 6, p2: 10, p3: 0, p4: 8 },
+    currentTurn: 'p1',
+    trickLeader: 'p1',
+    lastPlay: null,
+    passed: [],
+    finishedOrder: ['p3'],
+    knockedOut: [],
+    hasPlayed: { p1: true, p2: true, p3: true, p4: true },
+    isFirstPlayOfGame: false,
+    instantWinner: null,
+    instantWinReason: null,
+    rankings: null,
+    transfers: [],
+    pointDeltas: null,
+    over: false,
+    ...overrides,
+  };
+}
+
+describe('ThirteenScreen', () => {
+  it('renders 3 opponent Seats, empty table message, Hand sort, Play disabled reason, and submits legal play', async () => {
+    const onAction = vi
+      .fn<(action: ThirteenAction, expectedVersion: number) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
+
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          passed: ['p2'],
+        })}
+        version={3}
+        onAction={onAction}
+      />,
+    );
+
+    const seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(3);
+    expect(seats[0]).toHaveTextContent('Bob');
+    expect(seats[0]).toHaveTextContent('Passed');
+    expect(seats[1]).toHaveTextContent('Cara');
+    expect(seats[1]).toHaveTextContent('1st');
+    expect(seats[2]).toHaveTextContent('Dan');
+
+    expect(screen.getByTestId('thirteen-last-play')).toHaveTextContent('Lead any combo');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent('Select cards to play');
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeDisabled();
+
+    // Select an invalid 2-card combo (3S + 5D) -> Play stays disabled with reason
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent('Not a valid combo');
+
+    // Deselect 5D and select 3C -> Pair is valid -> Play enabled
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+
+    const playBtn = screen.getByRole('button', { name: 'Play Pair' });
+    expect(playBtn).toBeEnabled();
+    fireEvent.click(playBtn);
+
+    await waitFor(() => {
+      expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['3S', '3C'] }, 3);
+    });
+  });
+
+  it('supports Pass and StagingTray stale re-check when version advances', async () => {
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const waitingView = makeView({
+      currentTurn: 'p2',
+      lastPlay: { player: 'p2', cards: ['4S'], comboKind: 'single', length: 1 },
+    });
+
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={waitingView}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+
+    // Stage 2 of hearts while waiting on p2
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
+    expect(screen.getByRole('button', { name: 'Submit pre-move' })).toBeDisabled();
+
+    // Table advances to v5 -> becomes p1's turn, staged tray turns stale
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          currentTurn: 'p1',
+          lastPlay: { player: 'p4', cards: ['9S'], comboKind: 'single', length: 1 },
+        })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+
+    expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
+    expect(screen.getByRole('button', { name: 'Submit pre-move' })).toBeDisabled();
+
+    // Re-check refreshes version and lets player submit staged 2H
+    fireEvent.click(screen.getByRole('button', { name: 'Re-check' }));
+    expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
+
+    const submitStaged = screen.getByRole('button', { name: 'Submit pre-move' });
+    expect(submitStaged).toBeEnabled();
+    fireEvent.click(submitStaged);
+
+    await waitFor(() => {
+      expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 5);
+    });
+  });
+
+  it('renders instant-win and knock-out game-over scoreboards with signed integer deltas and no $', () => {
+    const onBack = vi.fn();
+    const { rerender } = render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          instantWinner: 'p2',
+          instantWinReason: 'six_pairs',
+          rankings: ['p2', 'p1', 'p3', 'p4'],
+          pointDeltas: { p1: -3, p2: 9, p3: -3, p4: -3 },
+          over: true,
+        })}
+        onBackToHub={onBack}
+      />,
+    );
+
+    expect(screen.getByText('Instant Win')).toBeInTheDocument();
+    expect(screen.getByText('Bob wins immediately!')).toBeInTheDocument();
+    expect(screen.getByTestId('thirteen-instant-win-summary')).toHaveTextContent('6 pairs');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('+9');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('-3');
+    expect(screen.getByTestId('thirteen-game-over').textContent).not.toMatch(/[$€£¥]/);
+
+    rerender(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          knockedOut: ['p4'],
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 6, p2: 1, p3: -1, p4: -6 },
+          transfers: [{ from: 'p3', to: 'p1', amount: 2, reason: 'breaker-on-2' }],
+          over: true,
+        })}
+        onBackToHub={onBack}
+      />,
+    );
+
+    expect(screen.getByTestId('thirteen-ko-summary')).toHaveTextContent('Dan did not play a card');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('Dan (KO)');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('+6');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('-6');
+  });
+});
