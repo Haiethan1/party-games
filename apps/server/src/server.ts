@@ -234,9 +234,16 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       const allowIp = (): boolean => consumeIpKey(req.headers, req.socket.remoteAddress);
       // Sockets authenticate only at connect, so a logout has to close the open ones.
       const dropSockets = (memberId: string): void => {
-        for (const socket of io.sockets.sockets.values()) {
-          if (memberOf(socket)?.id === memberId) socket.disconnect(true);
+        const mine = [...io.sockets.sockets.values()].filter((s) => memberOf(s)?.id === memberId);
+        for (const socket of mine) {
+          bindings.delete(socket.id);
+          socket.disconnect(true);
         }
+        for (const code of manager.removeMember(memberId)) {
+          if (manager.roomGameId(code)) emitRoomUpdate(code);
+          else clearBotTimer(code);
+        }
+        syncConnectedPlayers();
       };
       if (await handleAuthRoute(req, res, url.pathname, auth, allowIp, dropSockets)) return;
     }
@@ -374,7 +381,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     }
     bindings.delete(socket.id);
     void socket.leave(`room:${prev.code}`);
-    if (markDisconnected) {
+    // The same seat may be open in another tab, which keeps the player connected.
+    if (markDisconnected && socketsOfSeat(prev.code, prev.playerId).length === 0) {
       try {
         manager.setConnected(prev.code, prev.playerId, false);
         emitRoomUpdate(prev.code);
@@ -386,19 +394,18 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     }
   };
 
-  const detachExistingSeatSocket = (
-    code: string,
-    playerId: string,
-    exceptSocketId: string,
-  ): void => {
-    for (const [socketId, existing] of bindings) {
-      if (socketId !== exceptSocketId && existing.code === code && existing.playerId === playerId) {
-        const oldSocket = io.sockets.sockets.get(socketId);
-        bindings.delete(socketId);
-        if (oldSocket) {
-          void oldSocket.leave(`room:${code}`);
-        }
-      }
+  /** Every tab of a seat, so leaving or losing one can act on the others. */
+  const socketsOfSeat = (code: string, playerId: string): string[] =>
+    [...bindings]
+      .filter(([, b]) => b.code === code && b.playerId === playerId)
+      .map(([socketId]) => socketId);
+
+  const unbindSeat = (code: string, playerId: string): void => {
+    for (const socketId of socketsOfSeat(code, playerId)) {
+      bindings.delete(socketId);
+      const other = io.sockets.sockets.get(socketId);
+      void other?.leave(`room:${code}`);
+      other?.emit('room:left', { code });
     }
   };
 
@@ -471,7 +478,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         const normalizedCode = body['code'].trim().toUpperCase();
         const member = memberOf(socket);
         const res = manager.join(normalizedCode, member?.name ?? body['name'], identityOf(member));
-        detachSocket(socket, true);
+        const prev = bindings.get(socket.id);
+        if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {
+          detachSocket(socket, true);
+        }
         bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
         void socket.join(`room:${normalizedCode}`);
         emitRoomUpdate(normalizedCode);
@@ -500,7 +510,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (!isSameSeat) {
           detachSocket(socket, true);
         }
-        detachExistingSeatSocket(res.code, res.playerId, socket.id);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
         emitRoomUpdate(res.code);
@@ -511,6 +520,29 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       } catch (err) {
         const errorAck = toErrorAck(err);
         logger.warn('room.error', { event: 'room:reconnect', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
+    socket.on('room:leave', (payload: unknown, ack?: unknown) => {
+      try {
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        const { code, playerId } = binding;
+        // Unbind the leaver first so only the other tabs are told to go home.
+        bindings.delete(socket.id);
+        void socket.leave(`room:${code}`);
+        unbindSeat(code, playerId);
+        if (manager.leave(code, playerId)) emitRoomUpdate(code);
+        else clearBotTimer(code);
+        syncConnectedPlayers();
+        logger.info('room.left', { code, playerId });
+        sendAck(ack, { ok: true });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:leave', reason: errorAck.error.code });
         sendAck(ack, errorAck);
       }
     });

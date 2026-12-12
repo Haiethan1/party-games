@@ -203,6 +203,52 @@ describe('invite login on the server', () => {
     expect((await logout()).status).toBe(401);
   });
 
+  it('a second tab keeps the first one live; leave and logout update the rest of the lobby', async () => {
+    const { base, auth } = await boot();
+    const g = await auth.createGroup('G');
+    const tokenFor = async (name: string) =>
+      ((await (await redeem(base, g.invite, name)).json()) as { token: string }).token;
+    const [a, b, c] = [await tokenFor('Ann'), await tokenFor('Ben'), await tokenFor('Cat')];
+    const seen: { players: { name: string; connected: boolean }[]; host: string }[] = [];
+    const sa = await connectAs(base, a);
+    sa.on('room:state', (s) => seen.push(s));
+    const created = await emit<{ ok: true; code: string; seatToken: string }>(sa, 'room:create', {
+      gameId: 'challenge24',
+      name: 'x',
+    });
+    const names = () => seen.at(-1)?.players.map((p) => p.name);
+
+    const tab2 = await connectAs(base, a);
+    await emit(tab2, 'room:reconnect', { seatToken: created.seatToken });
+    const sb = await connectAs(base, b);
+    await emit(sb, 'room:join', { code: created.code, name: 'x' });
+    await waitFor(() => names()?.length === 2);
+    tab2.close();
+    const sc = await connectAs(base, c);
+    await emit(sc, 'room:join', { code: created.code, name: 'x' });
+    await waitFor(() => names()?.length === 3);
+    expect(seen.at(-1)?.players[0]?.connected).toBe(true);
+
+    // Joining the room you are already in must not mark you disconnected.
+    await emit(sc, 'room:join', { code: created.code, name: 'x' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(seen.at(-1)?.players.map((p) => p.connected)).toEqual([true, true, true]);
+
+    await emit(sc, 'room:leave', {});
+    await waitFor(() => names()?.length === 2);
+
+    const bobSeen: { host: string; players: { name: string }[] }[] = [];
+    sb.on('room:state', (s) => bobSeen.push(s));
+    // Logout from a tab that never joined the room still removes the member from it.
+    await fetch(`${base}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${a}` },
+    });
+    await waitFor(() => bobSeen.at(-1)?.players.length === 1);
+    expect(bobSeen.at(-1)?.players[0]?.name).toBe('Ben');
+    expect(bobSeen.at(-1)?.host).toBe('p2');
+  });
+
   it('members can mint invites that work', async () => {
     const { base, auth } = await boot();
     const g = await auth.createGroup('G');
