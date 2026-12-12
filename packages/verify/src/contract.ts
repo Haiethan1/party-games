@@ -72,6 +72,23 @@ function makeOutsiderId(players: readonly PlayerId[]): PlayerId {
  * Pure contract checker for GamePlugin implementations.
  * Runs deterministic checks and seeded fuzz games without importing any test runner.
  */
+/** Every string/number leaf and object key in a view, for exact-match secret checks (no substring false positives like "2" in "p2"). */
+export function viewLeaves(view: unknown, out: Set<string> = new Set<string>()): Set<string> {
+  if (typeof view === 'string') {
+    out.add(view);
+  } else if (typeof view === 'number' || typeof view === 'boolean') {
+    out.add(String(view));
+  } else if (Array.isArray(view)) {
+    for (const v of view) viewLeaves(v, out);
+  } else if (view !== null && typeof view === 'object') {
+    for (const [k, v] of Object.entries(view)) {
+      out.add(k);
+      viewLeaves(v, out);
+    }
+  }
+  return out;
+}
+
 export function checkPlugin<State, Action extends { type: string }, View, Config = unknown>(
   plugin: GamePlugin<State, Action, View, Config>,
   opts?: ContractOptions,
@@ -125,13 +142,13 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
 
     const checkSecrets = (st: State, stepIndex: number): boolean => {
       const secretsByPlayer = new Map<PlayerId, Set<string>>();
-      const viewJsonByPlayer = new Map<PlayerId, string>();
+      const viewLeavesByPlayer = new Map<PlayerId, Set<string>>();
       for (const p of players) {
         secretsByPlayer.set(p, new Set(plugin.secretsOf(st, p)));
-        viewJsonByPlayer.set(p, JSON.stringify(plugin.viewFor(st, p)));
+        viewLeavesByPlayer.set(p, viewLeaves(plugin.viewFor(st, p)));
       }
       for (const p of players) {
-        const viewJson = viewJsonByPlayer.get(p) ?? '';
+        const viewLeafSet = viewLeavesByPlayer.get(p) ?? new Set<string>();
         const ownSecrets = secretsByPlayer.get(p) ?? new Set<string>();
         for (const q of players) {
           if (p === q) {
@@ -139,7 +156,7 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
           }
           const qSecrets = secretsByPlayer.get(q) ?? new Set<string>();
           for (const secret of qSecrets) {
-            if (secret.length > 0 && !ownSecrets.has(secret) && viewJson.includes(secret)) {
+            if (secret.length > 0 && !ownSecrets.has(secret) && viewLeafSet.has(secret)) {
               recordFailure(
                 'view-leaks-secret',
                 `step ${stepIndex}: viewFor(${p}) contains secret "${secret}" of ${q}`,
@@ -220,7 +237,7 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
 
       // Garbage checks: unknown action type and unknown actor
       const bogusAction = { type: '__nope__' } as unknown as Action;
-      const bogusActorTarget = players[0] ?? 'p1';
+      const bogusActorTarget = perPlayerActions[0]?.player ?? players[0] ?? 'p1';
       const bogusTypeVerdict = plugin.validate(state, bogusAction, bogusActorTarget, ctx);
       if (bogusTypeVerdict.ok) {
         recordFailure(
