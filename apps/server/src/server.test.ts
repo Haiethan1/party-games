@@ -666,7 +666,7 @@ describe('Socket.IO room server', () => {
     await playOpeningIfOurTurn(aliceViews, created.playerId);
 
     // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
-    expect(botTimers.length).toBeGreaterThan(0);
+    await waitForCondition(() => botTimers.length > 0);
     nowMs += 200;
     await waitForCondition(() => srv.manager.activeRoomCount === 0);
     for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
@@ -689,7 +689,7 @@ describe('Socket.IO room server', () => {
     );
     expect((await emitAck<{ ok: true }>(alice, 'room:start', {})).ok).toBe(true);
     await playOpeningIfOurTurn(views2, created2.playerId);
-    expect(botTimers.length).toBeGreaterThan(0);
+    await waitForCondition(() => botTimers.length > 0);
     await srv.close();
     for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
     clearSpy.mockRestore();
