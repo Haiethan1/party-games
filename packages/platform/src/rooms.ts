@@ -1,5 +1,12 @@
 import { randomBytes as nodeRandomBytes } from 'node:crypto';
-import type { Ctx, GamePlugin, PlayerId, ValidationResult } from '@party-games/game-kit';
+import {
+  rngFor,
+  type Ctx,
+  type GamePlugin,
+  type PlayerId,
+  type Rng,
+  type ValidationResult,
+} from '@party-games/game-kit';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_CODE_LENGTH = 4;
@@ -52,6 +59,7 @@ export interface GamePluginLike {
   viewFor(state: never, player: PlayerId): unknown;
   settle(state: never): Record<PlayerId, number>;
   secretsOf(state: never, player: PlayerId): string[];
+  readonly bot?: ((view: never, legalActions: never, rng: Rng) => { type: string }) | undefined;
 }
 
 export type PluginRegistry = Record<string, GamePluginLike>;
@@ -67,6 +75,7 @@ export interface LobbyPlayerInfo {
   id: PlayerId;
   name: string;
   connected: boolean;
+  isBot: boolean;
 }
 
 export interface LobbyInfo {
@@ -103,11 +112,18 @@ export interface ViewResult {
   view: unknown;
 }
 
+export interface BotTurn {
+  playerId: PlayerId;
+  version: number;
+  chooseAction: () => { type: string };
+}
+
 interface InternalPlayer {
   id: PlayerId;
   name: string;
-  seatToken: string;
+  seatToken: string | null;
   connected: boolean;
+  isBot: boolean;
 }
 
 interface InternalRoom {
@@ -231,10 +247,28 @@ export class RoomManager {
       name: trimmed,
       seatToken,
       connected: true,
+      isBot: false,
     };
     room.players.push(player);
     this.seatIndex.set(seatToken, { code: room.code, playerId });
     return player;
+  }
+
+  private assertHostLobbyRequester(
+    room: InternalRoom,
+    requesterId: PlayerId,
+    action: string,
+  ): void {
+    const requester = room.players.find((p) => p.id === requesterId);
+    if (!requester) {
+      throw new RoomError('not-in-room', `Player '${requesterId}' is not in room '${room.code}'`);
+    }
+    if (room.hostId !== requesterId) {
+      throw new RoomError('not-host', `Only the host can ${action}`);
+    }
+    if (room.started) {
+      throw new RoomError('already-started', `Room '${room.code}' has already started`);
+    }
   }
 
   createRoom(gameId: string, hostName: string, config?: unknown): CreateRoomResult {
@@ -269,7 +303,7 @@ export class RoomManager {
     const host = this.addPlayerToRoom(room, trimmedHostName);
     room.hostId = host.id;
     this.rooms.set(code, room);
-    return { code, playerId: host.id, seatToken: host.seatToken };
+    return { code, playerId: host.id, seatToken: host.seatToken! };
   }
 
   join(code: string, name: string): JoinRoomResult {
@@ -279,7 +313,51 @@ export class RoomManager {
     }
     const player = this.addPlayerToRoom(room, name);
     room.lastActiveAt = this.now();
-    return { playerId: player.id, seatToken: player.seatToken };
+    return { playerId: player.id, seatToken: player.seatToken! };
+  }
+
+  addBot(code: string, requesterId: PlayerId): LobbyPlayerInfo {
+    const room = this.getRoom(code);
+    this.assertHostLobbyRequester(room, requesterId, 'add bots');
+    if (!room.plugin.bot) {
+      throw new RoomError('invalid', `Game '${room.gameId}' does not support bots`);
+    }
+    if (room.players.length >= room.plugin.maxPlayers) {
+      throw new RoomError('room-full', `Room '${room.code}' is full`);
+    }
+
+    const takenNames = new Set(room.players.map((p) => p.name));
+    let botNum = 1;
+    while (takenNames.has(`Bot ${botNum}`)) {
+      botNum += 1;
+    }
+    const name = `Bot ${botNum}`;
+    const playerId: PlayerId = `p${room.nextPlayerSeq}`;
+    room.nextPlayerSeq += 1;
+    const bot: InternalPlayer = {
+      id: playerId,
+      name,
+      seatToken: null,
+      connected: true,
+      isBot: true,
+    };
+    room.players.push(bot);
+    room.lastActiveAt = this.now();
+    return { id: bot.id, name: bot.name, connected: bot.connected, isBot: true };
+  }
+
+  removeBot(code: string, requesterId: PlayerId, botPlayerId: PlayerId): void {
+    const room = this.getRoom(code);
+    this.assertHostLobbyRequester(room, requesterId, 'remove bots');
+    const idx = room.players.findIndex((p) => p.id === botPlayerId);
+    if (idx === -1) {
+      throw new RoomError('not-in-room', `Player '${botPlayerId}' is not in room '${room.code}'`);
+    }
+    if (!room.players[idx]?.isBot) {
+      throw new RoomError('invalid', 'Cannot remove a human player');
+    }
+    room.players.splice(idx, 1);
+    room.lastActiveAt = this.now();
   }
 
   reconnect(seatToken: string): ReconnectResult {
@@ -414,8 +492,42 @@ export class RoomManager {
         id: p.id,
         name: p.name,
         connected: p.connected,
+        isBot: p.isBot,
       })),
     };
+  }
+
+  hasBots(code: string): boolean {
+    const room = this.getRoom(code);
+    return room.players.some((p) => p.isBot);
+  }
+
+  nextBotTurn(code: string): BotTurn | null {
+    const room = this.rooms.get(normalizeCode(code));
+    if (!room || !room.started || room.seed === null || !room.plugin.bot) {
+      return null;
+    }
+    if (room.plugin.isTerminal(room.state as never)) {
+      return null;
+    }
+    for (const player of room.players) {
+      if (!player.isBot) {
+        continue;
+      }
+      const legalActions = room.plugin.legalActions(room.state as never, player.id);
+      if (legalActions.length === 0) {
+        continue;
+      }
+      const view = room.plugin.viewFor(room.state as never, player.id);
+      const rng = rngFor(room.seed, room.version);
+      const botFn = room.plugin.bot;
+      return {
+        playerId: player.id,
+        version: room.version,
+        chooseAction: () => botFn(view as never, legalActions as never, rng),
+      };
+    }
+    return null;
   }
 
   viewFor(code: string, playerId: PlayerId): ViewResult {
@@ -441,7 +553,7 @@ export class RoomManager {
     let count = 0;
     for (const room of this.rooms.values()) {
       for (const player of room.players) {
-        if (player.connected) {
+        if (player.connected && !player.isBot) {
           count += 1;
         }
       }
@@ -459,7 +571,9 @@ export class RoomManager {
     for (const [code, room] of this.rooms) {
       if (room.lastActiveAt <= cutoff) {
         for (const player of room.players) {
-          this.seatIndex.delete(player.seatToken);
+          if (player.seatToken !== null) {
+            this.seatIndex.delete(player.seatToken);
+          }
         }
         this.rooms.delete(code);
         swept += 1;

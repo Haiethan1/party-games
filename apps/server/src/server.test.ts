@@ -1,8 +1,18 @@
 import type { AddressInfo } from 'node:net';
 import { solve, type Challenge24View } from '@party-games/challenge24';
-import type { LobbyInfo } from '@party-games/platform';
+import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
+import {
+  DEFAULT_THIRTEEN_CONFIG,
+  THREE_OF_SPADES,
+  classifyCombo,
+  enumerateLegalPlays,
+  parseCardId,
+  type Card,
+  type ThirteenAction,
+  type ThirteenView,
+} from '@party-games/thirteen';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createServer,
   ROOM_RATE_LIMIT_CAPACITY,
@@ -464,5 +474,225 @@ describe('Socket.IO room server', () => {
       expectedVersion: view0.version,
     });
     expect(actionAck).toEqual({ ok: true, version: 1 });
+  });
+
+  it('validates and rate-limits room:addBot / room:removeBot and plays a full 1-human + 3-bot thirteen game', async () => {
+    let nowMs = 5_000_000;
+    const srv = await createServer({ port: 0, now: () => nowMs, botDelayMs: 0 });
+    servers.push(srv);
+    const url = serverUrl(srv);
+
+    const captured: unknown[] = [];
+    const alice = await connectClient(url, captured);
+    const bob = await connectClient(url, captured);
+    sockets.push(alice, bob);
+
+    // Challenge 24 room rejects room:addBot
+    const c24Create = await emitAck<{ ok: true; code: string }>(bob, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Bob',
+    });
+    expect(c24Create.ok).toBe(true);
+    const c24BotErr = await emitAck<AckError>(bob, 'room:addBot', {});
+    expect(c24BotErr.ok).toBe(false);
+    expect(c24BotErr.error.code).toBe('invalid');
+
+    const aliceStates: LobbyInfo[] = [];
+    const aliceViews: { version: number; view: ThirteenView }[] = [];
+    alice.on('room:state', (info: LobbyInfo) => aliceStates.push(info));
+    alice.on('game:view', (payload: { version: number; view: ThirteenView }) =>
+      aliceViews.push(payload),
+    );
+
+    const created = await emitAck<{ ok: true; code: string; playerId: string }>(
+      alice,
+      'room:create',
+      { gameId: 'thirteen', name: 'Alice' },
+    );
+    expect(created.ok).toBe(true);
+    expect(srv.manager.hasBots(created.code)).toBe(false);
+
+    // Invalid payloads on addBot / removeBot
+    const badAdd = await emitAck<AckError>(alice, 'room:addBot', 'bad');
+    expect(badAdd.ok).toBe(false);
+    expect(badAdd.error.code).toBe('invalid-payload');
+
+    const badRemove = await emitAck<AckError>(alice, 'room:removeBot', { botPlayerId: '' });
+    expect(badRemove.ok).toBe(false);
+    expect(badRemove.error.code).toBe('invalid-payload');
+
+    // Add 1 bot, remove it, add again (5th bot-bucket token), then 6th call hits rate-limited
+    const add1 = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
+    expect(add1.ok).toBe(true);
+    expect(add1.bot).toMatchObject({ name: 'Bot 1', isBot: true, connected: true });
+    expect(srv.manager.hasBots(created.code)).toBe(true);
+
+    const rem1 = await emitAck<{ ok: true }>(alice, 'room:removeBot', {
+      botPlayerId: add1.bot.id,
+    });
+    expect(rem1.ok).toBe(true);
+
+    const add2 = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
+    expect(add2.ok).toBe(true);
+
+    const rateLimitedBot = await emitAck<AckError>(alice, 'room:addBot', {});
+    expect(rateLimitedBot.ok).toBe(false);
+    expect(rateLimitedBot.error.code).toBe('rate-limited');
+
+    // Refill bucket and add remaining 2 bots
+    nowMs += 5_000;
+    const addB = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
+    const addC = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
+    expect(addB.ok).toBe(true);
+    expect(addC.ok).toBe(true);
+    expect(srv.manager.lobbyInfo(created.code).players).toHaveLength(4);
+    expect(srv.manager.connectedPlayerCount).toBe(2); // Alice + Bob only; bots excluded
+
+    // Start game and play until terminal state
+    const startAck = await emitAck<{ ok: true }>(alice, 'room:start', {});
+    expect(startAck.ok).toBe(true);
+    await waitForCondition(() => aliceViews.length >= 1);
+
+    let lastActedVersion = -1;
+    for (let step = 0; step < 300; step++) {
+      await waitForCondition(() => {
+        const latest = aliceViews[aliceViews.length - 1];
+        if (!latest) return false;
+        return (
+          latest.view.over ||
+          (latest.view.currentTurn === created.playerId && latest.version > lastActedVersion)
+        );
+      }, 5000);
+
+      const latest = aliceViews[aliceViews.length - 1]!;
+      if (latest.view.over) {
+        break;
+      }
+
+      lastActedVersion = latest.version;
+      const view = latest.view;
+      let prevCombo = null;
+      if (view.lastPlay) {
+        const prevCards = view.lastPlay.cards
+          .map((id) => parseCardId(id))
+          .filter((c): c is Card => c !== null);
+        prevCombo = classifyCombo(prevCards, DEFAULT_THIRTEEN_CONFIG.suitOrder);
+      }
+
+      const plays = enumerateLegalPlays(view.hand, prevCombo, DEFAULT_THIRTEEN_CONFIG, {
+        mustIncludeCard: view.isFirstPlayOfGame ? THREE_OF_SPADES : undefined,
+        onlyTopBreaker: view.passed.includes(created.playerId),
+      });
+
+      const action: ThirteenAction =
+        plays.length > 0
+          ? { type: 'play', cards: plays[0]!.cards.map((c) => c.id) }
+          : { type: 'pass' };
+
+      const actAck = await emitAck<{ ok: true; version: number }>(alice, 'game:action', {
+        action,
+        expectedVersion: latest.version,
+      });
+      expect(actAck.ok).toBe(true);
+    }
+
+    const finalPayload = aliceViews[aliceViews.length - 1]!;
+    expect(finalPayload.view.over).toBe(true);
+    expect(finalPayload.view.pointDeltas).not.toBeNull();
+    const sum = Object.values(finalPayload.view.pointDeltas ?? {}).reduce((a, b) => a + b, 0);
+    expect(sum).toBe(0);
+    expect(srv.manager.hasBots(created.code)).toBe(true);
+  });
+
+  it('cancels pending bot timers on room idle sweep and server close', async () => {
+    let nowMs = 8_000_000;
+    const srv = await createServer({
+      port: 0,
+      now: () => nowMs,
+      idleMs: 100,
+      sweepIntervalMs: 30,
+      botDelayMs: 120_000,
+    });
+    servers.push(srv);
+    const url = serverUrl(srv);
+
+    const captured: unknown[] = [];
+    const alice = await connectClient(url, captured);
+    sockets.push(alice);
+
+    const created = await emitAck<{ ok: true; code: string; playerId: string }>(
+      alice,
+      'room:create',
+      { gameId: 'thirteen', name: 'Alice' },
+    );
+    expect(created.ok).toBe(true);
+    await emitAck(alice, 'room:addBot', {});
+    await emitAck(alice, 'room:addBot', {});
+    await emitAck(alice, 'room:addBot', {});
+
+    const aliceViews: { version: number; view: ThirteenView }[] = [];
+    alice.on('game:view', (payload: { version: number; view: ThirteenView }) =>
+      aliceViews.push(payload),
+    );
+
+    const BOT_DELAY = 120_000;
+    const botTimers: unknown[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const setSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      const handle = (realSetTimeout as (...a: unknown[]) => unknown)(fn, ms, ...rest);
+      if (ms === BOT_DELAY) botTimers.push(handle);
+      return handle;
+    }) as unknown as typeof setTimeout);
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const playOpeningIfOurTurn = async (
+      views: { version: number; view: ThirteenView }[],
+      playerId: string,
+    ): Promise<void> => {
+      await waitForCondition(() => views.length >= 1);
+      const v = views[views.length - 1]!;
+      if (!v.view.over && v.view.currentTurn === playerId) {
+        await emitAck(alice, 'game:action', {
+          action: { type: 'play', cards: [THREE_OF_SPADES] },
+          expectedVersion: v.version,
+        });
+      }
+    };
+
+    await emitAck(alice, 'room:start', {});
+    await playOpeningIfOurTurn(aliceViews, created.playerId);
+
+    // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
+    expect(botTimers.length).toBeGreaterThan(0);
+    nowMs += 200;
+    await waitForCondition(() => srv.manager.activeRoomCount === 0);
+    for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
+
+    // Second room: close() must cancel its pending bot timer too.
+    botTimers.length = 0;
+    nowMs += 5_000;
+    const created2 = await emitAck<{ ok: true; code: string; playerId: string }>(
+      alice,
+      'room:create',
+      { gameId: 'thirteen', name: 'Alice' },
+    );
+    expect(created2.ok).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      expect((await emitAck<{ ok: true }>(alice, 'room:addBot', {})).ok).toBe(true);
+    }
+    const views2: { version: number; view: ThirteenView }[] = [];
+    alice.on('game:view', (payload: { version: number; view: ThirteenView }) =>
+      views2.push(payload),
+    );
+    expect((await emitAck<{ ok: true }>(alice, 'room:start', {})).ok).toBe(true);
+    await playOpeningIfOurTurn(views2, created2.playerId);
+    expect(botTimers.length).toBeGreaterThan(0);
+    await srv.close();
+    for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
+    clearSpy.mockRestore();
+    setSpy.mockRestore();
   });
 });

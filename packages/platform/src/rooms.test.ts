@@ -35,7 +35,7 @@ describe('RoomManager', () => {
       host: 'p1',
       started: false,
       version: 0,
-      players: [{ id: 'p1', name: 'Alice', connected: true }],
+      players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
     });
   });
 
@@ -404,5 +404,124 @@ describe('RoomManager', () => {
       expect(err).toBeInstanceOf(RoomError);
       expect((err as RoomError).code).toBe('server-full');
     }
+  });
+
+  it('adds and removes bots (host-only, lobby-only, bot-capable games only) without seat tokens or human count', () => {
+    const botPlugin: GamePlugin<
+      { turn: number; over: boolean; players: string[] },
+      { type: 'move' },
+      { turn: number }
+    > = {
+      id: 'bot-game',
+      minPlayers: 4,
+      maxPlayers: 4,
+      init: (_seed, _config, players) => ({ turn: 0, over: false, players: [...players] }),
+      validate: (state, action, actor) =>
+        !state.over && action.type === 'move' && state.players[state.turn] === actor
+          ? { ok: true }
+          : { ok: false, reason: 'invalid' },
+      apply: (state) => ({
+        ...state,
+        turn: state.turn + 1,
+        over: state.turn + 1 >= state.players.length,
+      }),
+      legalActions: (state, actor) =>
+        !state.over && state.players[state.turn] === actor ? [{ type: 'move' }] : [],
+      isTerminal: (state) => state.over,
+      viewFor: (state) => ({ turn: state.turn }),
+      settle: (state) => Object.fromEntries(state.players.map((p) => [p, 0])),
+      secretsOf: () => [],
+      bot: (_view, legal) => legal[0]!,
+    };
+
+    let nowMs = 10_000;
+    const manager = new RoomManager(
+      { challenge24, 'bot-game': botPlugin },
+      { now: () => nowMs, idleMs: 5_000 },
+    );
+
+    // Challenge 24 does not declare bot support
+    const c24 = manager.createRoom('challenge24', 'Alice');
+    expect(manager.hasBots(c24.code)).toBe(false);
+    try {
+      manager.addBot(c24.code, c24.playerId);
+      expect.fail('Expected invalid error for game without bot support');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('invalid');
+    }
+
+    // bot-game declares bot support
+    const r = manager.createRoom('bot-game', 'Alice');
+    const guest = manager.join(r.code, 'Bot 1'); // Human named 'Bot 1' forces next bot to skip to 'Bot 2'
+    expect(manager.connectedPlayerCount).toBe(3); // Alice + Alice(c24) + guest
+
+    // Non-host cannot add or remove bots
+    try {
+      manager.addBot(r.code, guest.playerId);
+      expect.fail('Expected not-host error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('not-host');
+    }
+
+    const botA = manager.addBot(r.code, r.playerId);
+    expect(botA).toEqual({ id: 'p3', name: 'Bot 2', connected: true, isBot: true });
+    const botB = manager.addBot(r.code, r.playerId);
+    expect(botB).toEqual({ id: 'p4', name: 'Bot 3', connected: true, isBot: true });
+    expect(manager.hasBots(r.code)).toBe(true);
+
+    // Bots do not count toward connected human count
+    expect(manager.connectedPlayerCount).toBe(3);
+
+    // Room is now full (4 / 4)
+    try {
+      manager.addBot(r.code, r.playerId);
+      expect.fail('Expected room-full error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('room-full');
+    }
+
+    // Cannot remove human via removeBot or non-host remove
+    try {
+      manager.removeBot(r.code, guest.playerId, botA.id);
+      expect.fail('Expected not-host error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('not-host');
+    }
+    try {
+      manager.removeBot(r.code, r.playerId, guest.playerId);
+      expect.fail('Expected invalid error removing human');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('invalid');
+    }
+
+    // Remove botA and re-add -> reuses 'Bot 2'
+    manager.removeBot(r.code, r.playerId, botA.id);
+    expect(manager.lobbyInfo(r.code).players).toHaveLength(3);
+    const botA2 = manager.addBot(r.code, r.playerId);
+    expect(botA2.name).toBe('Bot 2');
+
+    // Bots have no seat tokens (seatIndex only holds the 3 humans)
+    const seatIndex = (manager as unknown as { seatIndex: Map<string, unknown> }).seatIndex;
+    expect(seatIndex.size).toBe(3);
+
+    // Start game and verify lobby-only enforcement for addBot / removeBot
+    manager.start(r.code, r.playerId);
+    try {
+      manager.addBot(r.code, r.playerId);
+      expect.fail('Expected already-started error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('already-started');
+    }
+    try {
+      manager.removeBot(r.code, r.playerId, botB.id);
+      expect.fail('Expected already-started error');
+    } catch (err) {
+      expect((err as RoomError).code).toBe('already-started');
+    }
+
+    // Bots do not keep room alive past idleMs
+    nowMs = 15_000;
+    expect(manager.sweepIdle()).toBe(2);
+    expect(manager.activeRoomCount).toBe(0);
   });
 });

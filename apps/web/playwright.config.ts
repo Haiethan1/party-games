@@ -25,6 +25,9 @@ export default defineConfig({
       url: 'http://localhost:3101/socket.io/?EIO=4&transport=polling',
       reuseExistingServer: false,
       timeout: 30_000,
+      env: {
+        BOT_DELAY_MS: '50',
+      },
     },
     {
       command: 'pnpm exec vite --port 4173 --strictPort',

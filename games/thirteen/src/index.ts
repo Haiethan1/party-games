@@ -1,3 +1,4 @@
+export { chooseBotAction, type BotRngInt, type ThirteenBotView } from './bot.js';
 export {
   RANKS,
   SUITS,

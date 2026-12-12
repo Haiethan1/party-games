@@ -204,6 +204,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
               isActiveTurn={view.currentTurn === oppId}
               passed={view.passed.includes(oppId)}
               connected={info?.connected ?? true}
+              isBot={info?.isBot ?? false}
               rank={getPlayerRank(view, oppId)}
               knockedOut={view.knockedOut.includes(oppId)}
               data-player-id={oppId}

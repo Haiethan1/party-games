@@ -1,3 +1,5 @@
+import type { Rng } from './rng.js';
+
 export type PlayerId = string;
 
 export interface Ctx {
@@ -34,6 +36,8 @@ export interface GamePlugin<State, Action extends { type: string }, View, Config
   settle(state: State): Record<PlayerId, number>;
   /** Strings only this player may see (e.g. card ids); [] if none. */
   secretsOf(state: State, player: PlayerId): string[];
+  /** Optional bot action selector using only the bot's own view and legal actions. */
+  bot?: (view: View, legalActions: Action[], rng: Rng) => Action;
 }
 
 export interface GameRecord<Action> {
