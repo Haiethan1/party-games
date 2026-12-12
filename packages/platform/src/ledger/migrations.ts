@@ -27,15 +27,14 @@ export async function migrate(
   executor: SqlExecutor,
   migrations: readonly SqlMigration[] = loadMigrations(),
 ): Promise<string[]> {
-  await executor.query(
-    `CREATE TABLE IF NOT EXISTS schema_migrations (
-      id TEXT PRIMARY KEY,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )`,
-  );
-
   return await executor.transaction(async (tx) => {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['party_games_schema_migrations']);
+    await tx.query(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    );
     const existing = await tx.query<{ id: string }>('SELECT id FROM schema_migrations');
     const appliedIds = new Set(existing.rows.map((row) => row.id));
     const newlyApplied: string[] = [];

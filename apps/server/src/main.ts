@@ -25,7 +25,9 @@ async function main(): Promise<void> {
   let ledger: LedgerRepo;
   let closeStorage: (() => Promise<void>) | undefined;
   if (databaseUrl) {
-    const executor = createPgExecutor(databaseUrl);
+    const executor = createPgExecutor(databaseUrl, (err) =>
+      logger.error('pg.pool_error', { error: err.message }),
+    );
     await migrate(executor);
     ledger = new SqlLedgerRepo(executor);
     closeStorage = async () => {

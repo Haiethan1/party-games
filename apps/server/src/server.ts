@@ -578,17 +578,25 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
 
         // Respond first: a slow ledger write must not stall the game-over screen.
-        emitRoomUpdate(submitOutcome.code);
-        scheduleBotTurnIfNeeded(submitOutcome.code);
+        try {
+          emitRoomUpdate(submitOutcome.code);
+          scheduleBotTurnIfNeeded(submitOutcome.code);
+        } catch (err) {
+          logger.error('game.post_submit_failed', { code: submitOutcome.code, error: String(err) });
+        }
         sendAck(ack, { ok: true, version: submitOutcome.version });
 
-        const settlement = manager.settleIfTerminal(submitOutcome.code);
-        // Games with bots are unrated: bot points must never enter the ledger.
-        if (settlement && !manager.hasBots(submitOutcome.code)) {
-          const pending = recordSettlementSafely(settlement);
-          pendingSettlements.add(pending);
-          await pending;
-          pendingSettlements.delete(pending);
+        try {
+          const settlement = manager.settleIfTerminal(submitOutcome.code);
+          // Games with bots are unrated: bot points must never enter the ledger.
+          if (settlement && !manager.hasBots(submitOutcome.code)) {
+            const pending = recordSettlementSafely(settlement);
+            pendingSettlements.add(pending);
+            await pending;
+            pendingSettlements.delete(pending);
+          }
+        } catch (err) {
+          logger.error('ledger.settle_failed', { code: submitOutcome.code, error: String(err) });
         }
       })();
     });

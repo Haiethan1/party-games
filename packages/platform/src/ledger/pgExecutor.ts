@@ -23,10 +23,15 @@ function toPgClient(client: pg.Pool | pg.PoolClient): SqlClient {
 }
 
 /** Creates a `pg.Pool`-backed `SqlExecutor` for production Postgres connections. */
-export function createPgExecutor(configOrUrl: string | pg.PoolConfig): SqlExecutor {
+export function createPgExecutor(
+  configOrUrl: string | pg.PoolConfig,
+  onPoolError: (err: Error) => void = () => {},
+): SqlExecutor {
   const pool = new pg.Pool(
     typeof configOrUrl === 'string' ? { connectionString: configOrUrl } : configOrUrl,
   );
+  // An idle client dropping (DB restart) emits 'error'; unhandled, it would crash the process.
+  pool.on('error', onPoolError);
   const rootClient = toPgClient(pool);
 
   return {
