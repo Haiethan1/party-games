@@ -6,11 +6,11 @@ import {
   CheckIcon,
   CopyIcon,
   Panel,
-  SparklesIcon,
   SpinnerIcon,
   TextField,
   TrophyIcon,
 } from '@party-games/ui-kit';
+import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
 import {
   AuthApiError,
@@ -290,18 +290,7 @@ export function HubPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-3.5 py-6 sm:px-6 sm:py-10">
       {/* Header */}
-      <header className="flex flex-col gap-2 text-center sm:text-left">
-        <div className="inline-flex items-center justify-center sm:justify-start gap-2 text-[#ffcf4a]">
-          <SparklesIcon size={20} />
-          <span className="text-xs font-semibold uppercase tracking-[0.18em]">Cozy Game Night</span>
-        </div>
-        <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#eef0ff]">
-          Party Games
-        </h1>
-        <p className="text-sm sm:text-base text-[#9aa3c7]">
-          Pick a table, share a 4-letter room code, and play together from any phone or laptop.
-        </p>
-      </header>
+      <AppHeader subtitle="Pick a table, share a 4-letter room code, and play together from any phone or laptop." />
 
       {authStatus === 'loading' ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
@@ -325,13 +314,15 @@ export function HubPage() {
       ) : authStatus === 'invite-needed' ? (
         <Panel variant="elevated" className="flex flex-col gap-3 pg-animate-fade-in">
           <Badge variant="primary" className="self-start">
-            Private Group
+            Log in
           </Badge>
-          <h2 className="font-display text-2xl font-bold text-[#eef0ff]">
+          <h2 className="font-display text-2xl font-bold text-[#eef0ff]">Home</h2>
+          <p className="text-base font-medium text-[#eef0ff]">
             You need an invite link from a friend
-          </h2>
+          </p>
           <p className="text-sm leading-relaxed text-[#9aa3c7]">
-            Ask someone in your group to tap Invite a friend and send you their link to join.
+            Log in by opening an invite link from a friend. Ask someone in your group to tap Invite
+            a friend and send you their link.
           </p>
         </Panel>
       ) : (
