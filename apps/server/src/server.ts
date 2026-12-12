@@ -196,6 +196,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     }
   };
 
+  const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
   const handleHttpRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     let url: URL;
     try {
@@ -204,6 +205,21 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Bad Request');
       return;
+    }
+    if (url.pathname.startsWith('/api/')) {
+      // Cross-origin API calls (VITE_SERVER_URL setups) only for ALLOWED_ORIGINS; same-origin needs none.
+      const origin = req.headers.origin;
+      if (typeof origin === 'string' && allowedOrigins.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
     }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -258,7 +274,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       res.end();
     });
   });
-  const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
   const ioOptions: Partial<ServerOptions> = {
     maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
     ...(allowedOrigins.length > 0 ? { cors: { origin: allowedOrigins } } : {}),
@@ -474,6 +489,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid-payload', 'seatToken must be a string');
         }
         const res = manager.reconnect(body['seatToken']);
+        const reconnecting = memberOf(socket);
+        if (reconnecting && manager.seatAccountId(res.code, res.playerId) !== reconnecting.id) {
+          throw new RoomError('invalid-token', 'Invalid seat token');
+        }
         const prev = bindings.get(socket.id);
         const isSameSeat = prev?.code === res.code && prev?.playerId === res.playerId;
         if (!isSameSeat) {

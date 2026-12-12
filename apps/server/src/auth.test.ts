@@ -141,6 +141,50 @@ describe('invite login on the server', () => {
     expect(await other.json()).toEqual([]);
   });
 
+  it('a seat token only reconnects for the member who owns the seat; 24-char names can play', async () => {
+    const { base, auth } = await boot();
+    const g = await auth.createGroup('G');
+    const longName = 'x'.repeat(24);
+    const a = (await (await redeem(base, g.invite, longName)).json()) as { token: string };
+    const b = (await (await redeem(base, g.invite, 'Bob')).json()) as { token: string };
+    const sa = await connectAs(base, a.token);
+    const sb = await connectAs(base, b.token);
+    const created = await emit<{ ok: true; seatToken: string }>(sa, 'room:create', {
+      gameId: 'challenge24',
+      name: 'ignored',
+    });
+    expect(created.ok).toBe(true);
+    const stolen = await emit<AckError>(sb, 'room:reconnect', { seatToken: created.seatToken });
+    expect(stolen.ok).toBe(false);
+    expect(stolen.error.code).toBe('invalid-token');
+    const own = await connectAs(base, a.token);
+    expect(
+      (await emit<{ ok: true }>(own, 'room:reconnect', { seatToken: created.seatToken })).ok,
+    ).toBe(true);
+  });
+
+  it('answers /api preflights only for ALLOWED_ORIGINS', async () => {
+    const prev = process.env['ALLOWED_ORIGINS'];
+    process.env['ALLOWED_ORIGINS'] = 'https://games.example';
+    try {
+      const { base } = await boot();
+      const ok = await fetch(`${base}/api/auth/redeem`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://games.example' },
+      });
+      expect(ok.status).toBe(204);
+      expect(ok.headers.get('access-control-allow-origin')).toBe('https://games.example');
+      expect(ok.headers.get('access-control-allow-headers')).toContain('Authorization');
+      const bad = await fetch(`${base}/api/auth/config`, {
+        headers: { Origin: 'https://evil.example' },
+      });
+      expect(bad.headers.get('access-control-allow-origin')).toBeNull();
+    } finally {
+      if (prev === undefined) delete process.env['ALLOWED_ORIGINS'];
+      else process.env['ALLOWED_ORIGINS'] = prev;
+    }
+  });
+
   it('members can mint invites that work', async () => {
     const { base, auth } = await boot();
     const g = await auth.createGroup('G');

@@ -29,9 +29,9 @@ import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 
-const MAX_NAME_LENGTH = 20;
+const MAX_NAME_LENGTH = 24;
 type SelectableGameId = 'challenge24' | 'thirteen';
-type AuthStatus = 'loading' | 'open' | 'invite-needed' | 'authenticated';
+type AuthStatus = 'loading' | 'open' | 'invite-needed' | 'authenticated' | 'unreachable';
 
 function formatPoints(points: number): string {
   return `${points} ${Math.abs(points) === 1 ? 'point' : 'points'}`;
@@ -72,7 +72,11 @@ export function HubPage() {
         const config = await fetchAuthConfig();
         required = config.required;
       } catch {
-        required = false;
+        // Fail closed: assuming open mode would show a name form the server may reject.
+        if (active) {
+          setAuthStatus('unreachable');
+        }
+        return;
       }
 
       if (!active) {
@@ -280,6 +284,20 @@ export function HubPage() {
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
           <SpinnerIcon size={22} className="text-[#7c5cff]" />
           <span className="text-sm font-medium text-[#9aa3c7]">Checking access...</span>
+        </Panel>
+      ) : authStatus === 'unreachable' ? (
+        <Panel variant="elevated" className="flex flex-col gap-3 pg-animate-fade-in">
+          <h2 className="font-display text-2xl font-bold text-[#eef0ff]">Can't reach the server</h2>
+          <p role="alert" className="text-sm leading-relaxed text-[#9aa3c7]">
+            Check your connection and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex min-h-[46px] items-center justify-center self-start rounded-[14px] border border-white/15 bg-[#242a45] px-4 py-2.5 text-base font-semibold text-[#eef0ff] hover:bg-[#2d3556]"
+          >
+            Retry
+          </button>
         </Panel>
       ) : authStatus === 'invite-needed' ? (
         <Panel variant="elevated" className="flex flex-col gap-3 pg-animate-fade-in">

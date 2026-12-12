@@ -84,6 +84,18 @@ describe('HubPage auth modes', () => {
     expect(screen.queryByText(/invite link from a friend/i)).not.toBeInTheDocument();
   });
 
+  it('fails closed instead of showing the open-mode form when the config fetch fails', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('network down'));
+
+    renderHubPage();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create room' })).not.toBeInTheDocument();
+  });
+
   it('shows invite-needed card when auth is required and there is no session', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ required: true }));
 

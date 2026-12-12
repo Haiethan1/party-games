@@ -14,7 +14,7 @@ const SEAT_TOKEN_BYTES = 16;
 const SEED_BYTES = 16;
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
-const MAX_NAME_LENGTH = 20;
+const MAX_NAME_LENGTH = 24;
 const MAX_CODE_ATTEMPTS = 1024;
 
 export type RoomErrorCode =
@@ -595,6 +595,11 @@ export class RoomManager {
       }
     }
     return count;
+  }
+
+  /** Ledger account behind a seat, or undefined for guest/bot seats. */
+  seatAccountId(code: string, playerId: PlayerId): string | undefined {
+    return this.rooms.get(normalizeCode(code))?.players.find((p) => p.id === playerId)?.accountId;
   }
 
   roomGameId(code: string): string | undefined {
