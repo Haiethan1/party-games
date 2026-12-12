@@ -1,21 +1,32 @@
 import {
   context,
   metrics,
+  SeverityNumber,
   SpanStatusCode,
   trace,
   type Meter,
   type Tracer,
 } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
+import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
+import type { LogEntry, LogLevel } from './log.js';
 
 const INSTRUMENTATION_NAME = 'party-games-server';
 const ACTION_DURATION_BUCKETS = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
+
+const SEVERITY: Record<LogLevel, SeverityNumber> = {
+  debug: SeverityNumber.DEBUG,
+  info: SeverityNumber.INFO,
+  warn: SeverityNumber.WARN,
+  error: SeverityNumber.ERROR,
+};
 
 export interface ActionSpanHandle {
   setGame(game: string): void;
@@ -36,6 +47,8 @@ export interface ServerTelemetry {
 export interface TelemetryHandle {
   enabled: boolean;
   telemetry: ServerTelemetry;
+  /** Ships one already-redacted logger line over OTLP. No-op when disabled. */
+  exportLog(line: string): void;
   shutdown(): Promise<void>;
 }
 
@@ -164,6 +177,7 @@ export function initTelemetry(opts: InitTelemetryOptions = {}): TelemetryHandle 
     return {
       enabled: false,
       telemetry: createNoopTelemetry(),
+      exportLog() {},
       shutdown: async () => {},
     };
   }
@@ -200,6 +214,16 @@ export function initTelemetry(opts: InitTelemetryOptions = {}): TelemetryHandle 
   });
   metrics.setGlobalMeterProvider(meterProvider);
 
+  const loggerProvider = new LoggerProvider({
+    resource,
+    processors: [
+      new BatchLogRecordProcessor({
+        exporter: new OTLPLogExporter({ url: `${normalizedEndpoint}/v1/logs` }),
+      }),
+    ],
+  });
+  const otelLogger = loggerProvider.getLogger(INSTRUMENTATION_NAME);
+
   const telemetry = createOtelTelemetry(
     meterProvider.getMeter(INSTRUMENTATION_NAME),
     tracerProvider.getTracer(INSTRUMENTATION_NAME),
@@ -208,8 +232,20 @@ export function initTelemetry(opts: InitTelemetryOptions = {}): TelemetryHandle 
   return {
     enabled: true,
     telemetry,
+    exportLog(line) {
+      const { level } = JSON.parse(line) as LogEntry;
+      otelLogger.emit({
+        severityNumber: SEVERITY[level],
+        severityText: level.toUpperCase(),
+        body: line,
+      });
+    },
     shutdown: async () => {
-      await Promise.all([tracerProvider.shutdown(), meterProvider.shutdown()]);
+      await Promise.all([
+        tracerProvider.shutdown(),
+        meterProvider.shutdown(),
+        loggerProvider.shutdown(),
+      ]);
       context.disable();
     },
   };

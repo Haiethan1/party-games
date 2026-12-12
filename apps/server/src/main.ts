@@ -20,8 +20,13 @@ async function main(): Promise<void> {
     throw new RangeError(`Invalid PORT: ${String(rawPort)}`);
   }
 
-  const logger = createLogger();
   const otel = initTelemetry();
+  const logger = createLogger({
+    write: (line) => {
+      process.stdout.write(`${line}\n`);
+      otel.exportLog(line);
+    },
+  });
 
   const databaseUrl = process.env['DATABASE_URL']?.trim();
   let ledger: LedgerRepo;

@@ -1,8 +1,5 @@
 # Running party-games
 
-> [!NOTE]
-> **Unverified container builds:** `Dockerfile` image builds are unverified (written without a running Docker daemon). Only `docker compose config` syntax/interpolation validation has been run locally.
-
 ## Local dev
 
 ```sh
@@ -70,7 +67,7 @@ docker compose logs -f
 docker compose logs -f server
 ```
 
-The server emits structured single-line JSON logs with sensitive keys (`seed`, `seatToken`, `token`, `hand`, `hands`, `state`, `view`, `action`, `payload`) stripped before serialization.
+With the observability profile on, the same lines are also sent over OTLP to Loki (query `{service_name="party-games-server"}` in Grafana). The server emits structured single-line JSON logs with sensitive keys (`seed`, `seatToken`, `token`, `hand`, `hands`, `state`, `view`, `action`, `payload`) stripped before serialization.
 
 ## Observability (optional Compose profile)
 
