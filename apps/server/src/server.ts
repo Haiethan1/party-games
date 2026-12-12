@@ -10,12 +10,16 @@ const SWEEP_INTERVAL_MS = 60_000;
 
 export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
+const IP_RATE_LIMIT_CAPACITY = 30;
+const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
 
 export interface CreateServerOptions {
   port?: number | undefined;
   registry?: PluginRegistry | undefined;
   now?: (() => number) | undefined;
   maxRooms?: number | undefined;
+  /** Read client IP from X-Real-IP (only safe behind a proxy that overwrites it, like deploy/nginx.conf). */
+  trustProxy?: boolean | undefined;
   telemetry?: ServerTelemetry | undefined;
   logger?: Logger | undefined;
 }
@@ -89,6 +93,24 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     now,
     ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
   });
+  const trustProxy = opts.trustProxy ?? process.env['TRUST_PROXY'] === '1';
+  const ipBuckets = new Map<string, TokenBucket>();
+  // Per-IP limit on room lifecycle events: sockets share it, so reconnecting does not reset it.
+  const consumeIp = (socket: Socket): boolean => {
+    const real = socket.handshake.headers['x-real-ip'];
+    const ip =
+      (trustProxy && typeof real === 'string' ? real : socket.handshake.address) || 'unknown';
+    let b = ipBuckets.get(ip);
+    if (!b) {
+      b = new TokenBucket({
+        capacity: IP_RATE_LIMIT_CAPACITY,
+        refillPerSec: IP_RATE_LIMIT_REFILL_PER_SEC,
+        now,
+      });
+      ipBuckets.set(ip, b);
+    }
+    return b.consume();
+  };
   telemetry.observeActiveRooms(() => manager.activeRoomCount);
   const syncConnectedPlayers = (): void => {
     telemetry.setConnectedPlayers(manager.connectedPlayerCount);
@@ -184,7 +206,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:create', (payload: unknown, ack?: unknown) => {
       try {
-        if (!roomBucket.consume()) {
+        if (!roomBucket.consume() || !consumeIp(socket)) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
         const body = assertPlainObject(payload);
@@ -215,7 +237,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:join', (payload: unknown, ack?: unknown) => {
       try {
-        if (!roomBucket.consume()) {
+        if (!roomBucket.consume() || !consumeIp(socket)) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
         const body = assertPlainObject(payload);
@@ -243,7 +265,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:reconnect', (payload: unknown, ack?: unknown) => {
       try {
-        if (!roomBucket.consume()) {
+        if (!roomBucket.consume() || !consumeIp(socket)) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
         const body = assertPlainObject(payload);
@@ -351,6 +373,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   });
 
   const sweepTimer = setInterval(() => {
+    ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
     const swept = manager.sweepIdle();
     if (swept > 0) {
       syncConnectedPlayers();
