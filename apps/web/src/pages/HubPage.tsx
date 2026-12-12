@@ -235,7 +235,7 @@ export function HubPage() {
     if (
       !session ||
       !window.confirm(
-        `Log out? You cannot get back into "${session.member.name}". To play again you need a new invite and a new name.`,
+        `Log out? You cannot get back into "${session.member.name}". To play again you need a new invite, which starts a new account at 0 points.`,
       )
     ) {
       return;
@@ -591,10 +591,10 @@ export function HubPage() {
                 ) : (
                   <ol className="flex flex-col gap-2" data-testid="group-leaderboard">
                     {leaderboard.map((entry, idx) => {
-                      const isSelf = entry.name === session.member.name;
+                      const isSelf = entry.id === session.member.id;
                       return (
                         <li
-                          key={`${entry.name}-${idx}`}
+                          key={entry.id ?? `${entry.name}-${idx}`}
                           className={[
                             'flex items-center justify-between gap-3 rounded-[12px] border px-3.5 py-2.5 text-sm',
                             isSelf

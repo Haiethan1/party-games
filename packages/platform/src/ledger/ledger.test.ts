@@ -311,7 +311,12 @@ describe('SqlLedgerRepo Postgres schema, migrations, and append-only triggers (P
     executors.push(executor);
 
     const first = await migrate(executor);
-    expect(first).toEqual(['001_init.sql', '002_auth.sql', '003_session_expiry.sql']);
+    expect(first).toEqual([
+      '001_init.sql',
+      '002_auth.sql',
+      '003_session_expiry.sql',
+      '004_shared_names.sql',
+    ]);
 
     const second = await migrate(executor);
     expect(second).toEqual([]);
@@ -321,6 +326,7 @@ describe('SqlLedgerRepo Postgres schema, migrations, and append-only triggers (P
       { id: '001_init.sql' },
       { id: '002_auth.sql' },
       { id: '003_session_expiry.sql' },
+      { id: '004_shared_names.sql' },
     ]);
   });
 

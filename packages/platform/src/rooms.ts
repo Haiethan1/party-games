@@ -254,8 +254,15 @@ export class RoomManager {
   }
 
   private addPlayerToRoom(room: InternalRoom, name: string, accountId?: string): InternalPlayer {
-    const trimmed = normalizeName(name);
-    if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+    let trimmed = normalizeName(name);
+    const taken = (n: string) => room.players.some((p) => p.name.toLowerCase() === n.toLowerCase());
+    if (accountId !== undefined) {
+      // Account names need not be unique and cannot be retyped here, so number the second one.
+      const base = trimmed;
+      for (let i = 2; taken(trimmed); i++) {
+        trimmed = `${base.slice(0, MAX_NAME_LENGTH - String(i).length - 1)} ${i}`;
+      }
+    } else if (taken(trimmed)) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
     if (room.players.length >= room.plugin.maxPlayers) {

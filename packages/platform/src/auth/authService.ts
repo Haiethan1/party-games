@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { SqlExecutor } from '../ledger/types.js';
 
-export type AuthErrorCode = 'invalid-invite' | 'name-taken' | 'invalid-name';
+export type AuthErrorCode = 'invalid-invite' | 'invalid-name';
 
 export class AuthError extends Error {
   constructor(
@@ -88,17 +88,10 @@ export class AuthService {
       const groupId = spent.rows[0]?.group_id;
       if (groupId === undefined)
         throw new AuthError('invalid-invite', 'Invite is invalid or expired');
-      try {
-        await tx.query(
-          'INSERT INTO members (id, group_id, display_name, session_hash, session_expires_at) VALUES ($1, $2, $3, $4, $5)',
-          [id, groupId, name, hashToken(token), new Date(this.now() + SESSION_TTL_MS)],
-        );
-      } catch (err) {
-        if ((err as { code?: string }).code === '23505') {
-          throw new AuthError('name-taken', 'That name is already taken in this group');
-        }
-        throw err;
-      }
+      await tx.query(
+        'INSERT INTO members (id, group_id, display_name, session_hash, session_expires_at) VALUES ($1, $2, $3, $4, $5)',
+        [id, groupId, name, hashToken(token), new Date(this.now() + SESSION_TTL_MS)],
+      );
       const g = await tx.query<{ name: string }>('SELECT name FROM groups WHERE id = $1', [
         groupId,
       ]);

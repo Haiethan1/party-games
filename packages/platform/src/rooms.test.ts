@@ -624,6 +624,15 @@ describe('RoomManager leaving a lobby', () => {
     expect(manager.reconnect(a.seatToken).playerId).toBe(a.playerId);
   });
 
+  it('numbers a second account with the same name instead of locking it out', () => {
+    const manager = new RoomManager({ challenge24 });
+    const name = 'x'.repeat(24);
+    const a = manager.createRoom('challenge24', name, undefined, identity('m1'));
+    manager.join(a.code, name, identity('m2'));
+    const names = manager.lobbyInfo(a.code).players.map((p) => p.name);
+    expect(names).toEqual([name, `${'x'.repeat(22)} 2`]);
+  });
+
   it('removes a member from every room, and lets a member rejoin their own seat', () => {
     const manager = new RoomManager({ challenge24 });
     const a = manager.createRoom('challenge24', 'Ann', undefined, identity('m1'));

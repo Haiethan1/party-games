@@ -206,7 +206,7 @@ describe('HubPage auth modes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
 
     await screen.findByText('You need an invite link from a friend');
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new name'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new account'));
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/auth/logout',
       expect.objectContaining({ method: 'POST' }),
@@ -231,6 +231,24 @@ describe('HubPage auth modes', () => {
 
     await screen.findByText(/could not log out/i);
     expect(loadSession()).not.toBeNull();
+  });
+
+  it('highlights only your own leaderboard row when two members share a name', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          { id: 'm-old', name: 'Alice', points: 5 },
+          { id: SAMPLE_SESSION.member.id, name: 'Alice', points: -5 },
+        ]),
+      );
+    renderHubPage();
+
+    const rows = (await screen.findByTestId('group-leaderboard')).querySelectorAll('li');
+    expect(rows[0]?.className).not.toContain('border-[#7c5cff]');
+    expect(rows[1]?.className).toContain('border-[#7c5cff]');
   });
 
   it('links back to the room you have a seat in', async () => {

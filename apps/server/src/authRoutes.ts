@@ -40,7 +40,6 @@ export async function memberFromRequest(
 
 const AUTH_STATUS: Record<AuthError['code'], number> = {
   'invalid-invite': 401,
-  'name-taken': 409,
   'invalid-name': 400,
 };
 

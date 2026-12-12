@@ -73,7 +73,7 @@ describe('invite login on the server', () => {
     expect((await redeem(base, 'bad', 'A')).status).toBe(401);
     expect((await redeem(base, invite, '')).status).toBe(400);
     expect((await redeem(base, invite, 'Ann')).status).toBe(200);
-    expect((await redeem(base, invite, 'ann')).status).toBe(409);
+    expect((await redeem(base, invite, 'ann')).status).toBe(200);
     const junk = await fetch(`${base}/api/auth/redeem`, { method: 'POST', body: '{not json' });
     expect(junk.status).toBe(400);
   });
@@ -132,8 +132,8 @@ describe('invite login on the server', () => {
       headers: { Authorization: `Bearer ${alice.token}` },
     });
     expect(await board.json()).toEqual([
-      { name: 'Alice', points: 1 },
-      { name: 'Bob', points: -1 },
+      { id: me.member.id, name: 'Alice', points: 1 },
+      { id: expect.stringMatching(/^m_/), name: 'Bob', points: -1 },
     ]);
     const other = await fetch(`${base}/api/leaderboard`, {
       headers: { Authorization: `Bearer ${eve.token}` },

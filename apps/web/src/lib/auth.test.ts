@@ -151,7 +151,6 @@ describe('auth API client', () => {
 
   it('formatAuthError returns friendly messages for known error codes', () => {
     expect(formatAuthError('invalid-invite')).toMatch(/invalid or has expired/i);
-    expect(formatAuthError('name-taken')).toMatch(/already taken/i);
     expect(formatAuthError('invalid-name')).toMatch(/1-24/);
     expect(formatAuthError('rate-limited')).toMatch(/too many attempts/i);
     expect(formatAuthError('other', 'Fallback')).toBe('Fallback');

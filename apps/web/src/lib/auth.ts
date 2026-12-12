@@ -17,6 +17,8 @@ export interface AuthConfig {
 }
 
 export interface LeaderboardEntry {
+  /** Member id; absent for points recorded without an account. */
+  id?: string;
   name: string;
   points: number;
 }
@@ -217,8 +219,6 @@ export function formatAuthError(
   switch (code) {
     case 'invalid-invite':
       return 'This invite link is invalid or has expired. Ask a friend for a new one.';
-    case 'name-taken':
-      return 'That name is already taken in this group. Pick another name.';
     case 'invalid-name':
       return 'Enter a valid name (1-24 characters).';
     case 'rate-limited':

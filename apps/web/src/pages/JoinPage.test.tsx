@@ -123,7 +123,6 @@ describe('JoinPage', () => {
 
   it.each([
     ['invalid-invite', 401, /invalid or has expired/i],
-    ['name-taken', 409, /already taken/i],
     ['invalid-name', 400, /1-24 characters/i],
     ['rate-limited', 429, /too many attempts/i],
   ])('shows friendly error message for %s', async (code, status, expected) => {
