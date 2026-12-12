@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -59,6 +59,8 @@ export function HubPage() {
   const [name, setName] = useState<string>(() => loadSeat()?.name ?? '');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [code, setCode] = useState<string>('');
+  // Read once per visit: a dead seat is cleared by the room page, which sends the player back here.
+  const [seat] = useState(() => loadSeat());
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -478,6 +480,15 @@ export function HubPage() {
                 }}
               />
             )}
+
+            {seat ? (
+              <Link
+                to={`/r/${seat.code}`}
+                className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-[#7c5cff] bg-[#7c5cff]/15 px-4 py-2.5 text-base font-semibold text-[#eef0ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]"
+              >
+                Back to room {seat.code}
+              </Link>
+            ) : null}
 
             {formError ? (
               <p
