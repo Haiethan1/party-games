@@ -16,6 +16,7 @@ import {
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
+import { loadSession } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
@@ -32,7 +33,7 @@ function isThirteenView(view: Challenge24View | ThirteenView): view is ThirteenV
   return 'transfers' in view;
 }
 
-const MAX_NAME_LENGTH = 20;
+const MAX_NAME_LENGTH = 24;
 const CONNECT_TIMEOUT_MS = 8000;
 const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connection and try again.';
 const MAX_RECONNECT_RETRIES = 3;
@@ -53,7 +54,9 @@ export function RoomPage() {
 
   const [resolvingSeat, setResolvingSeat] = useState(true);
   const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
-  const [joinName, setJoinName] = useState<string>(() => loadSeat()?.name ?? '');
+  const [joinName, setJoinName] = useState<string>(
+    () => loadSession()?.member.name ?? loadSeat()?.name ?? '',
+  );
   const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
@@ -545,6 +548,7 @@ export function RoomPage() {
               value={joinName}
               error={joinError ?? undefined}
               disabled={joining}
+              readOnly={loadSession() !== null}
               onChange={(e) => {
                 setJoinName(e.target.value);
                 if (joinError) {

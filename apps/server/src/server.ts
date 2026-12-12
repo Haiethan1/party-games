@@ -9,11 +9,15 @@ import {
   RoomError,
   RoomManager,
   TokenBucket,
+  type AuthService,
   type LedgerRepo,
+  type Member,
+  type SeatIdentity,
   type PluginRegistry,
   type TerminalSettlement,
 } from '@party-games/platform';
 import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
+import { handleAuthRoute, memberFromRequest, sendJson } from './authRoutes.js';
 import { createLogger, type Logger } from './log.js';
 import { defaultRegistry } from './registry.js';
 import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
@@ -40,6 +44,8 @@ export interface CreateServerOptions {
   telemetry?: ServerTelemetry | undefined;
   logger?: Logger | undefined;
   ledger?: LedgerRepo | undefined;
+  /** When set, every socket and ledger request needs an invite-login session. */
+  auth?: AuthService | undefined;
 }
 
 export interface ServerInstance {
@@ -105,13 +111,18 @@ function stripGuestPrefix(accountId: string): string {
   return accountId.startsWith('guest:') ? accountId.slice('guest:'.length) : accountId;
 }
 
-function buildGuestDeltas(settlement: TerminalSettlement): Record<string, number> {
-  // TODO(#8 slice B): provisional 'guest:<lowercased-name>' account ids until invite-login exists.
+const memberOf = (socket: Socket): Member | undefined =>
+  socket.data['member'] as Member | undefined;
+const identityOf = (m: Member | undefined): SeatIdentity | undefined =>
+  m ? { accountId: m.id, groupId: m.groupId } : undefined;
+
+/** Ledger deltas by account: member ids when logged in, else open-mode 'guest:<name>' accounts. */
+function buildAccountDeltas(settlement: TerminalSettlement): Record<string, number> {
   const nameById = new Map(settlement.players.map((p) => [p.id, p.name]));
   const accountDeltas: Record<string, number> = {};
   for (const [playerId, delta] of Object.entries(settlement.deltas)) {
     const displayName = nameById.get(playerId) ?? playerId;
-    const accountId = `guest:${displayName.trim().toLowerCase()}`;
+    const accountId = settlement.accounts[playerId] ?? `guest:${displayName.trim().toLowerCase()}`;
     accountDeltas[accountId] = (accountDeltas[accountId] ?? 0) + delta;
   }
   return accountDeltas;
@@ -130,6 +141,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const telemetry = opts.telemetry ?? createNoopTelemetry();
   const logger = opts.logger ?? createLogger();
   const ledger = opts.ledger ?? new InMemoryLedgerRepo();
+  const auth = opts.auth;
   const manager = new RoomManager(registry, {
     now,
     ...(opts.idleMs !== undefined ? { idleMs: opts.idleMs } : {}),
@@ -138,10 +150,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const trustProxy = opts.trustProxy ?? process.env['TRUST_PROXY'] === '1';
   const ipBuckets = new Map<string, TokenBucket>();
   // Per-IP limit on room lifecycle events: sockets share it, so reconnecting does not reset it.
-  const consumeIp = (socket: Socket): boolean => {
-    const real = socket.handshake.headers['x-real-ip'];
-    const ip =
-      (trustProxy && typeof real === 'string' ? real : socket.handshake.address) || 'unknown';
+  const consumeIpKey = (
+    headers: IncomingMessage['headers'],
+    address: string | undefined,
+  ): boolean => {
+    const real = headers['x-real-ip'];
+    const ip = (trustProxy && typeof real === 'string' ? real : address) || 'unknown';
     let b = ipBuckets.get(ip);
     if (!b) {
       b = new TokenBucket({
@@ -153,6 +167,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     }
     return b.consume();
   };
+  const consumeIp = (socket: Socket): boolean =>
+    consumeIpKey(socket.handshake.headers, socket.handshake.address);
   telemetry.observeActiveRooms(() => manager.activeRoomCount);
   const syncConnectedPlayers = (): void => {
     telemetry.setConnectedPlayers(manager.connectedPlayerCount);
@@ -164,22 +180,23 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     try {
       await ledger.recordSettlement({
         settlementId: settlement.settlementId,
-        groupId: 'default',
+        groupId: settlement.groupId ?? 'default',
         gameId: settlement.gameId,
         roomCode: settlement.roomCode,
-        deltas: buildGuestDeltas(settlement),
+        deltas: buildAccountDeltas(settlement),
         at: new Date(settlement.at),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       logger.error('ledger.settlement_failed', {
         settlementId: settlement.settlementId,
-        deltas: buildGuestDeltas(settlement),
+        deltas: buildAccountDeltas(settlement),
         error: message,
       });
     }
   };
 
+  const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
   const handleHttpRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     let url: URL;
     try {
@@ -189,28 +206,61 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       res.end('Bad Request');
       return;
     }
+    if (url.pathname.startsWith('/api/')) {
+      // Cross-origin API calls (VITE_SERVER_URL setups) only for ALLOWED_ORIGINS; same-origin needs none.
+      const origin = req.headers.origin;
+      if (typeof origin === 'string' && allowedOrigins.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+    }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('ok');
       return;
     }
-    if (req.method === 'GET' && url.pathname === '/leaderboard') {
-      // NOTE(#8 slice B): unauthenticated read-only endpoint; lock down behind invite-login / group auth in slice B.
-      const rawGroup = url.searchParams.get('group');
-      const groupId = rawGroup !== null && rawGroup.trim().length > 0 ? rawGroup.trim() : 'default';
+    if (req.method === 'GET' && url.pathname === '/api/auth/config') {
+      sendJson(res, 200, { required: auth !== undefined });
+      return;
+    }
+    if (auth && url.pathname.startsWith('/api/auth/')) {
+      const allowIp = (): boolean => consumeIpKey(req.headers, req.socket.remoteAddress);
+      if (await handleAuthRoute(req, res, url.pathname, auth, allowIp)) return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
+      // With auth, the group comes from the session; open mode (dev/tests) reads ?group=.
+      let groupId = url.searchParams.get('group')?.trim() || 'default';
+      let names = new Map<string, string>();
+      if (auth) {
+        const member = await memberFromRequest(auth, req);
+        if (!member) {
+          sendJson(res, 401, { error: { code: 'unauthorized', message: 'Not logged in' } });
+          return;
+        }
+        groupId = member.groupId;
+        names = await auth.namesFor(groupId);
+      }
       try {
         const rows = await ledger.balances(groupId);
-        const body = rows.map((row) => ({
-          name: stripGuestPrefix(row.accountId),
-          points: row.points,
-        }));
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(body));
+        sendJson(
+          res,
+          200,
+          rows.map((row) => ({
+            name: names.get(row.accountId) ?? stripGuestPrefix(row.accountId),
+            points: row.points,
+          })),
+        );
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         logger.error('ledger.leaderboard_failed', { groupId, error: message });
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'Internal Server Error' }));
+        sendJson(res, 500, { error: 'Internal Server Error' });
       }
       return;
     }
@@ -224,12 +274,25 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       res.end();
     });
   });
-  const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
   const ioOptions: Partial<ServerOptions> = {
     maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
     ...(allowedOrigins.length > 0 ? { cors: { origin: allowedOrigins } } : {}),
   };
   const io = new SocketIOServer(httpServer, ioOptions);
+
+  if (auth) {
+    io.use((socket, next) => {
+      const handshakeAuth = socket.handshake.auth as { token?: unknown } | undefined;
+      auth
+        .authenticate(handshakeAuth?.token)
+        .then((member) => {
+          if (!member) return next(new Error('unauthorized'));
+          socket.data['member'] = member;
+          next();
+        })
+        .catch(() => next(new Error('unauthorized')));
+    });
+  }
 
   const bindings = new Map<string, SocketBinding>();
   const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -362,7 +425,13 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['name'] !== 'string') {
           throw new RoomError('invalid-payload', 'name must be a string');
         }
-        const res = manager.createRoom(body['gameId'], body['name'], body['config']);
+        const member = memberOf(socket);
+        const res = manager.createRoom(
+          body['gameId'],
+          member?.name ?? body['name'],
+          body['config'],
+          identityOf(member),
+        );
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
@@ -394,7 +463,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid-payload', 'name must be a string');
         }
         const normalizedCode = body['code'].trim().toUpperCase();
-        const res = manager.join(normalizedCode, body['name']);
+        const member = memberOf(socket);
+        const res = manager.join(normalizedCode, member?.name ?? body['name'], identityOf(member));
         detachSocket(socket, true);
         bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
         void socket.join(`room:${normalizedCode}`);
@@ -418,7 +488,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['seatToken'] !== 'string') {
           throw new RoomError('invalid-payload', 'seatToken must be a string');
         }
-        const res = manager.reconnect(body['seatToken']);
+        const res = manager.reconnect(body['seatToken'], memberOf(socket)?.id);
         const prev = bindings.get(socket.id);
         const isSameSeat = prev?.code === res.code && prev?.playerId === res.playerId;
         if (!isSameSeat) {

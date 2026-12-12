@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev:server": "tsx apps/server/src/main.ts",
+    "create-group": "tsx apps/server/src/createGroup.ts",
     "dev:web": "pnpm --filter @party-games/web dev",
     "typecheck": "tsc --noEmit && tsc -p packages/ui-kit/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "lint": "eslint .",
