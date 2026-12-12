@@ -116,3 +116,63 @@ export function SpinnerIcon({ size = 18, className = '', ...props }: IconProps) 
     </svg>
   );
 }
+
+/** Left arrow icon. */
+export function ChevronLeftIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+/** Right arrow icon. */
+export function ChevronRightIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}
+
+/** Sort lines icon. */
+export function SortIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="M3 6h18" />
+      <path d="M7 12h10" />
+      <path d="M11 18h6" />
+    </svg>
+  );
+}
+
+/** Refresh / re-check circular arrow icon. */
+export function RefreshIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  );
+}
+
+/** Stacked cards icon for seat card counts. */
+export function CardsStackIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <rect x="7" y="4" width="12" height="16" rx="2" />
+      <path d="M4 8v10a2 2 0 0 0 2 2h9" />
+    </svg>
+  );
+}
+
+/** Points pool token stack icon (non-currency geometric gem/chips). */
+export function PoolTokensIcon({ size = 20, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <ellipse cx="12" cy="7" rx="7" ry="3" />
+      <path d="M5 7v5c0 1.66 3.13 3 7 3s7-1.34 7-3V7" />
+      <path d="M5 12v5c0 1.66 3.13 3 7 3s7-1.34 7-3v-5" />
+    </svg>
+  );
+}
