@@ -229,6 +229,11 @@ describe('invite login on the server', () => {
     await waitFor(() => names()?.length === 3);
     expect(seen.at(-1)?.players[0]?.connected).toBe(true);
 
+    // Joining the room you are already in must not mark you disconnected.
+    await emit(sc, 'room:join', { code: created.code, name: 'x' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(seen.at(-1)?.players.map((p) => p.connected)).toEqual([true, true, true]);
+
     await emit(sc, 'room:leave', {});
     await waitFor(() => names()?.length === 2);
 

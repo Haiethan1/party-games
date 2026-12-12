@@ -478,7 +478,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         const normalizedCode = body['code'].trim().toUpperCase();
         const member = memberOf(socket);
         const res = manager.join(normalizedCode, member?.name ?? body['name'], identityOf(member));
-        detachSocket(socket, true);
+        const prev = bindings.get(socket.id);
+        if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {
+          detachSocket(socket, true);
+        }
         bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
         void socket.join(`room:${normalizedCode}`);
         emitRoomUpdate(normalizedCode);
