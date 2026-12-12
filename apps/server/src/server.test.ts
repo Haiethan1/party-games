@@ -635,25 +635,44 @@ describe('Socket.IO room server', () => {
       aliceViews.push(payload),
     );
 
+    const BOT_DELAY = 120_000;
+    const botTimers: unknown[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const setSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      const handle = (realSetTimeout as (...a: unknown[]) => unknown)(fn, ms, ...rest);
+      if (ms === BOT_DELAY) botTimers.push(handle);
+      return handle;
+    }) as unknown as typeof setTimeout);
     const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const playOpeningIfOurTurn = async (
+      views: { version: number; view: ThirteenView }[],
+      playerId: string,
+    ): Promise<void> => {
+      await waitForCondition(() => views.length >= 1);
+      const v = views[views.length - 1]!;
+      if (!v.view.over && v.view.currentTurn === playerId) {
+        await emitAck(alice, 'game:action', {
+          action: { type: 'play', cards: [THREE_OF_SPADES] },
+          expectedVersion: v.version,
+        });
+      }
+    };
+
     await emitAck(alice, 'room:start', {});
-    await waitForCondition(() => aliceViews.length >= 1);
+    await playOpeningIfOurTurn(aliceViews, created.playerId);
 
-    const v0 = aliceViews[aliceViews.length - 1]!;
-    if (!v0.view.over && v0.view.currentTurn === created.playerId) {
-      await emitAck(alice, 'game:action', {
-        action: { type: 'play', cards: [THREE_OF_SPADES] },
-        expectedVersion: v0.version,
-      });
-    }
-
-    // Advance injected clock past idleMs so sweepTimer sweeps the room and cancels bot timer
+    // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
+    expect(botTimers.length).toBeGreaterThan(0);
     nowMs += 200;
     await waitForCondition(() => srv.manager.activeRoomCount === 0);
-    expect(clearSpy).toHaveBeenCalled();
+    for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
 
-    const callsAfterSweep = clearSpy.mock.calls.length;
-    // Refill room bucket, start another room with a pending bot timer, and verify close() cancels it
+    // Second room: close() must cancel its pending bot timer too.
+    botTimers.length = 0;
     nowMs += 5_000;
     const created2 = await emitAck<{ ok: true; code: string; playerId: string }>(
       alice,
@@ -661,12 +680,19 @@ describe('Socket.IO room server', () => {
       { gameId: 'thirteen', name: 'Alice' },
     );
     expect(created2.ok).toBe(true);
-    expect((await emitAck<{ ok: true }>(alice, 'room:addBot', {})).ok).toBe(true);
-    expect((await emitAck<{ ok: true }>(alice, 'room:addBot', {})).ok).toBe(true);
-    expect((await emitAck<{ ok: true }>(alice, 'room:addBot', {})).ok).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      expect((await emitAck<{ ok: true }>(alice, 'room:addBot', {})).ok).toBe(true);
+    }
+    const views2: { version: number; view: ThirteenView }[] = [];
+    alice.on('game:view', (payload: { version: number; view: ThirteenView }) =>
+      views2.push(payload),
+    );
     expect((await emitAck<{ ok: true }>(alice, 'room:start', {})).ok).toBe(true);
+    await playOpeningIfOurTurn(views2, created2.playerId);
+    expect(botTimers.length).toBeGreaterThan(0);
     await srv.close();
-    expect(clearSpy.mock.calls.length).toBeGreaterThanOrEqual(callsAfterSweep);
+    for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
     clearSpy.mockRestore();
+    setSpy.mockRestore();
   });
 });

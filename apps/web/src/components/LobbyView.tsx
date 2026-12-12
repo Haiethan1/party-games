@@ -144,7 +144,7 @@ export function LobbyView({
                   title={`Remove ${player.name}`}
                   disabled={botBusy}
                   onClick={() => onRemoveBot(player.id)}
-                  className="px-2"
+                  className="min-w-[44px] px-2"
                 >
                   <CloseIcon size={16} />
                 </Button>
