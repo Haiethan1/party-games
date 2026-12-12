@@ -9,3 +9,5 @@ Set `FUZZ_GAMES` to override the default number of fuzz games per plugin (defaul
 ```sh
 FUZZ_GAMES=1000 pnpm test
 ```
+
+A failing fuzz game number is saved to `regressions/<plugin>.json` and replayed on every later run. Commit that file with the fix.

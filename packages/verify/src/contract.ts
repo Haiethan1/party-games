@@ -17,6 +17,8 @@ export type ContractFailure = {
 export interface ContractOptions {
   /** Number of fuzz games; defaults to FUZZ_GAMES env var or 200. */
   games?: number;
+  /** Extra fuzz game numbers to run besides 0..games-1 (saved regressions). */
+  replayGames?: number[];
   /** Maximum steps per fuzz game before reporting no-termination; defaults to 2000. */
   maxSteps?: number;
   config?: unknown;
@@ -106,7 +108,8 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
     return failures.length >= MAX_FAILURES;
   };
 
-  for (let g = 0; g < games; g++) {
+  const gameNumbers = new Set([...Array(games).keys(), ...(opts?.replayGames ?? [])]);
+  for (const g of gameNumbers) {
     if (failures.length >= MAX_FAILURES) {
       break;
     }
