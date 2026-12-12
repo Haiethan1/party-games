@@ -22,6 +22,7 @@ COPY apps/server ./apps/server
 COPY packages/game-kit ./packages/game-kit
 COPY packages/platform ./packages/platform
 COPY games/challenge24 ./games/challenge24
+COPY games/thirteen ./games/thirteen
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm --filter @party-games/server deploy --prod /prod/server
 
 FROM node:22-alpine AS server
