@@ -311,13 +311,17 @@ describe('SqlLedgerRepo Postgres schema, migrations, and append-only triggers (P
     executors.push(executor);
 
     const first = await migrate(executor);
-    expect(first).toEqual(['001_init.sql', '002_auth.sql']);
+    expect(first).toEqual(['001_init.sql', '002_auth.sql', '003_session_expiry.sql']);
 
     const second = await migrate(executor);
     expect(second).toEqual([]);
 
     const rows = await executor.query<{ id: string }>('SELECT id FROM schema_migrations');
-    expect(rows.rows).toEqual([{ id: '001_init.sql' }, { id: '002_auth.sql' }]);
+    expect(rows.rows).toEqual([
+      { id: '001_init.sql' },
+      { id: '002_auth.sql' },
+      { id: '003_session_expiry.sql' },
+    ]);
   });
 
   it('blocks UPDATE, DELETE, and TRUNCATE on ledger_settlements and ledger_entries via triggers', async () => {

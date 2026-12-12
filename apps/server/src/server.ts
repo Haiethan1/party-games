@@ -232,7 +232,13 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     }
     if (auth && url.pathname.startsWith('/api/auth/')) {
       const allowIp = (): boolean => consumeIpKey(req.headers, req.socket.remoteAddress);
-      if (await handleAuthRoute(req, res, url.pathname, auth, allowIp)) return;
+      // Sockets authenticate only at connect, so a logout has to close the open ones.
+      const dropSockets = (memberId: string): void => {
+        for (const socket of io.sockets.sockets.values()) {
+          if (memberOf(socket)?.id === memberId) socket.disconnect(true);
+        }
+      };
+      if (await handleAuthRoute(req, res, url.pathname, auth, allowIp, dropSockets)) return;
     }
     if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
       // With auth, the group comes from the session; open mode (dev/tests) reads ?group=.

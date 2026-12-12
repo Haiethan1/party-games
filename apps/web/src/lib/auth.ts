@@ -187,6 +187,17 @@ export async function createInvite(token: string): Promise<string> {
   return data.invite;
 }
 
+/** End the session on the server. A 401 means it is already over. */
+export async function logout(token: string): Promise<void> {
+  const res = await fetch(apiUrl('/api/auth/logout'), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok && res.status !== 401) {
+    throw await parseErrorResponse(res);
+  }
+}
+
 /** Fetch the group leaderboard entries sorted as returned by the server. */
 export async function fetchLeaderboard(token: string): Promise<LeaderboardEntry[]> {
   const res = await fetch(apiUrl('/api/leaderboard'), {

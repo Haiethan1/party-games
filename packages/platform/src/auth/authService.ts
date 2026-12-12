@@ -23,6 +23,7 @@ export interface Member {
 export const MAX_MEMBER_NAME_LENGTH = 24;
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const INVITE_MAX_USES = 10;
+export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 const newToken = (): string => randomBytes(32).toString('base64url');
@@ -89,8 +90,8 @@ export class AuthService {
         throw new AuthError('invalid-invite', 'Invite is invalid or expired');
       try {
         await tx.query(
-          'INSERT INTO members (id, group_id, display_name, session_hash) VALUES ($1, $2, $3, $4)',
-          [id, groupId, name, hashToken(token)],
+          'INSERT INTO members (id, group_id, display_name, session_hash, session_expires_at) VALUES ($1, $2, $3, $4, $5)',
+          [id, groupId, name, hashToken(token), new Date(this.now() + SESSION_TTL_MS)],
         );
       } catch (err) {
         if ((err as { code?: string }).code === '23505') {
@@ -105,6 +106,7 @@ export class AuthService {
     });
   }
 
+  /** Resolves a live session and renews its idle expiry. */
   async authenticate(token: unknown): Promise<Member | null> {
     if (typeof token !== 'string' || token.length === 0 || token.length > 128) return null;
     const res = await this.db.query<{
@@ -113,14 +115,23 @@ export class AuthService {
       group_id: string;
       gname: string;
     }>(
-      `SELECT m.id, m.display_name, m.group_id, g.name AS gname
-       FROM members m JOIN groups g ON g.id = m.group_id WHERE m.session_hash = $1`,
-      [hashToken(token)],
+      `UPDATE members m SET session_expires_at = $3 FROM groups g
+       WHERE g.id = m.group_id AND m.session_hash = $1 AND m.session_expires_at > $2
+       RETURNING m.id, m.display_name, m.group_id, g.name AS gname`,
+      [hashToken(token), new Date(this.now()), new Date(this.now() + SESSION_TTL_MS)],
     );
     const row = res.rows[0];
     return row
       ? { id: row.id, name: row.display_name, groupId: row.group_id, groupName: row.gname }
       : null;
+  }
+
+  /** Ends the member's session for good; the member row stays for the ledger. */
+  async logout(memberId: string): Promise<void> {
+    await this.db.query('UPDATE members SET session_expires_at = $2 WHERE id = $1', [
+      memberId,
+      new Date(0),
+    ]);
   }
 
   /** Display names by member id, for leaderboard rendering. */

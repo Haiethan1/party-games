@@ -16,7 +16,7 @@ import {
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
-import { loadSession } from '../lib/auth.js';
+import { fetchAuthConfig, loadSession } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
@@ -57,6 +57,14 @@ export function RoomPage() {
   const [joinName, setJoinName] = useState<string>(
     () => loadSession()?.member.name ?? loadSeat()?.name ?? '',
   );
+  // A leftover session must not lock the name field when the server runs without login.
+  const [openMode, setOpenMode] = useState(false);
+  useEffect(() => {
+    if (loadSession() === null) return;
+    fetchAuthConfig()
+      .then((config) => setOpenMode(!config.required))
+      .catch(() => {});
+  }, []);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
@@ -548,7 +556,7 @@ export function RoomPage() {
               value={joinName}
               error={joinError ?? undefined}
               disabled={joining}
-              readOnly={loadSession() !== null}
+              readOnly={!openMode && loadSession() !== null}
               onChange={(e) => {
                 setJoinName(e.target.value);
                 if (joinError) {

@@ -2,7 +2,13 @@ import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
 import { createPgliteExecutor } from '../ledger/pgliteExecutor.js';
 import { migrate } from '../ledger/migrations.js';
-import { AuthError, AuthService, INVITE_MAX_USES, INVITE_TTL_MS } from './authService.js';
+import {
+  AuthError,
+  AuthService,
+  INVITE_MAX_USES,
+  INVITE_TTL_MS,
+  SESSION_TTL_MS,
+} from './authService.js';
 
 async function setup(now = () => Date.now()) {
   const db = createPgliteExecutor(new PGlite());
@@ -64,6 +70,29 @@ describe('AuthService', () => {
     expect(await codeOf(auth.redeem(a.invite, ''))).toBe('invalid-name');
     expect(await codeOf(auth.redeem(a.invite, 'x'.repeat(25)))).toBe('invalid-name');
     expect(await codeOf(auth.redeem(a.invite, 'bad\u0007name'))).toBe('invalid-name');
+  });
+
+  it('expires a session after 90 idle days and renews it on use', async () => {
+    let t = 1_000_000;
+    const { auth } = await setup(() => t);
+    const { invite } = await auth.createGroup('G');
+    const { token } = await auth.redeem(invite, 'A');
+    t += SESSION_TTL_MS - 1;
+    expect(await auth.authenticate(token)).not.toBeNull();
+    t += SESSION_TTL_MS - 1;
+    expect(await auth.authenticate(token)).not.toBeNull();
+    t += SESSION_TTL_MS + 1;
+    expect(await auth.authenticate(token)).toBeNull();
+  });
+
+  it('logout ends only that member session', async () => {
+    const { auth } = await setup();
+    const { invite } = await auth.createGroup('G');
+    const a = await auth.redeem(invite, 'A');
+    const b = await auth.redeem(invite, 'B');
+    await auth.logout(a.member.id);
+    expect(await auth.authenticate(a.token)).toBeNull();
+    expect(await auth.authenticate(b.token)).not.toBeNull();
   });
 
   it('serializes concurrent redemptions of a nearly-used invite', async () => {
