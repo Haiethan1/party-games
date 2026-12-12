@@ -488,11 +488,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['seatToken'] !== 'string') {
           throw new RoomError('invalid-payload', 'seatToken must be a string');
         }
-        const res = manager.reconnect(body['seatToken']);
-        const reconnecting = memberOf(socket);
-        if (reconnecting && manager.seatAccountId(res.code, res.playerId) !== reconnecting.id) {
-          throw new RoomError('invalid-token', 'Invalid seat token');
-        }
+        const res = manager.reconnect(body['seatToken'], memberOf(socket)?.id);
         const prev = bindings.get(socket.id);
         const isSameSeat = prev?.code === res.code && prev?.playerId === res.playerId;
         if (!isSameSeat) {

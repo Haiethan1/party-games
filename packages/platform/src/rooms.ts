@@ -396,7 +396,8 @@ export class RoomManager {
     room.lastActiveAt = this.now();
   }
 
-  reconnect(seatToken: string): ReconnectResult {
+  /** `requiredAccountId` (logged-in sockets) must own the seat; checked before any state changes. */
+  reconnect(seatToken: string, requiredAccountId?: string): ReconnectResult {
     if (typeof seatToken !== 'string' || seatToken.length === 0) {
       throw new RoomError('invalid-token', 'Invalid seat token');
     }
@@ -413,6 +414,9 @@ export class RoomManager {
     if (!player) {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Player no longer in room');
+    }
+    if (requiredAccountId !== undefined && player.accountId !== requiredAccountId) {
+      throw new RoomError('invalid-token', 'Invalid seat token');
     }
     player.connected = true;
     room.lastActiveAt = this.now();
@@ -595,11 +599,6 @@ export class RoomManager {
       }
     }
     return count;
-  }
-
-  /** Ledger account behind a seat, or undefined for guest/bot seats. */
-  seatAccountId(code: string, playerId: PlayerId): string | undefined {
-    return this.rooms.get(normalizeCode(code))?.players.find((p) => p.id === playerId)?.accountId;
   }
 
   roomGameId(code: string): string | undefined {
