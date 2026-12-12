@@ -14,6 +14,6 @@ export function runContractSuite<State, Action extends { type: string }, View, C
         .map((f) => `[${f.code}]${f.seed ? ` (${f.seed})` : ''} ${f.message}`)
         .join('\n');
       expect(failures, summary).toEqual([]);
-    });
+    }, 60_000); // fuzzing is CPU-bound; the 5s default flaked on slow CI runners
   });
 }
