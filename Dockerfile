@@ -15,6 +15,7 @@ COPY packages/platform/package.json ./packages/platform/package.json
 COPY packages/ui-kit/package.json ./packages/ui-kit/package.json
 COPY packages/verify/package.json ./packages/verify/package.json
 COPY games/challenge24/package.json ./games/challenge24/package.json
+COPY games/thirteen/package.json ./games/thirteen/package.json
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 FROM deps AS server-build
@@ -22,6 +23,7 @@ COPY apps/server ./apps/server
 COPY packages/game-kit ./packages/game-kit
 COPY packages/platform ./packages/platform
 COPY games/challenge24 ./games/challenge24
+COPY games/thirteen ./games/thirteen
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm --filter @party-games/server deploy --prod /prod/server
 
 FROM node:22-alpine AS server
