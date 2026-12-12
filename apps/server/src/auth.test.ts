@@ -1,0 +1,156 @@
+import type { AddressInfo } from 'node:net';
+import { solve, type Challenge24View } from '@party-games/challenge24';
+import { AuthService, InMemoryLedgerRepo } from '@party-games/platform';
+import { PGlite } from '@electric-sql/pglite';
+import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { migrate } from '../../../packages/platform/src/ledger/migrations.js';
+import { createPgliteExecutor } from '../../../packages/platform/src/ledger/pgliteExecutor.js';
+import { createServer, type AckError, type ServerInstance } from './server.js';
+
+const url = (s: ServerInstance): string =>
+  `http://127.0.0.1:${(s.httpServer.address() as AddressInfo).port}`;
+const emit = <T>(s: ClientSocket, ev: string, p: unknown): Promise<T> =>
+  new Promise<T>((r) => s.emit(ev, p, (res: T) => r(res)));
+
+async function waitFor(pred: () => boolean, ms = 3000): Promise<void> {
+  const start = Date.now();
+  while (!pred()) {
+    if (Date.now() - start > ms) throw new Error('timeout');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+describe('invite login on the server', () => {
+  const servers: ServerInstance[] = [];
+  const sockets: ClientSocket[] = [];
+  afterEach(async () => {
+    for (const s of sockets.splice(0)) s.close();
+    for (const s of servers.splice(0)) await s.close();
+  });
+
+  async function boot() {
+    const db = createPgliteExecutor(new PGlite());
+    await migrate(db);
+    const auth = new AuthService(db);
+    const ledger = new InMemoryLedgerRepo();
+    const srv = await createServer({ port: 0, auth, ledger });
+    servers.push(srv);
+    return { srv, auth, ledger, base: url(srv) };
+  }
+  const redeem = async (base: string, invite: string, name: string) =>
+    await fetch(`${base}/api/auth/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ invite, name }),
+    });
+  async function connectAs(base: string, token: string | undefined): Promise<ClientSocket> {
+    const socket = createClient(base, {
+      transports: ['websocket'],
+      reconnection: false,
+      ...(token !== undefined ? { auth: { token } } : {}),
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', () => resolve());
+      socket.once('connect_error', (e) => reject(e));
+    });
+    return socket;
+  }
+
+  it('reports auth required and rejects sockets and ledger reads without a session', async () => {
+    const { base } = await boot();
+    expect(await (await fetch(`${base}/api/auth/config`)).json()).toEqual({ required: true });
+    expect((await fetch(`${base}/api/leaderboard`)).status).toBe(401);
+    expect((await fetch(`${base}/api/auth/me`)).status).toBe(401);
+    await expect(connectAs(base, undefined)).rejects.toThrow('unauthorized');
+    await expect(connectAs(base, 'garbage')).rejects.toThrow('unauthorized');
+  });
+
+  it('redeem errors map to statuses and malformed bodies are 400', async () => {
+    const { base, auth } = await boot();
+    const { invite } = await auth.createGroup('G');
+    expect((await redeem(base, 'bad', 'A')).status).toBe(401);
+    expect((await redeem(base, invite, '')).status).toBe(400);
+    expect((await redeem(base, invite, 'Ann')).status).toBe(200);
+    expect((await redeem(base, invite, 'ann')).status).toBe(409);
+    const junk = await fetch(`${base}/api/auth/redeem`, { method: 'POST', body: '{not json' });
+    expect(junk.status).toBe(400);
+  });
+
+  it('members of another group cannot see or join a room; settlement uses member accounts', async () => {
+    const { base, auth, ledger } = await boot();
+    const g1 = await auth.createGroup('One');
+    const g2 = await auth.createGroup('Two');
+    const alice = (await (await redeem(base, g1.invite, 'Alice')).json()) as { token: string };
+    const bob = (await (await redeem(base, g1.invite, 'Bob')).json()) as { token: string };
+    const eve = (await (await redeem(base, g2.invite, 'Eve')).json()) as { token: string };
+
+    const sa = await connectAs(base, alice.token);
+    const sb = await connectAs(base, bob.token);
+    const se = await connectAs(base, eve.token);
+    const views: { version: number; view: Challenge24View }[] = [];
+    sa.on('game:view', (v: { version: number; view: Challenge24View }) => views.push(v));
+
+    // Client-sent name is ignored once logged in.
+    const created = await emit<{ ok: true; code: string }>(sa, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Mallory',
+      config: { rounds: 1 },
+    });
+    expect(created.ok).toBe(true);
+    const eveJoin = await emit<AckError>(se, 'room:join', { code: created.code, name: 'Eve' });
+    expect(eveJoin.ok).toBe(false);
+    expect(eveJoin.error.code).toBe('not-found');
+    expect((await emit<{ ok: true }>(sb, 'room:join', { code: created.code, name: 'x' })).ok).toBe(
+      true,
+    );
+
+    expect((await emit<{ ok: true }>(sa, 'room:start', {})).ok).toBe(true);
+    await waitFor(() => views.length >= 1);
+    const v0 = views[views.length - 1]!;
+    await emit(sa, 'game:action', {
+      action: { type: 'answer', expression: solve(v0.view.hand) },
+      expectedVersion: v0.version,
+    });
+    await waitFor(() => views.some((v) => v.view.over));
+
+    const me = (await (
+      await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${alice.token}` } })
+    ).json()) as { member: { id: string; groupId: string } };
+    // Ledger is keyed by member id inside the member's own group, never 'default'.
+    let rows = await ledger.balances(me.member.groupId);
+    for (let i = 0; i < 100 && rows.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      rows = await ledger.balances(me.member.groupId);
+    }
+    expect(rows.map((r) => r.points).sort()).toEqual([-1, 1]);
+    expect(rows.every((r) => r.accountId.startsWith('m_'))).toBe(true);
+    expect(await ledger.balances('default')).toEqual([]);
+
+    const board = await fetch(`${base}/api/leaderboard`, {
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
+    expect(await board.json()).toEqual([
+      { name: 'Alice', points: 1 },
+      { name: 'Bob', points: -1 },
+    ]);
+    const other = await fetch(`${base}/api/leaderboard`, {
+      headers: { Authorization: `Bearer ${eve.token}` },
+    });
+    expect(await other.json()).toEqual([]);
+  });
+
+  it('members can mint invites that work', async () => {
+    const { base, auth } = await boot();
+    const g = await auth.createGroup('G');
+    const a = (await (await redeem(base, g.invite, 'Ann')).json()) as { token: string };
+    const res = await fetch(`${base}/api/auth/invites`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${a.token}` },
+    });
+    const { invite } = (await res.json()) as { invite: string };
+    expect((await redeem(base, invite, 'Ben')).status).toBe(200);
+    expect((await fetch(`${base}/api/auth/invites`, { method: 'POST' })).status).toBe(401);
+  });
+});

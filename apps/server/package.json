@@ -19,6 +19,7 @@
     "tsx": "^4.23.15"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "socket.io-client": "^4.8.1"
   }
 }

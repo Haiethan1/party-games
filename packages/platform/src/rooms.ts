@@ -125,9 +125,20 @@ export interface TerminalSettlement {
   at: number;
   deltas: Record<PlayerId, number>;
   players: { id: PlayerId; name: string }[];
+  /** Ledger group; undefined for rooms made without logged-in members. */
+  groupId?: string | undefined;
+  /** playerId -> ledger account id, for logged-in members. */
+  accounts: Record<PlayerId, string>;
+}
+
+/** Logged-in member behind a seat; rooms only accept members of the room's group. */
+export interface SeatIdentity {
+  accountId: string;
+  groupId: string;
 }
 
 interface InternalPlayer {
+  accountId?: string | undefined;
   id: PlayerId;
   name: string;
   seatToken: string | null;
@@ -142,6 +153,7 @@ interface InternalRoom {
   plugin: GamePluginLike;
   config: unknown;
   hostId: PlayerId;
+  groupId?: string | undefined;
   players: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
@@ -241,7 +253,7 @@ export class RoomManager {
     return room;
   }
 
-  private addPlayerToRoom(room: InternalRoom, name: string): InternalPlayer {
+  private addPlayerToRoom(room: InternalRoom, name: string, accountId?: string): InternalPlayer {
     const trimmed = normalizeName(name);
     if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
@@ -257,6 +269,7 @@ export class RoomManager {
       id: playerId,
       name: trimmed,
       seatToken,
+      accountId,
       connected: true,
       isBot: false,
     };
@@ -282,7 +295,12 @@ export class RoomManager {
     }
   }
 
-  createRoom(gameId: string, hostName: string, config?: unknown): CreateRoomResult {
+  createRoom(
+    gameId: string,
+    hostName: string,
+    config?: unknown,
+    identity?: SeatIdentity,
+  ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
     }
@@ -304,6 +322,7 @@ export class RoomManager {
       plugin,
       config,
       hostId: 'p1',
+      groupId: identity?.groupId,
       players: [],
       nextPlayerSeq: 1,
       started: false,
@@ -313,18 +332,22 @@ export class RoomManager {
       version: 0,
       lastActiveAt: this.now(),
     };
-    const host = this.addPlayerToRoom(room, trimmedHostName);
+    const host = this.addPlayerToRoom(room, trimmedHostName, identity?.accountId);
     room.hostId = host.id;
     this.rooms.set(code, room);
     return { code, playerId: host.id, seatToken: host.seatToken! };
   }
 
-  join(code: string, name: string): JoinRoomResult {
+  join(code: string, name: string, identity?: SeatIdentity): JoinRoomResult {
     const room = this.getRoom(code);
+    if (room.groupId !== identity?.groupId) {
+      // Same error as a missing room, so codes of other groups' rooms are not revealed.
+      throw new RoomError('not-found', `Room '${normalizeCode(code)}' not found`);
+    }
     if (room.started) {
       throw new RoomError('already-started', `Room '${room.code}' has already started`);
     }
-    const player = this.addPlayerToRoom(room, name);
+    const player = this.addPlayerToRoom(room, name, identity?.accountId);
     room.lastActiveAt = this.now();
     return { playerId: player.id, seatToken: player.seatToken! };
   }
@@ -593,6 +616,10 @@ export class RoomManager {
       at: room.lastActiveAt,
       deltas,
       players: room.players.map((p) => ({ id: p.id, name: p.name })),
+      groupId: room.groupId,
+      accounts: Object.fromEntries(
+        room.players.flatMap((p) => (p.accountId !== undefined ? [[p.id, p.accountId]] : [])),
+      ),
     };
   }
 
