@@ -55,8 +55,8 @@ describe('Challenge24Screen', () => {
           started: true,
           version: 2,
           players: [
-            { id: 'p1', name: 'Alice', connected: true },
-            { id: 'p2', name: 'Bob', connected: true },
+            { id: 'p1', name: 'Alice', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false },
           ],
         }}
         playerId="p1"
@@ -102,8 +102,8 @@ describe('Challenge24Screen', () => {
       started: true,
       version: 2,
       players: [
-        { id: 'p1', name: 'Alice', connected: true },
-        { id: 'p2', name: 'Bob', connected: true },
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: false },
       ],
     };
 
@@ -136,8 +136,8 @@ describe('Challenge24Screen', () => {
         room={{
           ...baseRoom,
           players: [
-            { id: 'p1', name: 'Alice', connected: true },
-            { id: 'p2', name: 'Bob', connected: false },
+            { id: 'p1', name: 'Alice', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: false, isBot: false },
           ],
         }}
         playerId="p1"

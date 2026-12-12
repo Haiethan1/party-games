@@ -18,10 +18,10 @@ const ROOM: LobbyInfo = {
   started: true,
   version: 1,
   players: [
-    { id: 'p1', name: 'Alice', connected: true },
-    { id: 'p2', name: 'Bob', connected: true },
-    { id: 'p3', name: 'Cara', connected: true },
-    { id: 'p4', name: 'Dan', connected: true },
+    { id: 'p1', name: 'Alice', connected: true, isBot: false },
+    { id: 'p2', name: 'Bob', connected: true, isBot: true },
+    { id: 'p3', name: 'Cara', connected: true, isBot: false },
+    { id: 'p4', name: 'Dan', connected: true, isBot: false },
   ],
 };
 
@@ -69,6 +69,7 @@ describe('ThirteenScreen', () => {
     const seats = screen.getAllByTestId('player-seat');
     expect(seats).toHaveLength(3);
     expect(seats[0]).toHaveTextContent('Bob');
+    expect(seats[0]).toHaveTextContent('Bot');
     expect(seats[0]).toHaveTextContent('Passed');
     expect(seats[1]).toHaveTextContent('Cara');
     expect(seats[1]).toHaveTextContent('1st');

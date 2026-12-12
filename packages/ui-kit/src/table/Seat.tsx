@@ -8,6 +8,7 @@ export interface SeatProps extends HTMLAttributes<HTMLDivElement> {
   isActiveTurn?: boolean;
   isDealer?: boolean;
   isSelf?: boolean;
+  isBot?: boolean | undefined;
   connected?: boolean;
   passed?: boolean;
   rank?: number | undefined;
@@ -30,6 +31,7 @@ export function Seat({
   isActiveTurn = false,
   isDealer = false,
   isSelf = false,
+  isBot = false,
   connected = true,
   passed = false,
   rank,
@@ -102,6 +104,7 @@ export function Seat({
         </span>
 
         <div className="flex flex-wrap items-center gap-1">
+          {isBot ? <Badge variant="primary">Bot</Badge> : null}
           {score !== undefined ? (
             <span className="text-xs font-semibold text-[#9aa3c7] tabular-nums">{score} pts</span>
           ) : null}

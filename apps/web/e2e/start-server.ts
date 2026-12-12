@@ -5,9 +5,12 @@ process.env['ALLOWED_ORIGINS'] ??=
 
 const rawPort = process.env['PORT'];
 const port = rawPort !== undefined && rawPort.trim() !== '' ? Number(rawPort) : 3101;
+const rawBotDelay = process.env['BOT_DELAY_MS'];
+const botDelayMs =
+  rawBotDelay !== undefined && rawBotDelay.trim() !== '' ? Number(rawBotDelay) : undefined;
 
 async function main(): Promise<void> {
-  const server = await createServer({ port });
+  const server = await createServer({ port, botDelayMs });
   console.log(`e2e server listening on http://localhost:${port}`);
 
   const shutdown = () => {

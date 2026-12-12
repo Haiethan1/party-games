@@ -96,6 +96,9 @@ describe('Seat', () => {
 
     rerender(<Seat name="Dan" cardCount={13} knockedOut />);
     expect(screen.getByText('KO')).toBeInTheDocument();
+
+    rerender(<Seat name="Bot 1" cardCount={9} isBot />);
+    expect(screen.getByText('Bot')).toBeInTheDocument();
   });
 });
 

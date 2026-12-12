@@ -93,6 +93,9 @@ describe('ui-kit components', () => {
     rerender(<PlayerChip name="Bob" connected={false} />);
     expect(screen.getByRole('img', { name: 'Disconnected' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Host')).toBeNull();
+
+    rerender(<PlayerChip name="Bot 1" isBot />);
+    expect(screen.getByText('Bot')).toBeInTheDocument();
   });
 
   it('renders NumberTile states (idle, pressed, used) and disables used tiles', () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Challenge24View } from '@party-games/challenge24';
-import type { LobbyInfo } from '@party-games/platform';
+import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
@@ -58,6 +58,8 @@ export function RoomPage() {
 
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [botBusy, setBotBusy] = useState(false);
+  const [botError, setBotError] = useState<string | null>(null);
 
   const roomStateRef = useRef<LobbyInfo | null>(null);
   roomStateRef.current = roomState;
@@ -146,6 +148,7 @@ export function RoomPage() {
     setConnectError(null);
     setJoinError(null);
     setStartError(null);
+    setBotError(null);
 
     const onRoomState = (info: LobbyInfo) => {
       if (info.code !== roomCode) {
@@ -313,6 +316,26 @@ export function RoomPage() {
     }
   };
 
+  const handleAddBot = async () => {
+    setBotError(null);
+    setBotBusy(true);
+    const ack = await emitAck<{ bot: LobbyPlayerInfo }>(socket, 'room:addBot', {});
+    setBotBusy(false);
+    if (!ack.ok) {
+      setBotError(formatServerError(ack.error));
+    }
+  };
+
+  const handleRemoveBot = async (botPlayerId: string) => {
+    setBotError(null);
+    setBotBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:removeBot', { botPlayerId });
+    setBotBusy(false);
+    if (!ack.ok) {
+      setBotError(formatServerError(ack.error));
+    }
+  };
+
   const submitGameAction = async (
     action: { type: 'answer'; expression: string } | ThirteenAction,
     expectedVersion: number,
@@ -436,6 +459,10 @@ export function RoomPage() {
             onStart={() => void handleStartGame()}
             starting={starting}
             startError={startError}
+            onAddBot={() => void handleAddBot()}
+            onRemoveBot={(id) => void handleRemoveBot(id)}
+            botBusy={botBusy}
+            botError={botError}
             onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
             onLeave={handleLeave}
           />

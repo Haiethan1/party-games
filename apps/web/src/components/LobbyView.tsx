@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
-import { Badge, Button, CheckIcon, CopyIcon, Panel, PlayerChip } from '@party-games/ui-kit';
+import {
+  Badge,
+  Button,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  Panel,
+  PlayerChip,
+} from '@party-games/ui-kit';
 
 export interface LobbyViewProps {
   room: LobbyInfo;
@@ -8,15 +16,24 @@ export interface LobbyViewProps {
   onStart: () => void;
   starting: boolean;
   startError: string | null;
+  onAddBot?: () => void;
+  onRemoveBot?: (botPlayerId: string) => void;
+  botBusy?: boolean;
+  botError?: string | null;
   onCopied: () => void;
   onLeave: () => void;
 }
 
-function getLobbyLimits(gameId: string): { label: string; minPlayers: number; maxPlayers: number } {
+function getLobbyLimits(gameId: string): {
+  label: string;
+  minPlayers: number;
+  maxPlayers: number;
+  supportsBots: boolean;
+} {
   if (gameId === 'thirteen') {
-    return { label: '13', minPlayers: 4, maxPlayers: 4 };
+    return { label: '13', minPlayers: 4, maxPlayers: 4, supportsBots: true };
   }
-  return { label: 'Challenge 24', minPlayers: 2, maxPlayers: 8 };
+  return { label: 'Challenge 24', minPlayers: 2, maxPlayers: 8, supportsBots: false };
 }
 
 /** Pre-game waiting room showing invite code, player roster, and host start controls. */
@@ -26,13 +43,18 @@ export function LobbyView({
   onStart,
   starting,
   startError,
+  onAddBot,
+  onRemoveBot,
+  botBusy = false,
+  botError = null,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
-  const { label, minPlayers, maxPlayers } = getLobbyLimits(room.gameId);
+  const { label, minPlayers, maxPlayers, supportsBots } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
   const canStart = room.players.length >= minPlayers;
+  const isFull = room.players.length >= maxPlayers;
 
   const handleCopyInvite = async () => {
     const inviteUrl = `${window.location.origin}/r/${room.code}`;
@@ -92,20 +114,42 @@ export function LobbyView({
       <Panel className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Players</h2>
-          <Badge variant={canStart ? 'success' : 'default'}>
-            {room.players.length} / {maxPlayers}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {isHost && supportsBots && onAddBot ? (
+              <Button variant="secondary" size="sm" disabled={isFull || botBusy} onClick={onAddBot}>
+                Add bot
+              </Button>
+            ) : null}
+            <Badge variant={canStart ? 'success' : 'default'}>
+              {room.players.length} / {maxPlayers}
+            </Badge>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2.5" data-testid="lobby-players">
           {room.players.map((player) => (
-            <PlayerChip
-              key={player.id}
-              name={player.name}
-              isHost={player.id === room.host}
-              connected={player.connected}
-              isSelf={player.id === playerId}
-            />
+            <div key={player.id} className="inline-flex items-center gap-1">
+              <PlayerChip
+                name={player.name}
+                isHost={player.id === room.host}
+                isBot={player.isBot}
+                connected={player.connected}
+                isSelf={player.id === playerId}
+              />
+              {isHost && player.isBot && onRemoveBot ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove ${player.name}`}
+                  title={`Remove ${player.name}`}
+                  disabled={botBusy}
+                  onClick={() => onRemoveBot(player.id)}
+                  className="px-2"
+                >
+                  <CloseIcon size={16} />
+                </Button>
+              ) : null}
+            </div>
           ))}
         </div>
 
@@ -114,6 +158,15 @@ export function LobbyView({
             {minPlayers === maxPlayers
               ? `Need ${minPlayers} players to start a match.`
               : `Need at least ${minPlayers} players to start a match.`}
+          </p>
+        ) : null}
+
+        {botError ? (
+          <p
+            role="alert"
+            className="rounded-[14px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-4 py-3 text-sm font-medium text-[#ff9ead]"
+          >
+            {botError}
           </p>
         ) : null}
       </Panel>

@@ -2,6 +2,7 @@ export { TokenBucket, type TokenBucketOptions } from './rateLimit.js';
 export {
   RoomError,
   RoomManager,
+  type BotTurn,
   type CreateRoomResult,
   type GamePluginLike,
   type JoinRoomResult,

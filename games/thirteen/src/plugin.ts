@@ -28,6 +28,7 @@ import {
   type InstantWinReason,
 } from './combos.js';
 import { resolveConfig, type ResolvedThirteenConfig, type ThirteenConfig } from './config.js';
+import { chooseBotAction } from './bot.js';
 
 export const THIRTEEN_PLAYERS = 4;
 
@@ -805,5 +806,9 @@ export const thirteen: GamePlugin<
       return [];
     }
     return [...(state.hands[player] ?? [])];
+  },
+
+  bot(view, legalActions, rng) {
+    return chooseBotAction(view, legalActions, rng.int);
   },
 };

@@ -7,6 +7,7 @@ import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
 
 const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
 const SWEEP_INTERVAL_MS = 60_000;
+const DEFAULT_BOT_DELAY_MS = 900;
 
 export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
@@ -17,7 +18,10 @@ export interface CreateServerOptions {
   port?: number | undefined;
   registry?: PluginRegistry | undefined;
   now?: (() => number) | undefined;
+  idleMs?: number | undefined;
+  sweepIntervalMs?: number | undefined;
   maxRooms?: number | undefined;
+  botDelayMs?: number | undefined;
   /** Read client IP from X-Real-IP (only safe behind a proxy that overwrites it, like deploy/nginx.conf). */
   trustProxy?: boolean | undefined;
   telemetry?: ServerTelemetry | undefined;
@@ -87,10 +91,16 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const port = opts.port ?? 0;
   const registry = opts.registry ?? defaultRegistry;
   const now = opts.now ?? (() => Date.now());
+  const sweepIntervalMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
+  const botDelayMs = opts.botDelayMs ?? DEFAULT_BOT_DELAY_MS;
+  if (!Number.isFinite(botDelayMs) || botDelayMs < 0) {
+    throw new RangeError(`botDelayMs must be a non-negative finite number, got ${botDelayMs}`);
+  }
   const telemetry = opts.telemetry ?? createNoopTelemetry();
   const logger = opts.logger ?? createLogger();
   const manager = new RoomManager(registry, {
     now,
+    ...(opts.idleMs !== undefined ? { idleMs: opts.idleMs } : {}),
     ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
   });
   const trustProxy = opts.trustProxy ?? process.env['TRUST_PROXY'] === '1';
@@ -135,6 +145,15 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const io = new SocketIOServer(httpServer, ioOptions);
 
   const bindings = new Map<string, SocketBinding>();
+  const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const clearBotTimer = (code: string): void => {
+    const existing = botTimers.get(code);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      botTimers.delete(code);
+    }
+  };
 
   const emitRoomUpdate = (code: string): void => {
     const info = manager.lobbyInfo(code);
@@ -155,6 +174,41 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         target.emit('game:view', viewPayload);
       }
     }
+  };
+
+  const scheduleBotTurnIfNeeded = (code: string): void => {
+    if (botTimers.has(code)) {
+      return;
+    }
+    if (!manager.nextBotTurn(code)) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      botTimers.delete(code);
+      try {
+        const turn = manager.nextBotTurn(code);
+        if (!turn) {
+          return;
+        }
+        const action = turn.chooseAction();
+        const res = manager.submit(code, turn.playerId, action, turn.version);
+        emitRoomUpdate(code);
+        logger.info('game.action', {
+          code,
+          game: manager.roomGameId(code) ?? 'unknown',
+          playerId: turn.playerId,
+          version: res.version,
+          isBot: true,
+        });
+        scheduleBotTurnIfNeeded(code);
+      } catch (err) {
+        logger.warn('game.bot.error', {
+          code,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }, botDelayMs);
+    botTimers.set(code, timer);
   };
 
   const detachSocket = (socket: Socket, markDisconnected: boolean): void => {
@@ -195,6 +249,11 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   io.on('connection', (socket) => {
     const bucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
     const roomBucket = new TokenBucket({
+      capacity: ROOM_RATE_LIMIT_CAPACITY,
+      refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
+      now,
+    });
+    const botBucket = new TokenBucket({
       capacity: ROOM_RATE_LIMIT_CAPACITY,
       refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
       now,
@@ -293,6 +352,63 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    socket.on('room:addBot', (payload: unknown, ack?: unknown) => {
+      const actualAck = typeof payload === 'function' && ack === undefined ? payload : ack;
+      try {
+        if (!botBucket.consume() || !consumeIp(socket)) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        if (payload !== undefined && typeof payload !== 'function') {
+          assertPlainObject(payload);
+        }
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        const bot = manager.addBot(binding.code, binding.playerId);
+        emitRoomUpdate(binding.code);
+        logger.info('room.bot_added', {
+          code: binding.code,
+          playerId: binding.playerId,
+          botId: bot.id,
+        });
+        sendAck(actualAck, { ok: true, bot });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:addBot', reason: errorAck.error.code });
+        sendAck(actualAck, errorAck);
+      }
+    });
+
+    socket.on('room:removeBot', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!botBucket.consume() || !consumeIp(socket)) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const body = assertPlainObject(payload);
+        const botPlayerId = body['botPlayerId'];
+        if (typeof botPlayerId !== 'string' || botPlayerId.trim().length === 0) {
+          throw new RoomError('invalid-payload', 'botPlayerId must be a non-empty string');
+        }
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        manager.removeBot(binding.code, binding.playerId, botPlayerId);
+        emitRoomUpdate(binding.code);
+        logger.info('room.bot_removed', {
+          code: binding.code,
+          playerId: binding.playerId,
+          botId: botPlayerId,
+        });
+        sendAck(ack, { ok: true });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:removeBot', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
     socket.on('room:start', (payload: unknown, ack?: unknown) => {
       const actualAck = typeof payload === 'function' && ack === undefined ? payload : ack;
       try {
@@ -305,6 +421,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         manager.start(binding.code, binding.playerId);
         emitRoomUpdate(binding.code);
+        scheduleBotTurnIfNeeded(binding.code);
         logger.info('room.started', { code: binding.code, playerId: binding.playerId });
         sendAck(actualAck, { ok: true });
       } catch (err) {
@@ -343,6 +460,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
             expectedVersion,
           );
           emitRoomUpdate(binding.code);
+          scheduleBotTurnIfNeeded(binding.code);
           span.recordSuccess(res.version);
           logger.info('game.action', {
             code: binding.code,
@@ -376,10 +494,15 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
     const swept = manager.sweepIdle();
     if (swept > 0) {
+      for (const code of botTimers.keys()) {
+        if (!manager.roomGameId(code)) {
+          clearBotTimer(code);
+        }
+      }
       syncConnectedPlayers();
       logger.info('rooms.swept', { count: swept });
     }
-  }, SWEEP_INTERVAL_MS);
+  }, sweepIntervalMs);
   sweepTimer.unref();
 
   await new Promise<void>((resolve, reject) => {
@@ -398,6 +521,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const close = async (): Promise<void> => {
     clearInterval(sweepTimer);
+    for (const timer of botTimers.values()) {
+      clearTimeout(timer);
+    }
+    botTimers.clear();
     await new Promise<void>((resolve) => {
       void io.close(() => {
         resolve();
