@@ -380,7 +380,7 @@ describe('knock-out, 2-penalty, and breaker-on-2 payouts', () => {
 });
 
 describe('breaker-on-2 stacking and breaker-over-breaker', () => {
-  it('pays stacking black/red 2 penalties for breaker-on-2 and zero for breaker-over-breaker', () => {
+  it('pays stacking black/red 2 penalties for breaker-on-2 and moves the debt up on breaker-over-breaker', () => {
     const hands = buildRemainingHands([
       ['2S', '2H', '4D', '5D'],
       ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
@@ -409,7 +409,7 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     ).toBe(false);
 
     // p4 passed at step 2, EXCEPT p4 holds 4-pairs (10-J-Q-K), so turn stops on p4.
-    // 4-pairs over 3-pairs is breaker over breaker -> NO transfer.
+    // 4-pairs over 3-pairs: p1 is off the hook, p2 pays p4 the 2 value + 2 bonus.
     expect(state.currentTurn).toBe('p4');
     state = playStep(
       state,
@@ -417,7 +417,66 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
       { type: 'play', cards: ['10S', '10C', 'JS', 'JC', 'QS', 'QC', 'KS', 'KC'] },
       5,
     );
-    expect(state.transfers).toEqual([{ from: 'p1', to: 'p2', amount: 1, reason: 'breaker-on-2' }]);
+    expect(state.transfers).toEqual([{ from: 'p2', to: 'p4', amount: 3, reason: 'breaker-on-2' }]);
+  });
+
+  it('keeps moving the debt up a chain, paying only the winning chop bonus', () => {
+    const hands = buildRemainingHands([
+      ['2S'],
+      ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
+      ['4S', '9S', '9C', '9D', '9H'],
+      ['5S', '10S', '10C', 'JS', 'JC', 'QS', 'QC', 'KS', 'KC'],
+    ]);
+    let state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
+    state = playStep(state, 'p2', { type: 'play', cards: ['3S'] });
+    state = playStep(state, 'p3', { type: 'play', cards: ['4S'] });
+    state = playStep(state, 'p4', { type: 'play', cards: ['5S'] });
+    state = playStep(state, 'p1', { type: 'play', cards: ['2S'] });
+    state = playStep(state, 'p2', { type: 'play', cards: ['6S', '6C', '7S', '7C', '8S', '8C'] });
+    state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
+    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' }]);
+    state = playStep(state, 'p4', {
+      type: 'play',
+      cards: ['10S', '10C', 'JS', 'JC', 'QS', 'QC', 'KS', 'KC'],
+    });
+    expect(state.transfers).toEqual([{ from: 'p3', to: 'p4', amount: 3, reason: 'breaker-on-2' }]);
+  });
+
+  it('pays nothing when a chop with no 2 underneath is chopped', () => {
+    const hands = buildRemainingHands([
+      ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
+      ['9S', '9C', '9D', '9H'],
+      [],
+      [],
+    ]);
+    let state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
+    state = playStep(state, 'p1', { type: 'play', cards: ['3S'] });
+    state = playStep(state, 'p2', { type: 'pass' });
+    state = playStep(state, 'p3', { type: 'pass' });
+    state = playStep(state, 'p4', { type: 'pass' });
+    state = playStep(state, 'p1', { type: 'play', cards: ['6S', '6C', '7S', '7C', '8S', '8C'] });
+    // A led breaker has no 2 under it, so chopping it moves no points.
+    state = playStep(state, 'p2', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
+    expect(state.transfers).toEqual([]);
+  });
+
+  it.each([
+    // [finished, knocked out, held cards, expected deltas]
+    [['p1', 'p2', 'p3', 'p4'], [], { p4: ['2S', '2H'] }, { p1: 2, p2: 1, p3: 2, p4: -5 }],
+    [['p1', 'p2', 'p3'], ['p4'], { p3: ['2C'], p4: ['2D'] }, { p1: 4, p2: 2, p3: -2, p4: -4 }],
+    [['p1', 'p2'], ['p3', 'p4'], { p2: ['2H'] }, { p1: 4, p2: 0, p3: -2, p4: -2 }],
+  ])('pays held 2s to whoever beat the holder (%j, out %j)', (finished, out, held, expected) => {
+    const state: ThirteenState = {
+      ...thirteen.init('held-twos', undefined, [...PLAYERS]),
+      hands: { p1: [], p2: [], p3: [], p4: [], ...(held as Record<string, CardId[]>) },
+      finishedOrder: finished,
+      knockedOut: out,
+      rankings: [...finished, ...out],
+      transfers: [],
+      instantWinner: null,
+      over: true,
+    };
+    expect(thirteen.settle(state)).toEqual(expected);
   });
 
   it('stacks black + red 2s when 4-pairs breaks pair of 2s (2S + 2H => 3 points)', () => {
