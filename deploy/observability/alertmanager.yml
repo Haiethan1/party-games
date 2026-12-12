@@ -1,0 +1,14 @@
+route:
+  receiver: 'null'
+  group_by: ['alertname', 'game', 'reason']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: 'null'
+  # To send alerts to an external destination (Slack, Discord, email, webhook),
+  # add a receiver below and point route.receiver (or a child route) to it:
+  # - name: 'webhook'
+  #   webhook_configs:
+  #     - url: 'http://example.invalid/webhook'

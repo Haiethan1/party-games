@@ -74,7 +74,7 @@ The server emits structured single-line JSON logs with sensitive keys (`seed`, `
 
 ## Observability (optional Compose profile)
 
-OpenTelemetry tracing and metrics are disabled by default (when `OTEL_EXPORTER_OTLP_ENDPOINT` is unset or empty, telemetry is a no-op). To run the full local observability stack (`otel-collector`, `prometheus`, `loki`, `tempo`, `grafana`):
+OpenTelemetry tracing and metrics are disabled by default (when `OTEL_EXPORTER_OTLP_ENDPOINT` is unset or empty, telemetry is a no-op). To run the full local observability stack (`otel-collector`, `prometheus`, `alertmanager`, `loki`, `tempo`, `grafana`):
 
 ```sh
 # Set GRAFANA_ADMIN_PASSWORD and OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 in .env (or inline)
@@ -82,6 +82,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 GRAFANA_ADMIN_PASSWORD=ch
 ```
 
 - **Grafana:** `http://127.0.0.1:3000` (anonymous access disabled; log in as `admin` / `$GRAFANA_ADMIN_PASSWORD`). Pre-provisioned Prometheus, Loki, and Tempo datasources plus the **Party Games Server** dashboard (`pg_active_rooms`, `pg_connected_players`, `pg_action_duration_seconds` p95, `pg_reconnects_total`, `pg_rejected_actions_total`).
+- **Alertmanager:** `http://127.0.0.1:9093` (local-only UI). Prometheus evaluates `deploy/observability/alerts.yml` and sends alerts to a `null` receiver by default; edit `deploy/observability/alertmanager.yml` to add an external receiver.
 - **OTel Collector:** accepts OTLP gRPC (`:4317`) and HTTP (`:4318`) internally, exports traces to Tempo (`:4317`), metrics to Prometheus scrape (`:8889`), and logs to Loki (`/otlp`).
 - **Default `docker compose up`:** unaffected and runs only `postgres`, `server`, and `web`.
 
