@@ -12,8 +12,12 @@ export interface LobbyViewProps {
   onLeave: () => void;
 }
 
-const MIN_PLAYERS = 2;
-const MAX_PLAYERS = 8;
+function getLobbyLimits(gameId: string): { label: string; minPlayers: number; maxPlayers: number } {
+  if (gameId === 'thirteen') {
+    return { label: '13', minPlayers: 4, maxPlayers: 4 };
+  }
+  return { label: 'Challenge 24', minPlayers: 2, maxPlayers: 8 };
+}
 
 /** Pre-game waiting room showing invite code, player roster, and host start controls. */
 export function LobbyView({
@@ -26,8 +30,9 @@ export function LobbyView({
   onLeave,
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
+  const { label, minPlayers, maxPlayers } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
-  const canStart = room.players.length >= MIN_PLAYERS;
+  const canStart = room.players.length >= minPlayers;
 
   const handleCopyInvite = async () => {
     const inviteUrl = `${window.location.origin}/r/${room.code}`;
@@ -46,7 +51,7 @@ export function LobbyView({
       <Panel variant="elevated" className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <Badge variant="primary">Challenge 24</Badge>
+            <Badge variant="primary">{label}</Badge>
             <h1 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#eef0ff]">
               Game Lobby
             </h1>
@@ -88,7 +93,7 @@ export function LobbyView({
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Players</h2>
           <Badge variant={canStart ? 'success' : 'default'}>
-            {room.players.length} / {MAX_PLAYERS}
+            {room.players.length} / {maxPlayers}
           </Badge>
         </div>
 
@@ -106,7 +111,9 @@ export function LobbyView({
 
         {!canStart ? (
           <p className="text-sm text-[#9aa3c7]">
-            Need at least {MIN_PLAYERS} players to start a match.
+            {minPlayers === maxPlayers
+              ? `Need ${minPlayers} players to start a match.`
+              : `Need at least ${minPlayers} players to start a match.`}
           </p>
         ) : null}
       </Panel>

@@ -1,0 +1,260 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_THIRTEEN_CONFIG,
+  THREE_OF_SPADES,
+  classifyCombo,
+  enumerateLegalPlays,
+  parseCardId,
+  type Card,
+  type Combo,
+} from '@party-games/thirteen';
+import { expect, test, type Page } from '@playwright/test';
+
+const SCREENSHOT_DIR = path.resolve(import.meta.dirname, 'screenshots');
+const MOBILE_VIEWPORT = { width: 390, height: 844 };
+
+async function assertNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    return document.documentElement.scrollWidth > window.innerWidth;
+  });
+  expect(overflow).toBe(false);
+}
+
+async function captureMobileScreenshot(page: Page, filename: string): Promise<void> {
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  await page.setViewportSize(MOBILE_VIEWPORT);
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(250);
+  await assertNoHorizontalOverflow(page);
+  await page.screenshot({
+    path: path.join(SCREENSHOT_DIR, filename),
+    fullPage: true,
+  });
+}
+
+async function joinThirteenRoom(page: Page, name: string, code: string): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Your name').fill(name);
+  await page.getByLabel('Room code character 1').click();
+  await page.getByLabel('Room code character 1').pressSequentially(code);
+  await page.getByRole('button', { name: 'Join room' }).click();
+  await page.waitForURL(new RegExp(`/r/${code}$`));
+}
+
+function parseComboFromIds(ids: readonly string[]): Combo | null {
+  if (ids.length === 0) {
+    return null;
+  }
+  const cards: Card[] = [];
+  for (const id of ids) {
+    const parsed = parseCardId(id);
+    if (!parsed) {
+      return null;
+    }
+    cards.push(parsed);
+  }
+  return classifyCombo(cards, DEFAULT_THIRTEEN_CONFIG.suitOrder);
+}
+
+async function readTurnSnapshot(page: Page): Promise<{
+  over: boolean;
+  isMyTurn: boolean;
+  version: number;
+  isFirstPlay: boolean;
+  hasPassed: boolean;
+  handIds: string[];
+  lastPlayIds: string[];
+}> {
+  return await page.evaluate(() => {
+    const overEl = document.querySelector('[data-testid="thirteen-game-over"]');
+    if (overEl) {
+      return {
+        over: true,
+        isMyTurn: false,
+        version: -1,
+        isFirstPlay: false,
+        hasPassed: false,
+        handIds: [],
+        lastPlayIds: [],
+      };
+    }
+
+    const screenEl = document.querySelector('[data-testid="thirteen-screen"]');
+    if (!screenEl) {
+      return {
+        over: false,
+        isMyTurn: false,
+        version: -1,
+        isFirstPlay: false,
+        hasPassed: false,
+        handIds: [],
+        lastPlayIds: [],
+      };
+    }
+
+    const handIds = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="card-hand-track"] button[data-card-id]',
+      ),
+    )
+      .map((el) => el.getAttribute('data-card-id'))
+      .filter((id): id is string => Boolean(id));
+
+    const lastPlayIds = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="thirteen-last-play"] [data-card-id]'),
+    )
+      .map((el) => el.getAttribute('data-card-id'))
+      .filter((id): id is string => Boolean(id));
+
+    return {
+      over: false,
+      isMyTurn: screenEl.getAttribute('data-is-my-turn') === 'true',
+      version: Number(screenEl.getAttribute('data-version') ?? '-1'),
+      isFirstPlay: screenEl.getAttribute('data-first-play') === 'true',
+      hasPassed: screenEl.getAttribute('data-self-passed') === 'true',
+      handIds,
+      lastPlayIds,
+    };
+  });
+}
+
+async function findActivePage(pages: readonly Page[]): Promise<{
+  over: boolean;
+  activeIndex: number;
+  snapshot: Awaited<ReturnType<typeof readTurnSnapshot>>;
+}> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    for (let i = 0; i < pages.length; i++) {
+      const snap = await readTurnSnapshot(pages[i]!);
+      if (snap.over) {
+        return { over: true, activeIndex: i, snapshot: snap };
+      }
+      if (snap.isMyTurn && snap.version >= 0) {
+        return { over: false, activeIndex: i, snapshot: snap };
+      }
+    }
+    await pages[0]!.waitForTimeout(25);
+  }
+  throw new Error('Timed out waiting for an active Thirteen turn or game-over state');
+}
+
+test('full 4-player Thirteen flow with lobby 4-player gate, random legal play loop, and mobile screenshots', async ({
+  browser,
+}) => {
+  const contexts = await Promise.all([
+    browser.newContext({ viewport: MOBILE_VIEWPORT }),
+    browser.newContext({ viewport: MOBILE_VIEWPORT }),
+    browser.newContext({ viewport: MOBILE_VIEWPORT }),
+    browser.newContext({ viewport: MOBILE_VIEWPORT }),
+  ]);
+  const pages = await Promise.all(contexts.map((ctx) => ctx.newPage()));
+  const [hostPage, p2Page, p3Page, p4Page] = pages as [Page, Page, Page, Page];
+
+  try {
+    // 1. Host picks Thirteen ('13') on Hub and creates room
+    await hostPage.goto('/');
+    await hostPage.getByTestId('game-card-thirteen').click();
+    await hostPage.getByLabel('Your name').fill('Alice');
+    await hostPage.getByRole('button', { name: 'Create room' }).click();
+    await hostPage.waitForURL(/\/r\/[A-Z]{4}$/);
+
+    const code = ((await hostPage.getByTestId('lobby-room-code').textContent()) ?? '').trim();
+    expect(code).toMatch(/^[A-Z]{4}$/);
+
+    // Lobby start requires exactly 4 players
+    await expect(hostPage.getByRole('button', { name: 'Start game' })).toBeDisabled();
+    await expect(hostPage.getByText('Need 4 players to start a match.')).toBeVisible();
+
+    // 2. Remaining 3 players join
+    await joinThirteenRoom(p2Page, 'Bob', code);
+    await expect(hostPage.getByRole('button', { name: 'Start game' })).toBeDisabled();
+
+    await joinThirteenRoom(p3Page, 'Cara', code);
+    await expect(hostPage.getByRole('button', { name: 'Start game' })).toBeDisabled();
+
+    await joinThirteenRoom(p4Page, 'Dan', code);
+    await expect(hostPage.getByTestId('lobby-players')).toContainText('Dan');
+    await expect(hostPage.getByRole('button', { name: 'Start game' })).toBeEnabled();
+
+    await captureMobileScreenshot(hostPage, 'thirteen-lobby-mobile.png');
+
+    // 3. Start game
+    await hostPage.getByRole('button', { name: 'Start game' }).click();
+
+    await Promise.all(
+      pages.map((p) =>
+        expect(
+          p.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
+        ).toBeVisible(),
+      ),
+    );
+
+    const initialState = await findActivePage(pages);
+
+    // Capture mid-game screenshot unless the deal was an instant win
+    if (!initialState.over) {
+      await hostPage.setViewportSize({ width: 360, height: 844 });
+      await assertNoHorizontalOverflow(hostPage);
+      await captureMobileScreenshot(hostPage, 'thirteen-midgame-mobile.png');
+
+      // 4. Play random legal moves via UI until terminal state
+      for (let step = 0; step < 500; step++) {
+        const turn = await findActivePage(pages);
+        if (turn.over) {
+          break;
+        }
+
+        const activePage = pages[turn.activeIndex]!;
+        const { version, isFirstPlay, hasPassed, handIds, lastPlayIds } = turn.snapshot;
+        const prevCombo = parseComboFromIds(lastPlayIds);
+        const legalPlays = enumerateLegalPlays(handIds, prevCombo, DEFAULT_THIRTEEN_CONFIG, {
+          mustIncludeCard: isFirstPlay ? THREE_OF_SPADES : undefined,
+          onlyTopBreaker: hasPassed,
+        });
+
+        const canPass = lastPlayIds.length > 0;
+        const choosePass = canPass && (legalPlays.length === 0 || Math.random() < 0.15);
+
+        if (choosePass) {
+          await activePage.getByRole('button', { name: 'Pass' }).click();
+        } else {
+          expect(legalPlays.length).toBeGreaterThan(0);
+          const chosen = legalPlays[Math.floor(Math.random() * legalPlays.length)]!;
+          for (const card of chosen.cards) {
+            // Click left visible strip of overlapping hand cards to avoid sibling interception
+            await activePage
+              .locator(`[data-testid="card-hand-track"] button[data-card-id="${card.id}"]`)
+              .click({ position: { x: 8, y: 24 } });
+          }
+          const playButton = activePage.getByRole('button', { name: /^Play/ });
+          await expect(playButton).toBeEnabled();
+          await playButton.click();
+        }
+
+        // Wait for server broadcast to advance version or reach game over
+        await expect
+          .poll(async () => {
+            const next = await readTurnSnapshot(activePage);
+            return next.over || next.version > version;
+          })
+          .toBe(true);
+      }
+    }
+
+    // 5. Verify terminal Game Over screen across all 4 clients (handles both normal & instant-win)
+    await Promise.all(
+      pages.map(async (p) => {
+        await expect(p.getByTestId('thirteen-game-over')).toBeVisible();
+        await expect(p.getByTestId('scoreboard')).toBeVisible();
+        const text = (await p.getByTestId('thirteen-game-over').textContent()) ?? '';
+        expect(text).not.toMatch(/[$€£¥]/);
+      }),
+    );
+
+    await captureMobileScreenshot(hostPage, 'thirteen-game-over-mobile.png');
+  } finally {
+    await Promise.all(contexts.map((ctx) => ctx.close()));
+  }
+});

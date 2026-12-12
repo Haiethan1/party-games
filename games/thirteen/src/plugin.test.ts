@@ -304,6 +304,7 @@ describe('knock-out, 2-penalty, and breaker-on-2 payouts', () => {
     // Total: p2 = -4, p3 = -7, p4 = -7, p1 = +18. Sum = 0!
     const deltas = thirteen.settle(state);
     expect(deltas).toEqual({ p1: 18, p2: -4, p3: -7, p4: -7 });
+    expect(thirteen.viewFor(state, 'p1').pointDeltas).toEqual(deltas);
   });
 
   it('continues play for 2nd/3rd when 1 player is knocked out', () => {
@@ -489,6 +490,7 @@ describe('system actions & view security', () => {
       expect(viewJson).not.toContain(seed);
       expect(view.hand).toEqual(state.hands[p]);
       expect(thirteen.secretsOf(state, p)).toEqual(state.hands[p]);
+      expect(view.pointDeltas).toEqual(state.over ? thirteen.settle(state) : null);
 
       for (const other of PLAYERS) {
         if (other === p) continue;

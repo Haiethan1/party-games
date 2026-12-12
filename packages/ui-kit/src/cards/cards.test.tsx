@@ -201,5 +201,21 @@ describe('StagingTray', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(onClear).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <StagingTray
+        cards={staged}
+        stateVersion={5}
+        stagedAtVersion={5}
+        submitDisabled
+        statusMessage="Wait for your turn"
+        onSubmit={onSubmit}
+        onClear={onClear}
+        onRecheck={onRecheck}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Submit pre-move' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Wait for your turn');
   });
 });

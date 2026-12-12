@@ -1,0 +1,97 @@
+import type { LobbyInfo } from '@party-games/platform';
+import type { ThirteenView } from '@party-games/thirteen';
+import {
+  Badge,
+  Button,
+  Panel,
+  Scoreboard,
+  TrophyIcon,
+  type ScoreboardEntry,
+} from '@party-games/ui-kit';
+import { formatInstantWinReason } from './logic.js';
+
+export interface ThirteenGameOverProps {
+  room: LobbyInfo;
+  playerId: string;
+  view: ThirteenView;
+  onBackToHub: () => void;
+}
+
+/** Final standings screen for Thirteen displaying ranks, instant-win/knock-out callouts, and settle point deltas. */
+export function ThirteenGameOver({ room, playerId, view, onBackToHub }: ThirteenGameOverProps) {
+  const playerMap = new Map(room.players.map((p) => [p.id, p]));
+  const rankings = view.rankings ?? [...view.finishedOrder, ...view.knockedOut];
+  const deltas = view.pointDeltas ?? {};
+
+  const winnerId = view.instantWinner ?? rankings[0] ?? view.players[0] ?? '';
+  const winnerName = playerMap.get(winnerId)?.name ?? winnerId;
+  const koSet = new Set(view.knockedOut);
+  const koNames = view.knockedOut.map((id) => playerMap.get(id)?.name ?? id);
+
+  const entries: ScoreboardEntry[] = rankings.map((id) => {
+    const player = playerMap.get(id);
+    const delta = deltas[id] ?? 0;
+    const isKo = koSet.has(id);
+    return {
+      id,
+      name: `${player?.name ?? id}${isKo ? ' (KO)' : ''}`,
+      score: delta,
+      delta,
+      isSelf: id === playerId,
+      connected: player?.connected ?? true,
+    };
+  });
+
+  return (
+    <div data-testid="thirteen-game-over" className="flex flex-col gap-4 pg-animate-fade-in">
+      <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#ffcf4a]/40 bg-[#ffcf4a]/15 text-[#ffcf4a]">
+          <TrophyIcon size={28} />
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Badge variant="accent">Game Over</Badge>
+          {view.instantWinner ? <Badge variant="success">Instant Win</Badge> : null}
+          {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
+        </div>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#eef0ff]">
+          {view.instantWinner ? `${winnerName} wins immediately!` : `${winnerName} wins!`}
+        </h1>
+        {view.instantWinner ? (
+          <p data-testid="thirteen-instant-win-summary" className="text-sm text-[#5de6af]">
+            Dealt {formatInstantWinReason(view.instantWinReason)} in room {room.code}
+          </p>
+        ) : (
+          <p className="text-sm text-[#9aa3c7]">Hand complete in room {room.code}</p>
+        )}
+        {koNames.length > 0 ? (
+          <p
+            data-testid="thirteen-ko-summary"
+            className="rounded-[12px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-[#ff9ead]"
+          >
+            Knock-out: {koNames.join(', ')} did not play a card (2x penalty + held 2s)
+          </p>
+        ) : null}
+      </Panel>
+
+      <Scoreboard title="Final Rankings" entries={entries} sortByScore={false} />
+
+      {view.transfers.length > 0 ? (
+        <Panel className="flex flex-col gap-2">
+          <h2 className="font-display text-base font-semibold text-[#eef0ff]">Breaker Bonuses</h2>
+          <ul className="flex flex-col gap-1 text-xs sm:text-sm text-[#9aa3c7]">
+            {view.transfers.map((transfer, idx) => (
+              <li key={`${transfer.from}-${transfer.to}-${idx}`}>
+                {playerMap.get(transfer.to)?.name ?? transfer.to} broke{' '}
+                {playerMap.get(transfer.from)?.name ?? transfer.from} (+{transfer.amount} pts)
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+
+      <Button variant="primary" size="lg" fullWidth onClick={onBackToHub}>
+        Back to Hub
+      </Button>
+    </div>
+  );
+}

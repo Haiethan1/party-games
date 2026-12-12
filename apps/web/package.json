@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/fredoka": "^5.2.5",
     "@fontsource-variable/inter": "^5.2.5",
+    "@party-games/thirteen": "workspace:*",
     "@party-games/ui-kit": "workspace:*",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

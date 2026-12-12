@@ -90,6 +90,12 @@ describe('Seat', () => {
     expect(screen.getByLabelText('Disconnected')).toBeInTheDocument();
     expect(screen.getByText('Passed')).toBeInTheDocument();
     expect(screen.queryByLabelText('Dealer')).toBeNull();
+
+    rerender(<Seat name="Cara" cardCount={0} rank={1} compact />);
+    expect(screen.getByLabelText('Finished 1st')).toHaveTextContent('1st');
+
+    rerender(<Seat name="Dan" cardCount={13} knockedOut />);
+    expect(screen.getByText('KO')).toBeInTheDocument();
   });
 });
 
