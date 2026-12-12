@@ -51,6 +51,7 @@ export async function handleAuthRoute(
   pathname: string,
   auth: AuthService,
   allowIp: () => boolean,
+  dropSockets: (memberId: string) => void,
 ): Promise<boolean> {
   if (req.method === 'POST' && pathname === '/api/auth/redeem') {
     if (!allowIp()) {
@@ -76,6 +77,17 @@ export async function handleAuthRoute(
     const member = await memberFromRequest(auth, req);
     if (member) sendJson(res, 200, { member });
     else sendJson(res, 401, { error: { code: 'unauthorized', message: 'Not logged in' } });
+    return true;
+  }
+  if (req.method === 'POST' && pathname === '/api/auth/logout') {
+    const member = await memberFromRequest(auth, req);
+    if (!member) {
+      sendJson(res, 401, { error: { code: 'unauthorized', message: 'Not logged in' } });
+    } else {
+      await auth.logout(member.id);
+      dropSockets(member.id);
+      sendJson(res, 200, { ok: true });
+    }
     return true;
   }
   if (req.method === 'POST' && pathname === '/api/auth/invites') {

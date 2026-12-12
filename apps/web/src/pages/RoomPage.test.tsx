@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveSession } from '../lib/auth.js';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 import { RoomPage } from './RoomPage.js';
 
@@ -103,6 +104,26 @@ describe('RoomPage connection error handling', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/could not connect/i);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to hub' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('RoomPage join prompt name field', () => {
+  it('stays editable in open mode even with a leftover session', async () => {
+    vi.useRealTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ required: false }))),
+    );
+    saveSession({
+      token: 't',
+      member: { id: 'm1', name: 'Alice', groupId: 'g1', groupName: 'G' },
+    });
+    mockSocket.connected = true;
+    renderRoomPage();
+
+    const field = await screen.findByLabelText('Your name');
+    await waitFor(() => expect(field).not.toHaveAttribute('readonly'));
+    vi.unstubAllGlobals();
   });
 });
 

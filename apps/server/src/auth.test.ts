@@ -185,6 +185,24 @@ describe('invite login on the server', () => {
     }
   });
 
+  it('logout ends the session, drops its sockets and leaves others connected', async () => {
+    const { base, auth } = await boot();
+    const g = await auth.createGroup('G');
+    const a = (await (await redeem(base, g.invite, 'Ann')).json()) as { token: string };
+    const b = (await (await redeem(base, g.invite, 'Ben')).json()) as { token: string };
+    const sa = await connectAs(base, a.token);
+    const sb = await connectAs(base, b.token);
+    const headers = { Authorization: `Bearer ${a.token}` };
+    const logout = async () => await fetch(`${base}/api/auth/logout`, { method: 'POST', headers });
+
+    expect((await logout()).status).toBe(200);
+    await waitFor(() => !sa.connected);
+    expect(sb.connected).toBe(true);
+    expect((await fetch(`${base}/api/auth/me`, { headers })).status).toBe(401);
+    await expect(connectAs(base, a.token)).rejects.toThrow('unauthorized');
+    expect((await logout()).status).toBe(401);
+  });
+
   it('members can mint invites that work', async () => {
     const { base, auth } = await boot();
     const g = await auth.createGroup('G');

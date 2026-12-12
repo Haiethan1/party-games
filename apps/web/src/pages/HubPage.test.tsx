@@ -191,6 +191,47 @@ describe('HubPage auth modes', () => {
     });
   });
 
+  it('logs out on the server after confirming, then shows the invite-needed card', async () => {
+    saveSession(SAMPLE_SESSION);
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    renderHubPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
+
+    await screen.findByText('You need an invite link from a friend');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new name'));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(loadSession()).toBeNull();
+  });
+
+  it('keeps the session when the logout request fails', async () => {
+    saveSession(SAMPLE_SESSION);
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockRejectedValueOnce(new TypeError('network down'));
+    renderHubPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
+
+    await screen.findByText(/could not log out/i);
+    expect(loadSession()).not.toBeNull();
+  });
+
   it('transitions to invite-needed screen when socket reports authRejected', async () => {
     saveSession(SAMPLE_SESSION);
     fetchMock

@@ -21,6 +21,7 @@ import {
   fetchMe,
   formatAuthError,
   loadSession,
+  logout,
   saveSession,
   type AuthSession,
   type LeaderboardEntry,
@@ -40,7 +41,7 @@ function formatPoints(points: number): string {
 /** Landing hub for picking a game, creating a room, or joining with a 4-letter code. */
 export function HubPage() {
   const navigate = useNavigate();
-  const { socket, authRejected } = useRoomSocket();
+  const { socket, authRejected, refreshSocketAuth } = useRoomSocket();
 
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -228,6 +229,28 @@ export function HubPage() {
     void navigate(`/r/${ack.code}`);
   };
 
+  const handleLogout = async () => {
+    if (
+      !session ||
+      !window.confirm(
+        `Log out? You cannot get back into "${session.member.name}". To play again you need a new invite and a new name.`,
+      )
+    ) {
+      return;
+    }
+    setFormError(null);
+    try {
+      await logout(session.token);
+    } catch {
+      setFormError('Could not log out. Check your connection and try again.');
+      return;
+    }
+    clearSession();
+    setSession(null);
+    setAuthStatus('invite-needed');
+    refreshSocketAuth();
+  };
+
   const handleCreateInvite = async () => {
     if (!session) {
       return;
@@ -411,6 +434,15 @@ export function HubPage() {
                     <span>{inviteCopied ? 'Copied invite link' : 'Invite a friend'}</span>
                   </Button>
                 </div>
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleLogout()}
+                  className="self-start"
+                >
+                  Log out
+                </Button>
 
                 {inviteError ? (
                   <p
