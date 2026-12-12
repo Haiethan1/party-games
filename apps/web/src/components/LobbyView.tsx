@@ -21,8 +21,10 @@ export interface LobbyViewProps {
   onRemoveBot?: (botPlayerId: string) => void;
   botBusy?: boolean;
   botError?: string | null;
-  /** Link to share; defaults to the plain room URL. */
-  inviteUrl?: string | undefined;
+  /** Link to share: undefined means the plain room URL, null means not ready yet. */
+  inviteUrl?: string | null | undefined;
+  /** Set when making the link failed. */
+  onRetryInvite?: (() => void) | undefined;
   onCopied: () => void;
   onLeave: () => void;
 }
@@ -51,18 +53,23 @@ export function LobbyView({
   botBusy = false,
   botError = null,
   inviteUrl,
+  onRetryInvite,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const shareUrl = inviteUrl ?? `${window.location.origin}/r/${room.code}`;
+  const shareUrl = inviteUrl !== undefined ? inviteUrl : `${window.location.origin}/r/${room.code}`;
   const { label, minPlayers, maxPlayers, supportsBots } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
   const canStart = room.players.length >= minPlayers;
   const isFull = room.players.length >= maxPlayers;
 
   const handleCopyInvite = async () => {
+    if (shareUrl === null) {
+      onRetryInvite?.();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(shareUrl);
     } catch {
@@ -111,14 +118,17 @@ export function LobbyView({
             variant="secondary"
             size="md"
             onClick={() => void handleCopyInvite()}
+            disabled={shareUrl === null && !onRetryInvite}
             className="shrink-0"
           >
             {copied ? <CheckIcon size={18} className="text-[#35c48b]" /> : <CopyIcon size={18} />}
-            <span>{copied ? 'Copied link' : 'Copy invite link'}</span>
+            <span>
+              {onRetryInvite ? 'Retry invite link' : copied ? 'Copied link' : 'Copy invite link'}
+            </span>
           </Button>
         </div>
 
-        {copyFailed ? (
+        {copyFailed && shareUrl !== null ? (
           <TextField
             label="Invite link"
             value={shareUrl}
