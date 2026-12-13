@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { solve, type Challenge24View } from '@party-games/challenge24';
-import { InMemoryLedgerRepo, SqlGameLog } from '@party-games/platform';
+import { InMemoryLedgerRepo, SqlGameLog, type GameLog } from '@party-games/platform';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../../packages/platform/src/ledger/migrations.js';
@@ -123,5 +123,86 @@ describe('recovery after a restart', () => {
     });
     await gameLog.append('r1', 2, { playerId: 'p1', action: { type: 'answer' }, at: 1 });
     expect(await gameLog.load(60_000)).toEqual([]);
+  });
+
+  async function startGame(server: ServerInstance): Promise<void> {
+    const ann = await connect(server);
+    const ben = await connect(server);
+    const host = await emit<Seat>(ann, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    await emit(ben, 'room:join', { code: host.code, name: 'Ben' });
+    await emit(ann, 'room:start', {});
+  }
+
+  it('forgets a game it could not log, rather than rewinding it', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const real = new SqlGameLog(db);
+    const gameLog: GameLog = {
+      start: (setup) => real.start(setup),
+      append: async () => {
+        throw new Error('disk full');
+      },
+      remove: (roomId) => real.remove(roomId),
+      load: (maxIdleMs) => real.load(maxIdleMs),
+    };
+    const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(server);
+    const views: ViewEvent[] = [];
+    const ann = await connect(server, views);
+    const ben = await connect(server);
+    const host = await emit<Seat>(ann, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    await emit(ben, 'room:join', { code: host.code, name: 'Ben' });
+    await emit(ann, 'room:start', {});
+    await waitFor(() => views.length === 1);
+    expect(await real.load(60_000)).toHaveLength(1);
+    const ack = await emit<{ ok: boolean }>(ann, 'game:action', {
+      action: { type: 'answer', expression: solve(views[0]!.view.hand) },
+      expectedVersion: 0,
+    });
+    expect(ack.ok).toBe(true);
+    expect(await real.load(60_000)).toEqual([]);
+  });
+
+  it('deletes the log of a room swept for being idle', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    let clock = Date.now();
+    const server = await createServer({
+      port: 0,
+      gameLog,
+      logger: createNoopLogger(),
+      now: () => clock,
+      idleMs: 60_000,
+      sweepIntervalMs: 20,
+    });
+    servers.push(server);
+    await startGame(server);
+    expect(await gameLog.load(60_000)).toHaveLength(1);
+    clock += 120_000;
+    await waitFor(() => server.manager.activeRoomCount === 0);
+    await servers.splice(0)[0]!.close();
+    expect(await gameLog.load(60_000)).toEqual([]);
+  });
+
+  it('keeps the newer of two saved games that share a room code', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    const setup = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      config: undefined,
+      seed: 'seed',
+      hostId: 'p1',
+      players: ['p1', 'p2'].map((id) => ({ id, name: id, seatToken: id, isBot: false })),
+    };
+    await gameLog.start({ ...setup, roomId: 'a-old' });
+    await new Promise((r) => setTimeout(r, 20));
+    await gameLog.start({ ...setup, roomId: 'b-new' });
+    expect((await gameLog.load(60_000)).map((g) => g.setup.roomId)).toEqual(['b-new', 'a-old']);
+    const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(server);
+    expect(server.manager.gameSetup('ABCD').roomId).toBe('b-new');
   });
 });

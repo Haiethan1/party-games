@@ -32,8 +32,10 @@ export class SqlGameLog implements GameLog {
          HAVING MAX(at) < NOW() - $1 * INTERVAL '1 millisecond')`,
       [maxIdleMs],
     );
+    // Newest game first, so it wins if two saved games share a room code.
     const { rows } = await this.db.query<{ room_id: string; step: number; entry: unknown }>(
-      'SELECT room_id, step, entry FROM game_log ORDER BY room_id, step',
+      `SELECT room_id, step, entry FROM game_log
+       ORDER BY MAX(at) OVER (PARTITION BY room_id) DESC, room_id, step`,
     );
     const games = new Map<string, SavedGame>();
     const broken = new Set<string>();
@@ -47,7 +49,10 @@ export class SqlGameLog implements GameLog {
         broken.add(row.room_id); // a write was lost: replaying would give a different game
       }
     }
-    for (const roomId of broken) games.delete(roomId);
+    for (const roomId of broken) {
+      games.delete(roomId);
+      await this.remove(roomId);
+    }
     return [...games.values()];
   }
 

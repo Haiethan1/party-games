@@ -150,9 +150,34 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const gameLog = opts.gameLog;
   // Writes run one at a time so moves are stored in the order they were applied.
   let logQueue = Promise.resolve();
-  const persist = async (code: string, write: () => Promise<void>): Promise<void> => {
-    logQueue = logQueue.then(write).catch((err: unknown) => {
-      logger.error('gamelog.write_failed', { code, error: String(err) });
+  /** roomId -> code of every game with a log, so sweeping a room can delete it. */
+  const loggedRooms = new Map<string, string>();
+  // A game with a failed write is never replayed: it would come back a move behind.
+  const unloggable = new Set<string>();
+  const forget = async (roomId: string): Promise<void> => {
+    loggedRooms.delete(roomId);
+    try {
+      await gameLog?.remove(roomId);
+      unloggable.delete(roomId);
+    } catch (err) {
+      unloggable.add(roomId); // retried on the next sweep
+      logger.error('gamelog.remove_failed', { error: String(err) });
+    }
+  };
+  const persist = async (
+    roomId: string,
+    code: string,
+    write: () => Promise<void>,
+  ): Promise<void> => {
+    logQueue = logQueue.then(async () => {
+      if (unloggable.has(roomId)) return;
+      try {
+        await write();
+      } catch (err) {
+        logger.error('gamelog.write_failed', { code, error: String(err) });
+        unloggable.add(roomId);
+        await forget(roomId);
+      }
     });
     await logQueue;
   };
@@ -189,7 +214,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
   syncConnectedPlayers();
 
-  const pendingSettlements = new Set<Promise<boolean>>();
+  const finishing = new Set<Promise<void>>();
+  let closed = false;
   const recordSettlementSafely = async (settlement: TerminalSettlement): Promise<boolean> => {
     try {
       await ledger.recordSettlement({
@@ -216,7 +242,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const logMove = async (code: string, playerId: string, action: unknown, res: SubmitResult) => {
     if (!gameLog) return;
     const { roomId } = manager.gameSetup(code);
-    await persist(code, () =>
+    await persist(roomId, code, () =>
       gameLog.append(roomId, res.version, { playerId, action, at: res.at }),
     );
   };
@@ -225,7 +251,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
    * Settles a finished game, then drops its log. A failed ledger write keeps the log for a retry.
    * Everything read from the room happens before the first await, so a leave cannot race it.
    */
-  const finishIfTerminal = async (code: string, logged: Promise<void>): Promise<void> => {
+  const finishIfTerminal = (code: string, logged: Promise<void>): Promise<void> => {
+    const done = settleAndForget(code, logged);
+    finishing.add(done);
+    return done.finally(() => finishing.delete(done));
+  };
+  const settleAndForget = async (code: string, logged: Promise<void>): Promise<void> => {
     if (!manager.roomGameId(code)) return;
     const settlement = manager.settleIfTerminal(code);
     if (!settlement) return;
@@ -234,13 +265,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     await logged;
     // Games with bots are unrated: bot points must never enter the ledger.
     if (rated) {
-      const pending = recordSettlementSafely(settlement);
-      pendingSettlements.add(pending);
-      const recorded = await pending;
-      pendingSettlements.delete(pending);
-      if (!recorded) return;
+      if (!(await recordSettlementSafely(settlement))) return;
     }
-    if (gameLog) await persist(code, () => gameLog.remove(roomId));
+    if (gameLog) await persist(roomId, code, () => forget(roomId));
   };
 
   const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
@@ -389,7 +416,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
 
   const scheduleBotTurnIfNeeded = (code: string): void => {
-    if (botTimers.has(code)) {
+    if (closed || botTimers.has(code)) {
       return;
     }
     if (!manager.nextBotTurn(code)) {
@@ -672,7 +699,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         manager.start(binding.code, binding.playerId);
         if (gameLog) {
           const setup = manager.gameSetup(binding.code);
-          await persist(binding.code, () => gameLog.start(setup));
+          loggedRooms.set(setup.roomId, setup.code);
+          await persist(setup.roomId, setup.code, () => gameLog.start(setup));
+          await logQueue; // also any move made while the setup was being written
         }
         emitRoomUpdate(binding.code);
         scheduleBotTurnIfNeeded(binding.code);
@@ -772,7 +801,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const sweepTimer = setInterval(() => {
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
+    for (const roomId of unloggable) void forget(roomId);
+    const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
     const swept = manager.sweepIdle();
+    for (const [roomId, code] of alive) {
+      if (!manager.roomGameId(code)) void persist(roomId, code, () => forget(roomId));
+    }
     if (swept > 0) {
       for (const code of botTimers.keys()) {
         if (!manager.roomGameId(code)) {
@@ -793,9 +827,11 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         manager.restore(game);
       } catch (err) {
         logger.warn('gamelog.restore_failed', { code, error: String(err) });
-        await gameLog.remove(roomId);
+        // A code clash leaves the older log to age out; anything else cannot ever be replayed.
+        if (!manager.roomGameId(code)) await forget(roomId);
         continue;
       }
+      loggedRooms.set(roomId, code);
       scheduleBotTurnIfNeeded(code);
       await finishIfTerminal(code, Promise.resolve());
     }
@@ -817,17 +853,18 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   });
 
   const close = async (): Promise<void> => {
+    closed = true;
     clearInterval(sweepTimer);
     for (const timer of botTimers.values()) {
       clearTimeout(timer);
     }
     botTimers.clear();
-    await Promise.allSettled([...pendingSettlements]);
     await new Promise<void>((resolve) => {
       void io.close(() => {
         resolve();
       });
     });
+    await Promise.allSettled([...finishing]);
     await logQueue;
   };
 
