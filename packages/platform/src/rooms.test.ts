@@ -254,7 +254,7 @@ describe('RoomManager', () => {
     // Valid submit passes Ctx with seed, step: 0, at: now()
     nowMs = 9_999;
     const res = manager.submit(host.code, guest.playerId, { type: 'step' }, 0);
-    expect(res).toEqual({ version: 1 });
+    expect(res).toEqual({ version: 1, at: 9999 });
     const lastCtx = observedCtx[observedCtx.length - 1];
     expect(lastCtx?.step).toBe(0);
     expect(lastCtx?.at).toBe(9_999);
@@ -295,7 +295,7 @@ describe('RoomManager', () => {
       { type: 'answer', expression: expr0 as string },
       view0.version,
     );
-    expect(submit1).toEqual({ version: 1 });
+    expect(submit1).toEqual({ version: 1, at: expect.any(Number) });
 
     // Stale submit with old version 0 fails
     try {
@@ -321,7 +321,7 @@ describe('RoomManager', () => {
       { type: 'answer', expression: expr1 as string },
       view1.version,
     );
-    expect(submit2).toEqual({ version: 2 });
+    expect(submit2).toEqual({ version: 2, at: expect.any(Number) });
 
     const finalView = manager.viewFor(created.code, created.playerId);
     expect((finalView.view as Challenge24View).over).toBe(true);

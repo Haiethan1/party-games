@@ -66,6 +66,8 @@ The first column should be your phone's public address, not `172.x`. If it is `1
 
 ## Updating and backups
 
+Games in progress come back after a restart; lobbies that have not started do not.
+
 ```sh
 git pull && docker compose up -d --build
 docker compose exec -T postgres pg_dump -U partygames partygames > backup-$(date +%F).sql
