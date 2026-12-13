@@ -1,0 +1,61 @@
+import type { SqlExecutor } from './ledger/types.js';
+import type { GameMove, GameSetup, SavedGame } from './rooms.js';
+
+export interface GameLog {
+  start(setup: GameSetup): Promise<void>;
+  /** `step` counts from 1. */
+  append(roomId: string, step: number, move: GameMove): Promise<void>;
+  remove(roomId: string): Promise<void>;
+  /** Games whose last move is newer than `maxIdleMs`; older ones are deleted. */
+  load(maxIdleMs: number): Promise<SavedGame[]>;
+}
+
+export class SqlGameLog implements GameLog {
+  constructor(private readonly db: SqlExecutor) {}
+
+  async start(setup: GameSetup): Promise<void> {
+    await this.insert(setup.roomId, 0, setup);
+  }
+
+  async append(roomId: string, step: number, move: GameMove): Promise<void> {
+    await this.insert(roomId, step, move);
+  }
+
+  async remove(roomId: string): Promise<void> {
+    await this.db.query('DELETE FROM game_log WHERE room_id = $1', [roomId]);
+  }
+
+  async load(maxIdleMs: number): Promise<SavedGame[]> {
+    await this.db.query(
+      `DELETE FROM game_log WHERE room_id IN (
+         SELECT room_id FROM game_log GROUP BY room_id
+         HAVING MAX(at) < NOW() - $1 * INTERVAL '1 millisecond')`,
+      [maxIdleMs],
+    );
+    const { rows } = await this.db.query<{ room_id: string; step: number; entry: unknown }>(
+      'SELECT room_id, step, entry FROM game_log ORDER BY room_id, step',
+    );
+    const games = new Map<string, SavedGame>();
+    const broken = new Set<string>();
+    for (const row of rows) {
+      const game = games.get(row.room_id);
+      if (row.step === 0) {
+        games.set(row.room_id, { setup: row.entry as GameSetup, moves: [] });
+      } else if (game && row.step === game.moves.length + 1) {
+        game.moves.push(row.entry as GameMove);
+      } else {
+        broken.add(row.room_id); // a write was lost: replaying would give a different game
+      }
+    }
+    for (const roomId of broken) games.delete(roomId);
+    return [...games.values()];
+  }
+
+  private async insert(roomId: string, step: number, entry: unknown): Promise<void> {
+    await this.db.query('INSERT INTO game_log (room_id, step, entry) VALUES ($1, $2, $3::jsonb)', [
+      roomId,
+      step,
+      JSON.stringify(entry),
+    ]);
+  }
+}

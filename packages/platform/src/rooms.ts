@@ -12,7 +12,7 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_CODE_LENGTH = 4;
 const SEAT_TOKEN_BYTES = 16;
 const SEED_BYTES = 16;
-const DEFAULT_IDLE_MS = 30 * 60 * 1000;
+export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
 const MAX_NAME_LENGTH = 24;
 const MAX_CODE_ATTEMPTS = 1024;
@@ -105,6 +105,37 @@ export interface ReconnectResult {
 
 export interface SubmitResult {
   version: number;
+  /** Server time the rules saw, needed to replay the move. */
+  at: number;
+}
+
+/** Everything needed to rebuild a started game, apart from its moves. */
+export interface GameSetup {
+  roomId: string;
+  code: string;
+  gameId: string;
+  config: unknown;
+  seed: string;
+  hostId: PlayerId;
+  groupId?: string | undefined;
+  players: {
+    id: PlayerId;
+    name: string;
+    seatToken: string | null;
+    accountId?: string | undefined;
+    isBot: boolean;
+  }[];
+}
+
+export interface GameMove {
+  playerId: PlayerId;
+  action: unknown;
+  at: number;
+}
+
+export interface SavedGame {
+  setup: GameSetup;
+  moves: GameMove[];
 }
 
 export interface ViewResult {
@@ -578,7 +609,78 @@ export class RoomManager {
     room.state = room.plugin.apply(room.state as never, action as never, playerId, ctx);
     room.version += 1;
     room.lastActiveAt = ctx.at;
-    return { version: room.version };
+    return { version: room.version, at: ctx.at };
+  }
+
+  /** The setup of a started game, for the action log. */
+  gameSetup(code: string): GameSetup {
+    const room = this.getRoom(code);
+    if (room.seed === null) {
+      throw new RoomError('not-started', `Room '${room.code}' has not started`);
+    }
+    return {
+      roomId: room.id,
+      code: room.code,
+      gameId: room.gameId,
+      config: room.config,
+      seed: room.seed,
+      hostId: room.hostId,
+      groupId: room.groupId,
+      players: room.players.map(({ id, name, seatToken, accountId, isBot }) => ({
+        id,
+        name,
+        seatToken,
+        accountId,
+        isBot,
+      })),
+    };
+  }
+
+  /** Rebuilds a logged game by replaying its moves; humans start out disconnected. */
+  restore({ setup, moves }: SavedGame): void {
+    const plugin = Object.hasOwn(this.registry, setup.gameId)
+      ? this.registry[setup.gameId]
+      : undefined;
+    if (!plugin) {
+      throw new RoomError('unknown-game', `Unknown game '${setup.gameId}'`);
+    }
+    if (this.rooms.has(setup.code)) {
+      throw new Error(`Room code '${setup.code}' is already in use`);
+    }
+    const { seed, config } = setup;
+    const ids = setup.players.map((p) => p.id);
+    let state = plugin.init(seed, config as never, ids);
+    moves.forEach(({ playerId, action, at }, step) => {
+      const ctx: Ctx = { seed, step, at };
+      const verdict = plugin.validate(state as never, action as never, playerId, ctx);
+      if (!verdict.ok) {
+        throw new RoomError('invalid', `Logged move ${step + 1} is no longer legal`);
+      }
+      state = plugin.apply(state as never, action as never, playerId, ctx);
+    });
+
+    this.rooms.set(setup.code, {
+      id: setup.roomId,
+      code: setup.code,
+      gameId: setup.gameId,
+      plugin,
+      config,
+      hostId: setup.hostId,
+      groupId: setup.groupId,
+      players: setup.players.map((p) => ({ ...p, connected: p.isBot })),
+      nextPlayerSeq: setup.players.length + 1,
+      started: true,
+      settled: false,
+      seed,
+      state,
+      version: moves.length,
+      lastActiveAt: this.now(),
+    });
+    for (const p of setup.players) {
+      if (p.seatToken !== null) {
+        this.seatIndex.set(p.seatToken, { code: setup.code, playerId: p.id });
+      }
+    }
   }
 
   lobbyInfo(code: string): LobbyInfo {

@@ -19,6 +19,7 @@ docker compose up --build
 - Web + proxied `/socket.io/` are bound only to `127.0.0.1:8080`.
 - `postgres` is internal-only on the Compose network (not published to the host).
 - `server` exposes `GET /healthz` (`200 ok`) and `GET /leaderboard?group=default` (`200` JSON `[{ name, points }]`, provisional unauthenticated read-only endpoint until invite-login lands) and connects to `web` internally on `:3001`.
+- **Restarts:** with `DATABASE_URL` set, started games are logged move by move and come back after a server restart (lobbies do not). The log holds seeds and seat tokens and is deleted when the game is recorded.
 - **Points ledger storage:** when `DATABASE_URL` is set (wired automatically in `compose.yaml`), `server` runs SQL migrations at startup and persists zero-sum points settlements to Postgres; when `DATABASE_URL` is unset (e.g. `pnpm dev:server`), `server` uses an in-memory ledger.
 
 ## Invite login (groups and accounts)

@@ -1,9 +1,11 @@
 import {
   AuthService,
   InMemoryLedgerRepo,
+  SqlGameLog,
   SqlLedgerRepo,
   createPgExecutor,
   migrate,
+  type GameLog,
   type LedgerRepo,
   type SqlExecutor,
 } from '@party-games/platform';
@@ -30,6 +32,7 @@ async function main(): Promise<void> {
 
   const databaseUrl = process.env['DATABASE_URL']?.trim();
   let ledger: LedgerRepo;
+  let gameLog: GameLog | undefined;
   let auth: AuthService | undefined;
   let closeStorage: (() => Promise<void>) | undefined;
   if (databaseUrl) {
@@ -38,6 +41,7 @@ async function main(): Promise<void> {
     );
     await migrate(executor);
     ledger = new SqlLedgerRepo(executor);
+    gameLog = new SqlGameLog(executor);
     if (process.env['REQUIRE_AUTH'] === '1') auth = new AuthService(executor as SqlExecutor);
     closeStorage = async () => {
       await executor.close?.();
@@ -51,7 +55,14 @@ async function main(): Promise<void> {
     logger.info('ledger.initialized', { storage: 'memory' });
   }
 
-  const server = await createServer({ port, telemetry: otel.telemetry, logger, ledger, auth });
+  const server = await createServer({
+    port,
+    telemetry: otel.telemetry,
+    logger,
+    ledger,
+    auth,
+    gameLog,
+  });
   const address = server.httpServer.address();
   const actualPort = typeof address === 'object' && address !== null ? address.port : port;
   logger.info('server.listening', {
