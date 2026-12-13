@@ -504,6 +504,8 @@ function applyPlayerAction(
     chopStake = chopOnChop
       ? state.chopStake
       : calculateTwoPenalty(prevCombo.cards, state.config.penalties);
+    // Going out on the chopped play costs nothing, and ends the chain so no earlier debt is popped.
+    if ((state.hands[state.lastPlay.player] ?? []).length === 0) chopStake = 0;
     if (chopStake > 0) {
       // The debt being replaced is always the latest transfer: nothing else records between chops.
       if (chopOnChop) nextTransfers.pop();
