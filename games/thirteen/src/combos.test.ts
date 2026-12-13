@@ -167,7 +167,7 @@ describe('breaker matrix', () => {
     // pair_run_4 vs 2-combos & normal combos
     { breaker: pairRun4, target: single2, expected: true },
     { breaker: pairRun4, target: pair2, expected: true },
-    { breaker: pairRun4, target: triple2, expected: true },
+    { breaker: pairRun4, target: triple2, expected: false },
     { breaker: pairRun4, target: singleA, expected: false },
     { breaker: pairRun4, target: pairA, expected: false },
     { breaker: pairRun4, target: tripleA, expected: false },
@@ -222,6 +222,15 @@ describe('detectInstantWin', () => {
       '2S',
     ];
     expect(detectInstantWin(hand)).toBe('thirteen_straight');
+    const fourTwos = '2S 2C 2D 2H 3S 4C 5D 7H 8S 9C JD KH AS'.split(' ');
+    expect(detectInstantWin(fourTwos)).toBe('four_twos');
+    const fivePairRun = '3S 3C 4S 4C 5S 5C 6S 6C 7S 7C 9D JH KS'.split(' ');
+    expect(detectInstantWin(fivePairRun)).toBe('five_pair_run');
+    // Five pairs with a gap, and A-2 at the top, are not a run of five.
+    const gap = '3S 3C 4S 4C 5S 5C 6S 6C 8S 8C 9D JH KS'.split(' ');
+    expect(detectInstantWin(gap)).toBeNull();
+    const throughTwo = '10S 10C JS JC QS QC KS KC 2S 2C 3D 5H 7S'.split(' ');
+    expect(detectInstantWin(throughTwo)).toBeNull();
   });
 
   it('detects 6 distinct pairs', () => {

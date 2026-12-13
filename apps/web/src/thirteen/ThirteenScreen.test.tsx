@@ -38,8 +38,7 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     knockedOut: [],
     hasPlayed: { p1: true, p2: true, p3: true, p4: true },
     isFirstPlayOfGame: false,
-    instantWinner: null,
-    instantWinReason: null,
+    instantWins: {},
     rankings: null,
     transfers: [],
     pointDeltas: null,
@@ -159,8 +158,7 @@ describe('ThirteenScreen', () => {
         room={ROOM}
         playerId="p1"
         view={makeView({
-          instantWinner: 'p2',
-          instantWinReason: 'six_pairs',
+          instantWins: { p2: 'six_pairs' },
           rankings: ['p2', 'p1', 'p3', 'p4'],
           pointDeltas: { p1: -3, p2: 9, p3: -3, p4: -3 },
           over: true,

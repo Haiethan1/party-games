@@ -23,8 +23,12 @@ export function ThirteenGameOver({ room, playerId, view, onBackToHub }: Thirteen
   const rankings = view.rankings ?? [...view.finishedOrder, ...view.knockedOut];
   const deltas = view.pointDeltas ?? {};
 
-  const winnerId = view.instantWinner ?? rankings[0] ?? view.players[0] ?? '';
-  const winnerName = playerMap.get(winnerId)?.name ?? winnerId;
+  const nameOf = (id: string) => playerMap.get(id)?.name ?? id;
+  const instantWins = Object.entries(view.instantWins);
+  const isInstantWin = instantWins.length > 0;
+  const winnerName = isInstantWin
+    ? instantWins.map(([id]) => nameOf(id)).join(' and ')
+    : nameOf(rankings[0] ?? view.players[0] ?? '');
   const koSet = new Set(view.knockedOut);
   const koNames = view.knockedOut.map((id) => playerMap.get(id)?.name ?? id);
 
@@ -50,15 +54,18 @@ export function ThirteenGameOver({ room, playerId, view, onBackToHub }: Thirteen
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Badge variant="accent">Game Over</Badge>
-          {view.instantWinner ? <Badge variant="success">Instant Win</Badge> : null}
+          {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
           {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#eef0ff]">
-          {view.instantWinner ? `${winnerName} wins immediately!` : `${winnerName} wins!`}
+          {isInstantWin
+            ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
+            : `${winnerName} wins!`}
         </h1>
-        {view.instantWinner ? (
+        {isInstantWin ? (
           <p data-testid="thirteen-instant-win-summary" className="text-sm text-[#5de6af]">
-            Dealt {formatInstantWinReason(view.instantWinReason)} in room {room.code}
+            Dealt {instantWins.map(([, reason]) => formatInstantWinReason(reason)).join(' and ')} in
+            room {room.code}
           </p>
         ) : (
           <p className="text-sm text-[#9aa3c7]">Hand complete in room {room.code}</p>

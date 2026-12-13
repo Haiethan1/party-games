@@ -61,8 +61,8 @@ export interface ThirteenState {
   readonly knockedOut: PlayerId[];
   readonly hasPlayed: Record<PlayerId, boolean>;
   readonly isFirstPlayOfGame: boolean;
-  readonly instantWinner: PlayerId | null;
-  readonly instantWinReason: InstantWinReason | null;
+  /** Players dealt an instant win, with why; empty otherwise. */
+  readonly instantWins: Record<PlayerId, InstantWinReason>;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
   /** What a chop on the current play costs: the trick's 2s plus a bonus per chop already beaten. */
@@ -93,8 +93,8 @@ export interface ThirteenView {
   readonly knockedOut: PlayerId[];
   readonly hasPlayed: Record<PlayerId, boolean>;
   readonly isFirstPlayOfGame: boolean;
-  readonly instantWinner: PlayerId | null;
-  readonly instantWinReason: InstantWinReason | null;
+  /** Players dealt an instant win, with why; empty otherwise. */
+  readonly instantWins: Record<PlayerId, InstantWinReason>;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
   readonly pointDeltas: Record<PlayerId, number> | null;
@@ -203,34 +203,36 @@ export function initThirteenFromHands(
     hasPlayed[player] = false;
   }
 
-  // Check instant win in seat order (lowest seat wins ties).
+  const instantWins: Record<PlayerId, InstantWinReason> = {};
   for (const player of players) {
-    const hand = hands[player] ?? [];
-    const reason = detectInstantWin(hand);
+    const reason = detectInstantWin(hands[player] ?? []);
     if (reason !== null) {
-      return {
-        players: [...players],
-        seed,
-        config: resolved,
-        hands,
-        currentTurn: null,
-        trickLeader: null,
-        lastPlay: null,
-        trickPlayCount: 0,
-        passedAtPlayCount: {},
-        finishedOrder: [player],
-        knockedOut: [],
-        hasPlayed,
-        isFirstPlayOfGame: true,
-        instantWinner: player,
-        instantWinReason: reason,
-        rankings: [player, ...players.filter((p) => p !== player)],
-        transfers: [],
-        chopStake: 0,
-        chopDebtRecorded: false,
-        over: true,
-      };
+      instantWins[player] = reason;
     }
+  }
+  const winners = players.filter((p) => instantWins[p] !== undefined);
+  if (winners.length > 0) {
+    return {
+      players: [...players],
+      seed,
+      config: resolved,
+      hands,
+      currentTurn: null,
+      trickLeader: null,
+      lastPlay: null,
+      trickPlayCount: 0,
+      passedAtPlayCount: {},
+      finishedOrder: winners,
+      knockedOut: [],
+      hasPlayed,
+      isFirstPlayOfGame: true,
+      instantWins,
+      rankings: [...winners, ...players.filter((p) => instantWins[p] === undefined)],
+      transfers: [],
+      chopStake: 0,
+      chopDebtRecorded: false,
+      over: true,
+    };
   }
 
   const starter = players.find((p) => (hands[p] ?? []).includes(THREE_OF_SPADES));
@@ -252,8 +254,7 @@ export function initThirteenFromHands(
     knockedOut: [],
     hasPlayed,
     isFirstPlayOfGame: true,
-    instantWinner: null,
-    instantWinReason: null,
+    instantWins: {},
     rankings: null,
     transfers: [],
     chopStake: 0,
@@ -653,11 +654,14 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
     deltas[to] = (deltas[to] ?? 0) + amount;
   };
 
-  // Instant win: each opponent pays instantWinPerOpponent to the winner.
-  if (state.instantWinner !== null) {
-    for (const p of state.players) {
-      if (p !== state.instantWinner) {
-        pay(p, state.instantWinner, state.config.instantWinPerOpponent);
+  // Instant win: every non-winner pays each winner. Winners paying each other would cancel out.
+  const winners = Object.keys(state.instantWins);
+  if (winners.length > 0) {
+    for (const winner of winners) {
+      for (const p of state.players) {
+        if (state.instantWins[p] === undefined) {
+          pay(p, winner, state.config.instantWinPerOpponent);
+        }
       }
     }
     return deltas;
@@ -808,8 +812,7 @@ export const thirteen: GamePlugin<
       knockedOut: [...state.knockedOut],
       hasPlayed: { ...state.hasPlayed },
       isFirstPlayOfGame: state.isFirstPlayOfGame,
-      instantWinner: state.instantWinner,
-      instantWinReason: state.instantWinReason,
+      instantWins: { ...state.instantWins },
       rankings: state.rankings ? [...state.rankings] : null,
       transfers: state.transfers.map((t) => ({ ...t })),
       pointDeltas: state.over ? settleThirteenState(state) : null,

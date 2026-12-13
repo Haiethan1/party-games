@@ -28,7 +28,7 @@ export interface Combo {
   readonly topCard: Card;
 }
 
-export type InstantWinReason = 'six_pairs' | 'thirteen_straight';
+export type InstantWinReason = 'thirteen_straight' | 'four_twos' | 'five_pair_run' | 'six_pairs';
 
 /** Maximum actions returned by legalActions() to keep enumeration bounded. */
 export const MAX_LEGAL_ACTIONS = 64;
@@ -193,6 +193,8 @@ export function beats(next: Combo, prev: Combo, config: ResolvedThirteenConfig):
 /**
  * Checks whether a 13-card hand qualifies for an instant win at deal:
  * - 13-card straight (one of every rank 3..2)
+ * - four 2s
+ * - 5 consecutive pairs (3..A)
  * - 6 pairs (six disjoint rank-pairs, i.e. sum(floor(count[r]/2)) >= 6)
  */
 export function detectInstantWin(cardIds: readonly CardId[]): InstantWinReason | null {
@@ -209,6 +211,16 @@ export function detectInstantWin(cardIds: readonly CardId[]): InstantWinReason |
   }
   if (counts.size === RANKS.length) {
     return 'thirteen_straight';
+  }
+  if (counts.get('2') === 4) {
+    return 'four_twos';
+  }
+  let run = 0;
+  for (const rank of RANKS) {
+    run = rank !== '2' && (counts.get(rank) ?? 0) >= 2 ? run + 1 : 0;
+    if (run === 5) {
+      return 'five_pair_run';
+    }
   }
   let pairCount = 0;
   for (const count of counts.values()) {
