@@ -1,0 +1,78 @@
+{
+  "topic": "instant-wins",
+  "detect": [
+    {
+      "name": "13-card straight (one of each rank 3..2) is an instant win",
+      "cards": ["3S", "4C", "5D", "6H", "7S", "8C", "9D", "10H", "JS", "QC", "KD", "AH", "2S"],
+      "expectedReason": "thirteen_straight"
+    },
+    {
+      "name": "Six distinct pairs plus one single is an instant win",
+      "cards": ["3S", "3C", "5D", "5H", "7S", "7C", "9D", "9H", "JS", "JC", "QD", "QH", "2S"],
+      "expectedReason": "six_pairs"
+    },
+    {
+      "name": "Quad (2 pairs) + triple (1 pair) + 3 pairs counts as 6 pairs",
+      "cards": ["3S", "3C", "3D", "3H", "5S", "5C", "5D", "7S", "7C", "9S", "9C", "JS", "JC"],
+      "expectedReason": "six_pairs"
+    },
+    {
+      "name": "Triple (1 pair) + 4 pairs + 2 singles is only 5 pairs (not an instant win)",
+      "cards": ["3S", "3C", "3D", "5S", "5C", "7S", "7C", "9S", "9C", "JS", "JC", "QD", "KH"],
+      "expectedReason": null
+    },
+    {
+      "name": "Four 2s is an instant win",
+      "cards": ["2S", "2C", "2D", "2H", "3S", "4C", "5D", "7H", "8S", "9C", "JD", "KH", "AS"],
+      "expectedReason": "four_twos"
+    },
+    {
+      "name": "5 consecutive pairs is an instant win",
+      "cards": ["3S", "3C", "4S", "4C", "5S", "5C", "6S", "6C", "7S", "7C", "9D", "JH", "KS"],
+      "expectedReason": "five_pair_run"
+    }
+  ],
+  "deal": [
+    {
+      "name": "Seat 0 with 13-card straight wins immediately and collects 3 from each opponent",
+      "hands": [
+        ["3S", "4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS", "2S"],
+        ["3C", "4C", "5C", "6C", "7C", "8C", "9C", "10C", "JC", "QC", "KC", "4D", "2H"],
+        ["3D", "5D", "6D", "7D", "8D", "9D", "10D", "JD", "QD", "KD", "2D", "AC", "2C"],
+        ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "10H", "JH", "QH", "KH", "AH", "AD"]
+      ],
+      "expectedOver": true,
+      "expectedPayouts": [9, -3, -3, -3],
+      "expectedWinners": {
+        "p1": "thirteen_straight"
+      }
+    },
+    {
+      "name": "Two instant wins (p2 5 consecutive pairs, p3 straight): both win and each other player pays each of them 3",
+      "hands": [
+        ["3H", "4H", "5H", "6H", "7H", "8H", "9C", "9H", "10S", "10C", "JS", "JC", "QS"],
+        ["3S", "3C", "4S", "4C", "5S", "5C", "6S", "6C", "7S", "7C", "8S", "8C", "9S"],
+        ["3D", "4D", "5D", "6D", "7D", "8D", "9D", "10D", "JD", "QD", "KD", "AD", "2D"],
+        ["10H", "JH", "QC", "QH", "KS", "KC", "KH", "AS", "AC", "AH", "2S", "2C", "2H"]
+      ],
+      "expectedOver": true,
+      "expectedPayouts": [-6, 6, 6, -6],
+      "expectedWinners": {
+        "p2": "five_pair_run",
+        "p3": "thirteen_straight"
+      }
+    },
+    {
+      "name": "Deal with no instant win starts play with holder of 3S",
+      "hands": [
+        ["4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS", "AH", "2S"],
+        ["4C", "5C", "6C", "7C", "8C", "9C", "10C", "JC", "QC", "KC", "AC", "4D", "2H"],
+        ["3S", "3C", "3D", "5D", "6D", "7D", "8D", "9D", "10D", "JD", "QD", "KD", "AD"],
+        ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "10H", "JH", "QH", "KH", "2C", "2D"]
+      ],
+      "expectedOver": false,
+      "expectedCurrentTurn": "p3",
+      "expectedWinners": {}
+    }
+  ]
+}
