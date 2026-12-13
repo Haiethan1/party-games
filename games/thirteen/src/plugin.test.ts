@@ -185,22 +185,26 @@ describe('passing, lockout, and 4-pairs exception', () => {
 });
 
 describe('instant win at deal', () => {
-  it('detects 6 pairs at init, sets terminal state, and settles +9/-3/-3/-3', () => {
+  it('lets every qualifying seat win, cancelling the payments between winners', () => {
     const hands: [CardId[], CardId[], CardId[], CardId[]] = [
       ['3S', '4S', '5S', '6S', '7S', '8S', '9S', '10S', 'JS', 'QS', 'KS', 'AS', '2S'], // wait: 13-straight!
       ['3C', '3D', '4C', '4D', '5C', '5D', '6C', '6D', '7C', '7D', '8C', '8D', '9C'], // 6 pairs!
       ['9D', '10C', '10D', 'JC', 'JD', 'QC', 'QD', 'KC', 'KD', 'AC', 'AD', '2C', '2D'], // 6 pairs!
       ['3H', '4H', '5H', '6H', '7H', '8H', '9H', '10H', 'JH', 'QH', 'KH', 'AH', '2H'], // 13-straight!
     ];
-    // Lowest seat wins ties -> p1 (seat 0) wins via 13-straight!
+    // Every seat qualifies here, so everyone wins and the payments cancel out.
     const state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
     expect(thirteen.isTerminal(state)).toBe(true);
-    expect(state.instantWinner).toBe('p1');
-    expect(state.instantWinReason).toBe('thirteen_straight');
-    expect(thirteen.settle(state)).toEqual({ p1: 9, p2: -3, p3: -3, p4: -3 });
+    expect(state.instantWins).toEqual({
+      p1: 'thirteen_straight',
+      p2: 'five_pair_run',
+      p3: 'five_pair_run',
+      p4: 'thirteen_straight',
+    });
+    expect(thirteen.settle(state)).toEqual({ p1: 0, p2: 0, p3: 0, p4: 0 });
   });
 
-  it('lowest qualifying seat wins instant win for 6 pairs with custom instantWinPerOpponent', () => {
+  it('pays each of two winners from each non-winner', () => {
     const p1: CardId[] = [
       '3S',
       '4C',
@@ -253,9 +257,9 @@ describe('instant win at deal', () => {
     const hands: [CardId[], CardId[], CardId[], CardId[]] = [p1, p2, p3, p4];
     const state = initThirteenFromHands(hands, { instantWinPerOpponent: 5 }, PLAYERS);
     expect(thirteen.isTerminal(state)).toBe(true);
-    expect(state.instantWinner).toBe('p2');
-    expect(state.instantWinReason).toBe('six_pairs');
-    expect(thirteen.settle(state)).toEqual({ p1: -5, p2: 15, p3: -5, p4: -5 });
+    expect(state.instantWins).toEqual({ p2: 'five_pair_run', p3: 'five_pair_run' });
+    expect(state.rankings).toEqual(['p2', 'p3', 'p1', 'p4']);
+    expect(thirteen.settle(state)).toEqual({ p1: -10, p2: 10, p3: 10, p4: -10 });
   });
 });
 
@@ -420,7 +424,23 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     expect(state.transfers).toEqual([{ from: 'p2', to: 'p4', amount: 3, reason: 'breaker-on-2' }]);
   });
 
-  it('keeps moving the debt up a chain, paying only the winning chop bonus', () => {
+  it('charges the chopped player for every 2 played in the trick', () => {
+    const hands = buildRemainingHands([
+      ['2S'],
+      ['2H', '4D'],
+      ['3S', '9S', '9C', '9D', '9H'],
+      ['5S'],
+    ]);
+    let state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
+    state = playStep(state, 'p3', { type: 'play', cards: ['3S'] });
+    state = playStep(state, 'p4', { type: 'play', cards: ['5S'] });
+    state = playStep(state, 'p1', { type: 'play', cards: ['2S'] });
+    state = playStep(state, 'p2', { type: 'play', cards: ['2H'] });
+    state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
+    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 3, reason: 'breaker-on-2' }]);
+  });
+
+  it('adds 2 to the debt for every chop that gets chopped', () => {
     const hands = buildRemainingHands([
       ['2S'],
       ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
@@ -434,12 +454,41 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     state = playStep(state, 'p1', { type: 'play', cards: ['2S'] });
     state = playStep(state, 'p2', { type: 'play', cards: ['6S', '6C', '7S', '7C', '8S', '8C'] });
     state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
-    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' }]);
+    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 3, reason: 'breaker-on-2' }]);
     state = playStep(state, 'p4', {
       type: 'play',
       cards: ['10S', '10C', 'JS', 'JC', 'QS', 'QC', 'KS', 'KC'],
     });
-    expect(state.transfers).toEqual([{ from: 'p3', to: 'p4', amount: 3, reason: 'breaker-on-2' }]);
+    expect(state.transfers).toEqual([{ from: 'p3', to: 'p4', amount: 5, reason: 'breaker-on-2' }]);
+  });
+
+  it('charges nothing for chopping a last card, but chopping that chop still pays', () => {
+    const hands = buildRemainingHands([
+      ['2S'],
+      ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
+      ['4S', '9S', '9C', '9D', '9H'],
+      ['5S'],
+    ]);
+    let state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
+    state = playStep(state, 'p2', { type: 'play', cards: ['3S'] });
+    state = playStep(state, 'p3', { type: 'play', cards: ['4S'] });
+    state = playStep(state, 'p4', { type: 'play', cards: ['5S'] });
+    state = playStep(state, 'p1', { type: 'play', cards: ['2S'] });
+    // As if that 2 had been p1's last card, with an older chop already on the books.
+    const earlier = { from: 'p4', to: 'p3', amount: 2, reason: 'breaker-on-2' as const };
+    state = {
+      ...state,
+      hands: { ...state.hands, p1: [] },
+      finishedOrder: ['p1'],
+      transfers: [earlier],
+    };
+    state = playStep(state, 'p2', { type: 'play', cards: ['6S', '6C', '7S', '7C', '8S', '8C'] });
+    expect(state.transfers).toEqual([earlier]);
+    state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
+    expect(state.transfers).toEqual([
+      earlier,
+      { from: 'p2', to: 'p3', amount: 3, reason: 'breaker-on-2' },
+    ]);
   });
 
   it('pays nothing when a chop with no 2 underneath is chopped', () => {
@@ -473,7 +522,7 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
       knockedOut: out,
       rankings: [...finished, ...out],
       transfers: [],
-      instantWinner: null,
+      instantWins: {},
       over: true,
     };
     expect(thirteen.settle(state)).toEqual(expected);

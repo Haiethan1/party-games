@@ -61,12 +61,14 @@ export interface ThirteenState {
   readonly knockedOut: PlayerId[];
   readonly hasPlayed: Record<PlayerId, boolean>;
   readonly isFirstPlayOfGame: boolean;
-  readonly instantWinner: PlayerId | null;
-  readonly instantWinReason: InstantWinReason | null;
+  /** Players dealt an instant win, with why; empty otherwise. */
+  readonly instantWins: Record<PlayerId, InstantWinReason>;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
-  /** 2 value under the current run of chops; 0 when no 2 was chopped. */
+  /** What a chop on the current play costs: the trick's 2s plus a bonus per chop already beaten. */
   readonly chopStake: number;
+  /** Whether the latest chop recorded a transfer, so that a chop on it replaces that transfer. */
+  readonly chopDebtRecorded: boolean;
   readonly over: boolean;
 }
 
@@ -91,8 +93,8 @@ export interface ThirteenView {
   readonly knockedOut: PlayerId[];
   readonly hasPlayed: Record<PlayerId, boolean>;
   readonly isFirstPlayOfGame: boolean;
-  readonly instantWinner: PlayerId | null;
-  readonly instantWinReason: InstantWinReason | null;
+  /** Players dealt an instant win, with why; empty otherwise. */
+  readonly instantWins: Record<PlayerId, InstantWinReason>;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
   readonly pointDeltas: Record<PlayerId, number> | null;
@@ -201,33 +203,36 @@ export function initThirteenFromHands(
     hasPlayed[player] = false;
   }
 
-  // Check instant win in seat order (lowest seat wins ties).
+  const instantWins: Record<PlayerId, InstantWinReason> = {};
   for (const player of players) {
-    const hand = hands[player] ?? [];
-    const reason = detectInstantWin(hand);
+    const reason = detectInstantWin(hands[player] ?? []);
     if (reason !== null) {
-      return {
-        players: [...players],
-        seed,
-        config: resolved,
-        hands,
-        currentTurn: null,
-        trickLeader: null,
-        lastPlay: null,
-        trickPlayCount: 0,
-        passedAtPlayCount: {},
-        finishedOrder: [player],
-        knockedOut: [],
-        hasPlayed,
-        isFirstPlayOfGame: true,
-        instantWinner: player,
-        instantWinReason: reason,
-        rankings: [player, ...players.filter((p) => p !== player)],
-        transfers: [],
-        chopStake: 0,
-        over: true,
-      };
+      instantWins[player] = reason;
     }
+  }
+  const winners = players.filter((p) => instantWins[p] !== undefined);
+  if (winners.length > 0) {
+    return {
+      players: [...players],
+      seed,
+      config: resolved,
+      hands,
+      currentTurn: null,
+      trickLeader: null,
+      lastPlay: null,
+      trickPlayCount: 0,
+      passedAtPlayCount: {},
+      finishedOrder: winners,
+      knockedOut: [],
+      hasPlayed,
+      isFirstPlayOfGame: true,
+      instantWins,
+      rankings: [...winners, ...players.filter((p) => instantWins[p] === undefined)],
+      transfers: [],
+      chopStake: 0,
+      chopDebtRecorded: false,
+      over: true,
+    };
   }
 
   const starter = players.find((p) => (hands[p] ?? []).includes(THREE_OF_SPADES));
@@ -249,11 +254,11 @@ export function initThirteenFromHands(
     knockedOut: [],
     hasPlayed,
     isFirstPlayOfGame: true,
-    instantWinner: null,
-    instantWinReason: null,
+    instantWins: {},
     rankings: null,
     transfers: [],
     chopStake: 0,
+    chopDebtRecorded: false,
     over: false,
   };
 }
@@ -497,22 +502,24 @@ function applyPlayerAction(
 
   // Chopping a 2 pays at once; chopping that chop moves the debt up to the chopped player.
   const nextTransfers: Transfer[] = [...state.transfers];
-  let chopStake = 0;
-  if (state.lastPlay !== null && isBreakerKind(combo.kind)) {
-    const prevCombo = comboFromPlayRecord(state.lastPlay, state.config);
-    const chopOnChop = isBreakerKind(prevCombo.kind);
-    chopStake = chopOnChop
-      ? state.chopStake
-      : calculateTwoPenalty(prevCombo.cards, state.config.penalties);
-    if (chopStake > 0) {
+  let chopStake = state.lastPlay === null ? 0 : state.chopStake;
+  let chopDebtRecorded = false;
+  if (!isBreakerKind(combo.kind)) {
+    chopStake += calculateTwoPenalty(combo.cards, state.config.penalties);
+  } else if (state.lastPlay !== null && chopStake > 0) {
+    const chopOnChop = isBreakerKind(comboFromPlayRecord(state.lastPlay, state.config).kind);
+    if (chopOnChop) chopStake += state.config.chopBonus[combo.kind];
+    // Going out on the chopped play costs nothing.
+    if ((state.hands[state.lastPlay.player] ?? []).length > 0) {
       // The debt being replaced is always the latest transfer: nothing else records between chops.
-      if (chopOnChop) nextTransfers.pop();
+      if (chopOnChop && state.chopDebtRecorded) nextTransfers.pop();
       nextTransfers.push({
         from: state.lastPlay.player,
         to: actor,
-        amount: chopStake + (chopOnChop ? state.config.chopBonus[combo.kind] : 0),
+        amount: chopStake,
         reason: 'breaker-on-2',
       });
+      chopDebtRecorded = true;
     }
   }
 
@@ -550,6 +557,7 @@ function applyPlayerAction(
       knockedOut: nextKnockedOut,
       transfers: nextTransfers,
       chopStake,
+      chopDebtRecorded,
       currentTurn: null,
       trickLeader: null,
       lastPlay: {
@@ -597,6 +605,7 @@ function applyPlayerAction(
     knockedOut: nextKnockedOut,
     transfers: nextTransfers,
     chopStake,
+    chopDebtRecorded,
     currentTurn: turnResolution.currentTurn,
     trickLeader: turnResolution.trickLeader,
     lastPlay: turnResolution.lastPlay,
@@ -645,11 +654,14 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
     deltas[to] = (deltas[to] ?? 0) + amount;
   };
 
-  // Instant win: each opponent pays instantWinPerOpponent to the winner.
-  if (state.instantWinner !== null) {
-    for (const p of state.players) {
-      if (p !== state.instantWinner) {
-        pay(p, state.instantWinner, state.config.instantWinPerOpponent);
+  // Instant win: every non-winner pays each winner. Winners paying each other would cancel out.
+  const winners = Object.keys(state.instantWins);
+  if (winners.length > 0) {
+    for (const winner of winners) {
+      for (const p of state.players) {
+        if (state.instantWins[p] === undefined) {
+          pay(p, winner, state.config.instantWinPerOpponent);
+        }
       }
     }
     return deltas;
@@ -800,8 +812,7 @@ export const thirteen: GamePlugin<
       knockedOut: [...state.knockedOut],
       hasPlayed: { ...state.hasPlayed },
       isFirstPlayOfGame: state.isFirstPlayOfGame,
-      instantWinner: state.instantWinner,
-      instantWinReason: state.instantWinReason,
+      instantWins: { ...state.instantWins },
       rankings: state.rankings ? [...state.rankings] : null,
       transfers: state.transfers.map((t) => ({ ...t })),
       pointDeltas: state.over ? settleThirteenState(state) : null,

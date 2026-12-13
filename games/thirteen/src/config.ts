@@ -30,7 +30,7 @@ export interface ThirteenConfig {
   instantWinPerOpponent?: number;
   knockoutMultiplier?: number;
   penalties?: Partial<PenaltyValuesConfig>;
-  /** Points added to the 2 value when a chop is itself chopped, by the winning chop's kind. */
+  /** Points added to the debt each time a chop is itself chopped, by the winning chop's kind. */
   chopBonus?: Partial<Record<BreakerKind, number>>;
   basePayouts?: Partial<BasePayoutsConfig>;
 }
@@ -55,7 +55,7 @@ export const DEFAULT_THIRTEEN_CONFIG: ResolvedThirteenConfig = {
     beatsTwoCombos: {
       pair_run_3: ['single_2'],
       quad: ['single_2', 'pair_2'],
-      pair_run_4: ['single_2', 'pair_2', 'triple_2'],
+      pair_run_4: ['single_2', 'pair_2'],
     },
   },
   instantWinPerOpponent: 3,
@@ -65,8 +65,8 @@ export const DEFAULT_THIRTEEN_CONFIG: ResolvedThirteenConfig = {
     redTwo: 2,
   },
   chopBonus: {
-    pair_run_3: 1,
-    quad: 1,
+    pair_run_3: 2,
+    quad: 2,
     pair_run_4: 2,
   },
   basePayouts: {

@@ -13,12 +13,14 @@ Plugin ID: `thirteen` (`@party-games/thirteen`).
 
 ## Deal & Instant Win
 
-Immediately after dealing, before any play begins, each hand is checked in seat order (`0..3`) for an instant win:
+Immediately after dealing, before any play begins, each hand is checked for an instant win:
 
 - **13-card straight:** One card of every rank (`3` through `2`).
+- **Four 2s.**
+- **5 consecutive pairs** (`3..A`).
 - **6 pairs:** At least six disjoint pairs of matching rank (`sum(floor(count[rank] / 2)) >= 6`, so a quad counts as 2 pairs and a triple counts as 1 pair).
 
-If one or more players qualify, the **lowest seat index** wins immediately, the game enters terminal state (`over: true`), and each of the 3 opponents pays the winner `instantWinPerOpponent` points (default `3`, so `+9` / `-3` / `-3` / `-3`).
+Every player who qualifies wins, the game enters terminal state (`over: true`), and each non-winner pays each winner `instantWinPerOpponent` points (default `3`: one winner is `+9` / `-3` / `-3` / `-3`, two winners `+6` / `+6` / `-6` / `-6`).
 
 ## First Play & Trick Flow
 
@@ -46,7 +48,7 @@ Special combos can beat `2`-combos and lower breakers according to `breakerRules
 
 - **`pair_run_3`** (3 consecutive pairs) beats a single `2`.
 - **`quad`** (four of a kind) beats a single `2` or a pair of `2`s.
-- **`pair_run_4`** (4 consecutive pairs) beats any `2`-combo (single, pair, or triple of `2`s), and also beats `pair_run_3` and `quad`.
+- **`pair_run_4`** (4 consecutive pairs) beats a single `2` or a pair of `2`s (nothing beats a triple), and also beats `pair_run_3` and `quad`.
 - **Breaker ladder (low to high):** `pair_run_3 < quad < pair_run_4`. A higher tier beats any lower tier; same-tier breakers compare by top card.
 
 ## Winning, Knock-Out, & Scoring (Points Only)
@@ -59,7 +61,7 @@ All settlements are integer point deltas summing to `0` (`settle(state)`).
   - Normal (0 knock-outs): 4th pays 1st `basePayouts.fourthToFirst` (`2`); 3rd pays 2nd `basePayouts.thirdToSecond` (`1`).
   - With knock-outs: each knocked-out player pays 1st `basePayouts.fourthToFirst * knockoutMultiplier` (`2 * 1 = 2` by default, so a knocked-out player pays the normal amount plus held-2 penalties). If exactly 1 player was knocked out, 3rd still pays 2nd `basePayouts.thirdToSecond` (`1`). If 2 or 3 players were knocked out, no 3rd-to-2nd payment applies.
 - **Held 2s at game end:** `penalties.blackTwo` (`1`) per black `2` and `penalties.redTwo` (`2`) per red `2`, paid to whoever beat the holder. Knocked-out players pay 1st. The last player holding cards pays the last player who went out. With 2 or more knock-outs the automatic 2nd pays nothing for 2s.
-- **Breaker-on-2 transfer:** Whenever a breaker beats a non-breaker combo containing `2`s (single, pair, or triple of `2`s), the broken player immediately records a transfer to the breaker's player of `1` per black `2` and `2` per red `2` in the broken combo, stacking. **Chop-on-chop** moves that debt up: the player just chopped pays the new chopper the 2 value plus `chopBonus` for the winning chop (`pair_run_3` 1, `quad` 1, `pair_run_4` 2), and the player who played the 2 pays nothing. Only the latest chopper collects. Chops with no `2` underneath pay nothing. All transfers fold into `settle()`.
+- **Breaker-on-2 transfer:** Whenever a breaker beats a non-breaker combo containing `2`s, the broken player immediately records a transfer to the breaker's player for **every `2` played in the trick** (`1` per black `2`, `2` per red `2`); whoever played the earlier `2`s pays nothing. **Chop-on-chop** moves that debt up and adds `chopBonus` (`2`) for each chop beaten: the player just chopped pays the whole amount to the new chopper, and only the latest chopper collects. Chops with no `2` underneath pay nothing. A player whose chopped play was their last card pays nothing and keeps their placing; earlier debts stand, and chopping that chop still pays. All transfers fold into `settle()`.
 
 ## Actions & System Contract
 
@@ -70,17 +72,17 @@ All settlements are integer point deltas summing to `0` (`settle(state)`).
 
 ## Config Defaults (`DEFAULT_THIRTEEN_CONFIG`)
 
-| Option                        | Default                                                                                                      | Description                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| `suitOrder`                   | `['spades', 'clubs', 'diamonds', 'hearts']`                                                                  | Suit strength low to high                             |
-| `breakerRules.ladder`         | `['pair_run_3', 'quad', 'pair_run_4']`                                                                       | Breaker hierarchy low to high                         |
-| `breakerRules.beatsTwoCombos` | `{ pair_run_3: ['single_2'], quad: ['single_2', 'pair_2'], pair_run_4: ['single_2', 'pair_2', 'triple_2'] }` | Which 2-combos each breaker beats                     |
-| `instantWinPerOpponent`       | `3`                                                                                                          | Points each opponent pays instant-win winner          |
-| `knockoutMultiplier`          | `1`                                                                                                          | Multiplier on `fourthToFirst` for knocked-out players |
-| `penalties.blackTwo`          | `1`                                                                                                          | Points per black `2` (`2S`, `2C`)                     |
-| `penalties.redTwo`            | `2`                                                                                                          | Points per red `2` (`2D`, `2H`)                       |
-| `basePayouts.fourthToFirst`   | `2`                                                                                                          | Base payment from 4th place to 1st place              |
-| `basePayouts.thirdToSecond`   | `1`                                                                                                          | Base payment from 3rd place to 2nd place              |
+| Option                        | Default                                                                                          | Description                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `suitOrder`                   | `['spades', 'clubs', 'diamonds', 'hearts']`                                                      | Suit strength low to high                             |
+| `breakerRules.ladder`         | `['pair_run_3', 'quad', 'pair_run_4']`                                                           | Breaker hierarchy low to high                         |
+| `breakerRules.beatsTwoCombos` | `{ pair_run_3: ['single_2'], quad: ['single_2', 'pair_2'], pair_run_4: ['single_2', 'pair_2'] }` | Which 2-combos each breaker beats                     |
+| `instantWinPerOpponent`       | `3`                                                                                              | Points each opponent pays instant-win winner          |
+| `knockoutMultiplier`          | `1`                                                                                              | Multiplier on `fourthToFirst` for knocked-out players |
+| `penalties.blackTwo`          | `1`                                                                                              | Points per black `2` (`2S`, `2C`)                     |
+| `penalties.redTwo`            | `2`                                                                                              | Points per red `2` (`2D`, `2H`)                       |
+| `basePayouts.fourthToFirst`   | `2`                                                                                              | Base payment from 4th place to 1st place              |
+| `basePayouts.thirdToSecond`   | `1`                                                                                              | Base payment from 3rd place to 2nd place              |
 
 ## Bot Players
 

@@ -129,6 +129,10 @@ export function formatInstantWinReason(reason: InstantWinReason | null): string 
       return '6 pairs';
     case 'thirteen_straight':
       return '13-card straight (3 through 2)';
+    case 'four_twos':
+      return 'four 2s';
+    case 'five_pair_run':
+      return '5 consecutive pairs';
     case null:
       return 'instant win';
   }

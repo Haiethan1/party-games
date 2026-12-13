@@ -19,6 +19,7 @@ docker compose up --build
 - Web + proxied `/socket.io/` are bound only to `127.0.0.1:8080`.
 - `postgres` is internal-only on the Compose network (not published to the host).
 - `server` exposes `GET /healthz` (`200 ok`) and `GET /leaderboard?group=default` (`200` JSON `[{ name, points }]`, provisional unauthenticated read-only endpoint until invite-login lands) and connects to `web` internally on `:3001`.
+- **Restarts:** with `DATABASE_URL` set, started games are logged move by move and come back after a server restart (lobbies do not). The log holds seeds and seat tokens and is deleted when the game is recorded.
 - **Points ledger storage:** when `DATABASE_URL` is set (wired automatically in `compose.yaml`), `server` runs SQL migrations at startup and persists zero-sum points settlements to Postgres; when `DATABASE_URL` is unset (e.g. `pnpm dev:server`), `server` uses an in-memory ledger.
 
 ## Invite login (groups and accounts)
@@ -46,8 +47,7 @@ tailscale serve --bg 8080
 
 Set `ALLOWED_ORIGINS` in `.env` to your tailnet origin (for example `https://your-host.tailnet.ts.net`) before restarting Compose.
 
-> [!WARNING]
-> **Do NOT use `tailscale funnel`.** Public internet exposure is gated on invite-link login (issue #8) and room-layer hardening (issue #31).
+> To publish to the internet with Funnel, follow [NAS.md](NAS.md). Funnel requires `REQUIRE_AUTH=1` (the Compose default).
 
 ## Multi-arch builds
 

@@ -10,3 +10,6 @@ playwright-report
 apps/web/playwright-report
 apps/web/test-results
 test-results
+reports/
+.stryker-tmp/
+stryker-setup-*.js
