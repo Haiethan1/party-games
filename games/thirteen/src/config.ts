@@ -55,7 +55,7 @@ export const DEFAULT_THIRTEEN_CONFIG: ResolvedThirteenConfig = {
     beatsTwoCombos: {
       pair_run_3: ['single_2'],
       quad: ['single_2', 'pair_2'],
-      pair_run_4: ['single_2', 'pair_2', 'triple_2'],
+      pair_run_4: ['single_2', 'pair_2'],
     },
   },
   instantWinPerOpponent: 3,

@@ -185,22 +185,26 @@ describe('passing, lockout, and 4-pairs exception', () => {
 });
 
 describe('instant win at deal', () => {
-  it('detects 6 pairs at init, sets terminal state, and settles +9/-3/-3/-3', () => {
+  it('lets every qualifying seat win, cancelling the payments between winners', () => {
     const hands: [CardId[], CardId[], CardId[], CardId[]] = [
       ['3S', '4S', '5S', '6S', '7S', '8S', '9S', '10S', 'JS', 'QS', 'KS', 'AS', '2S'], // wait: 13-straight!
       ['3C', '3D', '4C', '4D', '5C', '5D', '6C', '6D', '7C', '7D', '8C', '8D', '9C'], // 6 pairs!
       ['9D', '10C', '10D', 'JC', 'JD', 'QC', 'QD', 'KC', 'KD', 'AC', 'AD', '2C', '2D'], // 6 pairs!
       ['3H', '4H', '5H', '6H', '7H', '8H', '9H', '10H', 'JH', 'QH', 'KH', 'AH', '2H'], // 13-straight!
     ];
-    // Lowest seat wins ties -> p1 (seat 0) wins via 13-straight!
+    // Every seat qualifies here, so everyone wins and the payments cancel out.
     const state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
     expect(thirteen.isTerminal(state)).toBe(true);
-    expect(state.instantWinner).toBe('p1');
-    expect(state.instantWinReason).toBe('thirteen_straight');
-    expect(thirteen.settle(state)).toEqual({ p1: 9, p2: -3, p3: -3, p4: -3 });
+    expect(state.instantWins).toEqual({
+      p1: 'thirteen_straight',
+      p2: 'five_pair_run',
+      p3: 'five_pair_run',
+      p4: 'thirteen_straight',
+    });
+    expect(thirteen.settle(state)).toEqual({ p1: 0, p2: 0, p3: 0, p4: 0 });
   });
 
-  it('lowest qualifying seat wins instant win for 6 pairs with custom instantWinPerOpponent', () => {
+  it('pays each of two winners from each non-winner', () => {
     const p1: CardId[] = [
       '3S',
       '4C',
@@ -253,9 +257,9 @@ describe('instant win at deal', () => {
     const hands: [CardId[], CardId[], CardId[], CardId[]] = [p1, p2, p3, p4];
     const state = initThirteenFromHands(hands, { instantWinPerOpponent: 5 }, PLAYERS);
     expect(thirteen.isTerminal(state)).toBe(true);
-    expect(state.instantWinner).toBe('p2');
-    expect(state.instantWinReason).toBe('six_pairs');
-    expect(thirteen.settle(state)).toEqual({ p1: -5, p2: 15, p3: -5, p4: -5 });
+    expect(state.instantWins).toEqual({ p2: 'five_pair_run', p3: 'five_pair_run' });
+    expect(state.rankings).toEqual(['p2', 'p3', 'p1', 'p4']);
+    expect(thirteen.settle(state)).toEqual({ p1: -10, p2: 10, p3: 10, p4: -10 });
   });
 });
 
@@ -518,7 +522,7 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
       knockedOut: out,
       rankings: [...finished, ...out],
       transfers: [],
-      instantWinner: null,
+      instantWins: {},
       over: true,
     };
     expect(thirteen.settle(state)).toEqual(expected);
