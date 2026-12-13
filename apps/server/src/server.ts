@@ -154,13 +154,14 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const loggedRooms = new Map<string, string>();
   // A game with a failed write is never replayed: it would come back a move behind.
   const unloggable = new Set<string>();
+  const unremoved = new Set<string>();
   const forget = async (roomId: string): Promise<void> => {
     loggedRooms.delete(roomId);
     try {
       await gameLog?.remove(roomId);
-      unloggable.delete(roomId);
+      unremoved.delete(roomId);
     } catch (err) {
-      unloggable.add(roomId); // retried on the next sweep
+      unremoved.add(roomId); // retried on the next sweep
       logger.error('gamelog.remove_failed', { error: String(err) });
     }
   };
@@ -265,7 +266,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     await logged;
     // Games with bots are unrated: bot points must never enter the ledger.
     if (rated) {
-      if (!(await recordSettlementSafely(settlement))) return;
+      if (!(await recordSettlementSafely(settlement))) {
+        loggedRooms.delete(roomId); // keep the log past a sweep, so a restart can record it
+        return;
+      }
     }
     if (gameLog) await persist(roomId, code, () => forget(roomId));
   };
@@ -801,7 +805,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const sweepTimer = setInterval(() => {
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
-    for (const roomId of unloggable) void forget(roomId);
+    for (const roomId of unremoved) void forget(roomId);
     const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
     const swept = manager.sweepIdle();
     for (const [roomId, code] of alive) {
