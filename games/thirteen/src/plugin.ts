@@ -65,8 +65,10 @@ export interface ThirteenState {
   readonly instantWinReason: InstantWinReason | null;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
-  /** 2 value under the current run of chops; 0 when no 2 was chopped. */
+  /** What a chop on the current play costs: the trick's 2s plus a bonus per chop already beaten. */
   readonly chopStake: number;
+  /** Whether the latest chop recorded a transfer, so that a chop on it replaces that transfer. */
+  readonly chopDebtRecorded: boolean;
   readonly over: boolean;
 }
 
@@ -225,6 +227,7 @@ export function initThirteenFromHands(
         rankings: [player, ...players.filter((p) => p !== player)],
         transfers: [],
         chopStake: 0,
+        chopDebtRecorded: false,
         over: true,
       };
     }
@@ -254,6 +257,7 @@ export function initThirteenFromHands(
     rankings: null,
     transfers: [],
     chopStake: 0,
+    chopDebtRecorded: false,
     over: false,
   };
 }
@@ -497,24 +501,24 @@ function applyPlayerAction(
 
   // Chopping a 2 pays at once; chopping that chop moves the debt up to the chopped player.
   const nextTransfers: Transfer[] = [...state.transfers];
-  let chopStake = 0;
-  if (state.lastPlay !== null && isBreakerKind(combo.kind)) {
-    const prevCombo = comboFromPlayRecord(state.lastPlay, state.config);
-    const chopOnChop = isBreakerKind(prevCombo.kind);
-    chopStake = chopOnChop
-      ? state.chopStake
-      : calculateTwoPenalty(prevCombo.cards, state.config.penalties);
-    // Going out on the chopped play costs nothing, and ends the chain so no earlier debt is popped.
-    if ((state.hands[state.lastPlay.player] ?? []).length === 0) chopStake = 0;
-    if (chopStake > 0) {
+  let chopStake = state.lastPlay === null ? 0 : state.chopStake;
+  let chopDebtRecorded = false;
+  if (!isBreakerKind(combo.kind)) {
+    chopStake += calculateTwoPenalty(combo.cards, state.config.penalties);
+  } else if (state.lastPlay !== null && chopStake > 0) {
+    const chopOnChop = isBreakerKind(comboFromPlayRecord(state.lastPlay, state.config).kind);
+    if (chopOnChop) chopStake += state.config.chopBonus[combo.kind];
+    // Going out on the chopped play costs nothing.
+    if ((state.hands[state.lastPlay.player] ?? []).length > 0) {
       // The debt being replaced is always the latest transfer: nothing else records between chops.
-      if (chopOnChop) nextTransfers.pop();
+      if (chopOnChop && state.chopDebtRecorded) nextTransfers.pop();
       nextTransfers.push({
         from: state.lastPlay.player,
         to: actor,
-        amount: chopStake + (chopOnChop ? state.config.chopBonus[combo.kind] : 0),
+        amount: chopStake,
         reason: 'breaker-on-2',
       });
+      chopDebtRecorded = true;
     }
   }
 
@@ -552,6 +556,7 @@ function applyPlayerAction(
       knockedOut: nextKnockedOut,
       transfers: nextTransfers,
       chopStake,
+      chopDebtRecorded,
       currentTurn: null,
       trickLeader: null,
       lastPlay: {
@@ -599,6 +604,7 @@ function applyPlayerAction(
     knockedOut: nextKnockedOut,
     transfers: nextTransfers,
     chopStake,
+    chopDebtRecorded,
     currentTurn: turnResolution.currentTurn,
     trickLeader: turnResolution.trickLeader,
     lastPlay: turnResolution.lastPlay,

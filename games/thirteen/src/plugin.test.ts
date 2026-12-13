@@ -420,7 +420,23 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     expect(state.transfers).toEqual([{ from: 'p2', to: 'p4', amount: 3, reason: 'breaker-on-2' }]);
   });
 
-  it('keeps moving the debt up a chain, paying only the winning chop bonus', () => {
+  it('charges the chopped player for every 2 played in the trick', () => {
+    const hands = buildRemainingHands([
+      ['2S'],
+      ['2H', '4D'],
+      ['3S', '9S', '9C', '9D', '9H'],
+      ['5S'],
+    ]);
+    let state = initThirteenFromHands(hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
+    state = playStep(state, 'p3', { type: 'play', cards: ['3S'] });
+    state = playStep(state, 'p4', { type: 'play', cards: ['5S'] });
+    state = playStep(state, 'p1', { type: 'play', cards: ['2S'] });
+    state = playStep(state, 'p2', { type: 'play', cards: ['2H'] });
+    state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
+    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 3, reason: 'breaker-on-2' }]);
+  });
+
+  it('adds 2 to the debt for every chop that gets chopped', () => {
     const hands = buildRemainingHands([
       ['2S'],
       ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
@@ -434,15 +450,15 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     state = playStep(state, 'p1', { type: 'play', cards: ['2S'] });
     state = playStep(state, 'p2', { type: 'play', cards: ['6S', '6C', '7S', '7C', '8S', '8C'] });
     state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
-    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' }]);
+    expect(state.transfers).toEqual([{ from: 'p2', to: 'p3', amount: 3, reason: 'breaker-on-2' }]);
     state = playStep(state, 'p4', {
       type: 'play',
       cards: ['10S', '10C', 'JS', 'JC', 'QS', 'QC', 'KS', 'KC'],
     });
-    expect(state.transfers).toEqual([{ from: 'p3', to: 'p4', amount: 3, reason: 'breaker-on-2' }]);
+    expect(state.transfers).toEqual([{ from: 'p3', to: 'p4', amount: 5, reason: 'breaker-on-2' }]);
   });
 
-  it('charges nothing for chopping a last card, and leaves earlier debts alone', () => {
+  it('charges nothing for chopping a last card, but chopping that chop still pays', () => {
     const hands = buildRemainingHands([
       ['2S'],
       ['3S', '6S', '6C', '7S', '7C', '8S', '8C'],
@@ -465,7 +481,10 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     state = playStep(state, 'p2', { type: 'play', cards: ['6S', '6C', '7S', '7C', '8S', '8C'] });
     expect(state.transfers).toEqual([earlier]);
     state = playStep(state, 'p3', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
-    expect(state.transfers).toEqual([earlier]);
+    expect(state.transfers).toEqual([
+      earlier,
+      { from: 'p2', to: 'p3', amount: 3, reason: 'breaker-on-2' },
+    ]);
   });
 
   it('pays nothing when a chop with no 2 underneath is chopped', () => {
