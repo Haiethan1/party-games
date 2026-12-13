@@ -12,7 +12,7 @@ Cards are `<rank><suit>`: ranks `3..10, J, Q, K, A, 2` and suits `S` (spades), `
 - `chops-and-chop-on-chop.json`: `beats` for breakers vs `2`s/breakers, plus `play` sequences verifying chop transfers, chop-on-chop, and `pair_run_4` pass-lockout override.
 - `knock-out.json`: `play` sequences where 1, 2, or 3 players have not played when 1st goes out, checking `knockedOut`, `rankings`, `over`, and `payouts`.
 - `payouts-settlement.json`: `play` sequences verifying base payouts, held-`2` penalties, and chop transfers folding into `settle()`. All `payouts` sum to `0`.
-- `instant-wins.json`: `detect` for single hands and `deal` for 4-seat deals, checking `instantWinner`, `instantWinReason`, `over`, and `payouts`.
+- `instant-wins.json`: `detect` for single hands and `deal` for 4-seat deals, checking `instantWins`, `over`, and `payouts`.
 
 ## Reviewing a Case
 

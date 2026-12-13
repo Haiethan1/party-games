@@ -86,8 +86,7 @@ interface DealCase {
   name: string;
   hands: [CardId[], CardId[], CardId[], CardId[]];
   expectedOver: boolean;
-  expectedWinner: string | null;
-  expectedReason: InstantWinReason | null;
+  expectedWinners: Record<string, InstantWinReason>;
   expectedCurrentTurn?: string;
   expectedPayouts?: [number, number, number, number];
 }
@@ -195,8 +194,7 @@ describe('Thirteen scenarios: instant-wins', () => {
     it(c.name, () => {
       const state = initThirteenFromHands(c.hands);
       expect(state.over).toBe(c.expectedOver);
-      expect(state.instantWinner).toBe(c.expectedWinner);
-      expect(state.instantWinReason).toBe(c.expectedReason);
+      expect(state.instantWins).toEqual(c.expectedWinners);
       if (c.expectedCurrentTurn !== undefined) {
         expect(state.currentTurn).toBe(c.expectedCurrentTurn);
       }
