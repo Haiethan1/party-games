@@ -1,61 +1,43 @@
 # Running on the NAS
 
-Docker Compose on the NAS, published with a Cloudflare quick tunnel. Kubernetes is not needed for this.
+The NAS pulls ready-made images and publishes the game with a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/): no clone, build, domain or router changes. Cloudflare offers no uptime guarantee for quick tunnels.
 
-## 1. Before you start
+## 1. Create the project
 
-Run over SSH on the NAS. It needs `git` and Docker Compose v2. If Docker says "permission denied", put `sudo` in front of every `docker` command below. Clone onto a data volume (for example under `/volume1`), not the system disk.
+In the NAS Docker app, create a project (compose) named `party-games` and paste [deploy/nas-compose.yaml](../deploy/nas-compose.yaml). Replace `CHANGE-ME` in **both** places with the same long random password of letters and digits. It cannot be changed this way after the first start.
 
-## 2. Get the app
+## 2. Start it
 
-```sh
-git clone https://github.com/Haiethan1/party-games.git
-cd party-games
-git switch develop       # main has no release yet
-cp .env.example .env
-```
+Start the project. All four containers should be running; `postgres` and `server` should show healthy.
 
-Edit `.env` and set `POSTGRES_PASSWORD` to a long random value, for example from `openssl rand -hex 24`. Leave `ALLOWED_ORIGINS` alone: the page and server share an address. Do not set `REQUIRE_AUTH=0`.
+## 3. Get the address
 
-## 3. Publish it
+Open the logs of the `tunnel` container and find the `https://….trycloudflare.com` line. Stop that container to stop publishing.
 
-A [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) gives a public address with no account, domain or router changes. Cloudflare offers no uptime guarantee for it.
-
-```sh
-docker compose --profile tunnel up -d --build
-docker compose --profile tunnel ps                       # postgres and server should become healthy
-docker compose --profile tunnel logs tunnel | grep trycloudflare.com
-```
-
-To stop publishing: `docker compose --profile tunnel stop tunnel`.
-
-**The address changes whenever the tunnel restarts**, including a NAS reboot. Logins are saved per address, so everyone is then logged out and needs a new invite (step 4). Rejoining makes a new account: the leaderboard keeps the old account's points, but the new one starts at zero. Updating the app (below) leaves the tunnel running. A fixed address avoids all this: use a domain with a named tunnel, or [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) (`tailscale funnel --bg 8080`).
+**The address changes whenever the tunnel restarts**, including a NAS reboot. Logins are saved per address, so everyone is then logged out and needs a new invite (step 4). Rejoining makes a new account: the leaderboard keeps the old account's points, but the new one starts at zero. A fixed address avoids this: use a domain with a named tunnel, or [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
 
 ## 4. Invite people
 
+Open a terminal in the `server` container and run:
+
 ```sh
-docker compose exec server node --import tsx src/createGroup.ts "Friends"
+node --import tsx src/createGroup.ts "Friends"
 ```
 
 Open `<your address>/join/<token>`, pick a name, then invite the others from inside the app. Run the same command, with the same group name, to get a new invite later.
 
 ## 5. Check it from a phone
 
-Turn Wi-Fi off so you come in from outside, open the link, and start a game. Then:
-
-```sh
-docker compose logs web --tail 5
-```
-
-The first column should be your phone's public address, not `172.x`. If it is `172.x`, everyone shares one rate limit: stop and report it.
+Turn Wi-Fi off so you come in from outside, open the link, and start a game. Then look at the last lines of the `web` container's logs. The first column should be your phone's public address, not `172.x`. If it is `172.x`, everyone shares one rate limit: stop and report it.
 
 ## Updating and backups
 
-Games in progress come back after a restart; lobbies that have not started do not.
+To update, pull the new images in the Docker app (or `sudo docker compose -p party-games pull`) and recreate `server` and `web`. Leave `tunnel` running to keep the address. Games in progress come back after a restart; lobbies that have not started do not.
+
+The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to `latest`.
+
+Points and accounts live in the `party-games_postgres_data` volume; deleting it deletes them. To back up over SSH:
 
 ```sh
-git pull && docker compose up -d --build
-docker compose exec -T postgres pg_dump -U partygames partygames > backup-$(date +%F).sql
+sudo docker exec party-games-postgres-1 pg_dump -U partygames partygames > backup-$(date +%F).sql
 ```
-
-Points and accounts live in the `postgres_data` volume. `docker compose down` keeps it; `down -v` deletes it.
