@@ -1,0 +1,60 @@
+# NAS install with no clone or build: paste this file into the NAS Docker app. See docs/NAS.md.
+# Before starting, replace CHANGE-ME in BOTH places with the same long random password (letters and digits).
+name: party-games
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: partygames
+      POSTGRES_PASSWORD: CHANGE-ME
+      POSTGRES_DB: partygames
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U partygames -d partygames']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  server:
+    image: ghcr.io/haiethan1/party-games-server:${TAG:-develop}
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: '1'
+      REQUIRE_AUTH: '1'
+      DATABASE_URL: postgresql://partygames:CHANGE-ME@postgres:5432/partygames
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # No published ports: only the tunnel reaches the app. nginx trusts X-Forwarded-For from it.
+  web:
+    image: ghcr.io/haiethan1/party-games-web:${TAG:-develop}
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    restart: unless-stopped
+    command: ['tunnel', '--url', 'http://web:8080']
+    depends_on:
+      - web
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:
