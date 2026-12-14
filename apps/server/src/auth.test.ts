@@ -107,6 +107,22 @@ describe('invite login on the server', () => {
     expect((await login('Someone else', 'wrong horse')).status).toBe(401);
   });
 
+  it('logging in again disconnects the old device but keeps its seat in the room', async () => {
+    const { base, auth, srv } = await boot();
+    const { invite } = await auth.createGroup('G');
+    const { token } = (await (await redeem(base, invite, 'Ann')).json()) as { token: string };
+    const old = await connectAs(base, token);
+    const created = await emit<{ ok: true; code: string }>(old, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    const dropped = new Promise<string>((resolve) => old.once('disconnect', resolve));
+    await post(`${base}/api/auth/login`, { name: 'Ann', password: PASSWORD });
+    expect(await dropped).toBe('io server disconnect');
+    expect(srv.manager.lobbyInfo(created.code).players).toHaveLength(1);
+    await expect(connectAs(base, token)).rejects.toThrow('unauthorized');
+  });
+
   it('members of another group cannot see or join a room; settlement uses member accounts', async () => {
     const { base, auth, ledger } = await boot();
     const g1 = await auth.createGroup('One');

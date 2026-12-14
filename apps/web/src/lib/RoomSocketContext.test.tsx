@@ -82,6 +82,32 @@ describe('RoomSocketProvider unauthorized handling', () => {
     expect(screen.getByText('Invite needed home')).toBeInTheDocument();
   });
 
+  it('reconnects with the stored token after the server drops it, so a stale login shows', () => {
+    saveSession({
+      token: 'old-tok',
+      member: { id: 'm1', name: 'Alice', groupId: 'g1', groupName: 'Friends' },
+    });
+    render(
+      <MemoryRouter>
+        <RoomSocketProvider>
+          <div />
+        </RoomSocketProvider>
+      </MemoryRouter>,
+    );
+    mockSocket.connect.mockClear();
+
+    act(() => {
+      mockSocket.trigger('disconnect', 'transport close');
+    });
+    expect(mockSocket.connect).not.toHaveBeenCalled();
+
+    act(() => {
+      mockSocket.trigger('disconnect', 'io server disconnect');
+    });
+    expect(mockSocket.auth).toEqual({ token: 'old-tok' });
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps user on /join/:invite when connect_error unauthorized fires', () => {
     render(
       <MemoryRouter initialEntries={['/join/inv-1']}>

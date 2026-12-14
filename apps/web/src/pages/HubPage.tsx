@@ -308,6 +308,12 @@ export function HubPage() {
     setNewPassword('');
     setPasswordError(null);
     setPasswordChanged(false);
+    // The next login in this tab may be someone else.
+    setInviteLink(null);
+    setInviteCopied(false);
+    setInviteError(null);
+    setLeaderboard([]);
+    setLeaderboardError(null);
     setAuthStatus('invite-needed');
     refreshSocketAuth();
   };

@@ -68,6 +68,8 @@ export async function handleAuthRoute(
   auth: AuthService,
   allowIp: () => boolean,
   dropSockets: (memberId: string) => void,
+  /** Disconnects a member's other devices, leaving their seats in place. */
+  kickSockets: (memberId: string) => void,
   /** Per-account limit on password guesses, whatever address they come from. */
   allowName: (name: string) => boolean,
 ): Promise<boolean> {
@@ -101,7 +103,13 @@ export async function handleAuthRoute(
       return true;
     }
     if (!allowName(name)) tooMany(res);
-    else await reply(res, () => auth.login(name, password));
+    else {
+      await reply(res, async () => {
+        const session = await auth.login(name, password);
+        kickSockets(session.member.id);
+        return session;
+      });
+    }
     return true;
   }
   if (req.method === 'POST' && pathname === '/api/auth/password') {

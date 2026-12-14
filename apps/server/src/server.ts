@@ -329,9 +329,13 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     if (auth && url.pathname.startsWith('/api/auth/')) {
       const allowIp = (): boolean => consumeIpKey(req.headers, req.socket.remoteAddress);
       // Sockets authenticate only at connect, so a logout has to close the open ones.
+      const socketsOfMember = (memberId: string): Socket[] =>
+        [...io.sockets.sockets.values()].filter((s) => memberOf(s)?.id === memberId);
+      const kickSockets = (memberId: string): void => {
+        for (const socket of socketsOfMember(memberId)) socket.disconnect(true);
+      };
       const dropSockets = (memberId: string): void => {
-        const mine = [...io.sockets.sockets.values()].filter((s) => memberOf(s)?.id === memberId);
-        for (const socket of mine) {
+        for (const socket of socketsOfMember(memberId)) {
           bindings.delete(socket.id);
           socket.disconnect(true);
         }
@@ -348,6 +352,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         auth,
         allowIp,
         dropSockets,
+        kickSockets,
         consumeLogin,
       );
       if (handled) return;
