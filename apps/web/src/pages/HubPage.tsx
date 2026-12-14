@@ -77,6 +77,23 @@ export function HubPage() {
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
 
+  /** Every way out of a login: the next one in this tab may be someone else. */
+  const endSession = () => {
+    clearSession();
+    setSession(null);
+    setShowChangePassword(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setPasswordError(null);
+    setPasswordChanged(false);
+    setInviteLink(null);
+    setInviteCopied(false);
+    setInviteError(null);
+    setLeaderboard([]);
+    setLeaderboardError(null);
+    setAuthStatus('invite-needed');
+  };
+
   const loadLeaderboard = async (token: string, isActive: () => boolean = () => true) => {
     setLeaderboardLoading(true);
     setLeaderboardError(null);
@@ -91,9 +108,7 @@ export function HubPage() {
         return;
       }
       if (err instanceof AuthApiError && err.status === 401) {
-        clearSession();
-        setSession(null);
-        setAuthStatus('invite-needed');
+        endSession();
         return;
       }
       setLeaderboardError('Could not load leaderboard right now.');
@@ -143,9 +158,7 @@ export function HubPage() {
           return;
         }
         if (!member) {
-          clearSession();
-          setSession(null);
-          setAuthStatus('invite-needed');
+          endSession();
           return;
         }
         activeSession = { token: stored.token, member };
@@ -171,9 +184,7 @@ export function HubPage() {
 
   useEffect(() => {
     if (authRejected && authStatus === 'authenticated') {
-      clearSession();
-      setSession(null);
-      setAuthStatus('invite-needed');
+      endSession();
     }
   }, [authRejected, authStatus]);
 
@@ -280,10 +291,7 @@ export function HubPage() {
       setPasswordChanged(true);
     } catch (err) {
       if (err instanceof AuthApiError && err.code === 'unauthorized') {
-        clearSession();
-        setSession(null);
-        setShowChangePassword(false);
-        setAuthStatus('invite-needed');
+        endSession();
       } else if (err instanceof AuthApiError) {
         setPasswordError(formatAuthError(err.code, err.message));
       } else {
@@ -306,20 +314,7 @@ export function HubPage() {
       return;
     }
     clearSeat();
-    clearSession();
-    setSession(null);
-    setShowChangePassword(false);
-    setCurrentPassword('');
-    setNewPassword('');
-    setPasswordError(null);
-    setPasswordChanged(false);
-    // The next login in this tab may be someone else.
-    setInviteLink(null);
-    setInviteCopied(false);
-    setInviteError(null);
-    setLeaderboard([]);
-    setLeaderboardError(null);
-    setAuthStatus('invite-needed');
+    endSession();
     refreshSocketAuth();
   };
 
@@ -342,9 +337,7 @@ export function HubPage() {
       }
     } catch (err) {
       if (err instanceof AuthApiError && err.status === 401) {
-        clearSession();
-        setSession(null);
-        setAuthStatus('invite-needed');
+        endSession();
         return;
       }
       if (err instanceof AuthApiError) {

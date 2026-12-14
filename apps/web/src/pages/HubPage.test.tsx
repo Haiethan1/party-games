@@ -276,6 +276,37 @@ describe('HubPage auth modes', () => {
     expect(loadSession()).toBeNull();
   });
 
+  it('leaves no invite link behind when the server ends the session', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ invite: 'inv-old' }))
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION))
+      .mockResolvedValueOnce(jsonResponse([]));
+    const view = renderHubPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite a friend' }));
+    await screen.findByLabelText('Invite link');
+
+    const page = (
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>
+    );
+    mockAuthRejected = true;
+    view.rerender(page);
+    await screen.findByRole('button', { name: 'Log in' });
+    mockAuthRejected = false;
+    view.rerender(page);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await screen.findByRole('button', { name: 'Invite a friend' });
+    expect(screen.queryByLabelText('Invite link')).not.toBeInTheDocument();
+  });
+
   it('allows changing password when logged in', async () => {
     saveSession(SAMPLE_SESSION);
     fetchMock
