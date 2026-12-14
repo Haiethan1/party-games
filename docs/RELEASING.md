@@ -10,3 +10,20 @@ feature branch PG-N  -->  PR into develop  -->  (accumulate)  -->  PR develop ->
 - **Deploys come from tags**, never from branches, except testing before the first release (images tagged `develop`). CI publishes images tagged with the branch or version (`v*` tags also move `latest`). Rolling back means redeploying the previous tag.
 - Until the pipeline exists (#12) deploying is manual on the home server: pull the tagged images and `docker compose up -d`. After #12: tag push builds multi-arch images to GHCR, and Argo CD/Flux rolls the new tag out.
 - Hotfix: branch from `main` as `PG-N`, PR into `develop` as usual; for emergencies, the repo owner may bypass on `main` (the ruleset allows the admin role) and must back-merge into `develop`.
+
+## Day to day: the PC first, then the NAS
+
+The dev PC is for development; the NAS is what friends play on. Nothing runs on the NAS until it has run in Docker on the PC.
+
+1. Merge the PR into `develop` and wait for CI's `publish` job: the NAS pulls the images it builds.
+2. On the PC, run that `develop` in Docker and try the change at `http://localhost:8080`:
+   ```sh
+   git switch develop && git pull
+   docker compose up -d --build
+   ```
+3. Only if it works, update the NAS, from the folder holding `nas-compose.yaml` (first install: [NAS.md](NAS.md)):
+   ```sh
+   sudo docker compose -f nas-compose.yaml pull && sudo docker compose -f nas-compose.yaml up -d
+   ```
+
+The NAS gets whatever `develop` is at when it pulls, so merge nothing else between steps 2 and 3. If `deploy/nas-compose.yaml` itself changed, copy those changes into the NAS file by hand and keep its password.

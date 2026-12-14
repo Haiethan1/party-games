@@ -2,7 +2,7 @@
 
 Instructions for AI coding agents (Claude Code, Antigravity/Gemini, etc.). `CLAUDE.md` imports this file.
 
-Online versions of real-life party games (Challenge 24, 13, ...) for a friend group. Design: [PLAN.md](PLAN.md). Verification loop: [docs/VERIFICATION.md](docs/VERIFICATION.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Roadmap: umbrella issue #1.
+Online versions of real-life party games (Challenge 24, 13, ...) for a friend group. Design: [PLAN.md](PLAN.md). Verification loop: [docs/VERIFICATION.md](docs/VERIFICATION.md). Releases: [docs/RELEASING.md](docs/RELEASING.md). Workflow: develop and try changes in Docker on the dev PC; only then does the NAS get them (RELEASING.md, "Day to day"). Roadmap: umbrella issue #1.
 
 ## Conventions
 
