@@ -148,17 +148,49 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
   return { required: Boolean(data.required) };
 }
 
-/** Redeem an invite token and display name to create a member session. */
-export async function redeemInvite(invite: string, name: string): Promise<AuthSession> {
+/** Redeem an invite token, username, and password to create a member session. */
+export async function redeemInvite(
+  invite: string,
+  name: string,
+  password: string,
+): Promise<AuthSession> {
   const res = await fetch(apiUrl('/api/auth/redeem'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ invite, name }),
+    body: JSON.stringify({ invite, name, password }),
   });
   if (!res.ok) {
     throw await parseErrorResponse(res);
   }
   return (await res.json()) as AuthSession;
+}
+
+/** Log in with an existing username and password. */
+export async function login(name: string, password: string): Promise<AuthSession> {
+  const res = await fetch(apiUrl('/api/auth/login'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, password }),
+  });
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+  return (await res.json()) as AuthSession;
+}
+
+/** Change the authenticated member's password. */
+export async function changePassword(token: string, current: string, next: string): Promise<void> {
+  const res = await fetch(apiUrl('/api/auth/password'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ current, next }),
+  });
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
 }
 
 /** Verify an existing bearer token and fetch the current member profile, or null if 401. */
@@ -221,10 +253,16 @@ export function formatAuthError(
       return 'This invite link is invalid or has expired. Ask a friend for a new one.';
     case 'invalid-name':
       return 'Enter a valid name (1-24 characters).';
+    case 'name-taken':
+      return 'That username is taken. Pick another.';
+    case 'invalid-login':
+      return 'Wrong username or password.';
+    case 'weak-password':
+      return fallback;
     case 'rate-limited':
       return 'Too many attempts — pause a moment and try again.';
     case 'unauthorized':
-      return 'Your session has expired. Ask a friend for a new invite link.';
+      return 'Your session has expired. Log in again.';
     default:
       return fallback;
   }

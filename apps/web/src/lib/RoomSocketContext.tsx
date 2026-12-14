@@ -50,8 +50,15 @@ export function RoomSocketProvider({ children }: { children: ReactNode }) {
       setEverConnected(true);
       setAuthRejected(false);
     };
-    const onDisconnect = () => {
+    const onDisconnect = (reason?: string) => {
       setConnected(false);
+      // Socket.IO stays down after a server-side drop (logged in elsewhere, shutdown): retry,
+      // which either reconnects or reports the login as over.
+      if (reason === 'io server disconnect') {
+        const token = loadSession()?.token;
+        socket.auth = token ? { token } : {};
+        socket.connect();
+      }
     };
     const onConnectError = (err: Error) => {
       if (err?.message === 'unauthorized') {

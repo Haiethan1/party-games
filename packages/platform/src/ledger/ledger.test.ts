@@ -317,6 +317,7 @@ describe('SqlLedgerRepo Postgres schema, migrations, and append-only triggers (P
       '003_session_expiry.sql',
       '004_shared_names.sql',
       '005_game_log.sql',
+      '006_passwords.sql',
     ]);
 
     const second = await migrate(executor);
@@ -329,6 +330,7 @@ describe('SqlLedgerRepo Postgres schema, migrations, and append-only triggers (P
       { id: '003_session_expiry.sql' },
       { id: '004_shared_names.sql' },
       { id: '005_game_log.sql' },
+      { id: '006_passwords.sql' },
     ]);
   });
 

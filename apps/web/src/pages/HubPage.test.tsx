@@ -8,6 +8,7 @@ import { saveSeat } from '../lib/storage.js';
 import { HubPage } from './HubPage.js';
 
 let mockAuthRejected = false;
+const refreshSocketAuthMock = vi.fn();
 const mockSocket = {
   emit: vi.fn(),
 };
@@ -18,7 +19,7 @@ vi.mock('../lib/RoomSocketContext.js', () => ({
     connected: true,
     everConnected: true,
     authRejected: mockAuthRejected,
-    refreshSocketAuth: vi.fn(),
+    refreshSocketAuth: refreshSocketAuthMock,
   }),
 }));
 
@@ -54,6 +55,7 @@ describe('HubPage auth modes', () => {
   beforeEach(() => {
     window.localStorage.clear();
     mockAuthRejected = false;
+    refreshSocketAuthMock.mockReset();
     mockSocket.emit.mockReset();
     fetchMock.mockReset();
     writeTextMock.mockReset();
@@ -97,7 +99,7 @@ describe('HubPage auth modes', () => {
     expect(screen.queryByRole('button', { name: 'Create room' })).not.toBeInTheDocument();
   });
 
-  it('shows invite-needed card when auth is required and there is no session', async () => {
+  it('shows invite-needed card with LoginForm and invite message when auth is required and there is no session', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ required: true }));
 
     renderHubPage();
@@ -105,9 +107,36 @@ describe('HubPage auth modes', () => {
     await waitFor(() => {
       expect(screen.getByText('You need an invite link from a friend')).toBeInTheDocument();
     });
+    expect(screen.getByLabelText('Username')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create room' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
+  });
+
+  it('logs in from invite-needed card, refreshes socket auth, and loads hub + leaderboard without reload', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION))
+      .mockResolvedValueOnce(jsonResponse([{ id: 'm1', name: 'Alice', points: 10 }]));
+
+    renderHubPage();
+
+    await screen.findByLabelText('Username');
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          (_, el) => el?.tagName === 'P' && el.textContent === 'Playing as Alice · Friday Crew',
+        ),
+      ).toBeInTheDocument();
+    });
+    expect(refreshSocketAuthMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('group-leaderboard')).toHaveTextContent('10 points');
   });
 
   it('clears stale session when /api/auth/me returns 401', async () => {
@@ -192,7 +221,7 @@ describe('HubPage auth modes', () => {
     });
   });
 
-  it('logs out on the server after confirming, then shows the invite-needed card', async () => {
+  it('logs out on the server without confirm, then shows the invite-needed card', async () => {
     saveSession(SAMPLE_SESSION);
     const confirm = vi.fn(() => true);
     vi.stubGlobal('confirm', confirm);
@@ -206,7 +235,7 @@ describe('HubPage auth modes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log out' }));
 
     await screen.findByText('You need an invite link from a friend');
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('new account'));
+    expect(confirm).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/auth/logout',
       expect.objectContaining({ method: 'POST' }),
@@ -216,10 +245,6 @@ describe('HubPage auth modes', () => {
 
   it('keeps the session when the logout request fails', async () => {
     saveSession(SAMPLE_SESSION);
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true),
-    );
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
@@ -231,6 +256,89 @@ describe('HubPage auth modes', () => {
 
     await screen.findByText(/could not log out/i);
     expect(loadSession()).not.toBeNull();
+  });
+
+  it('shows the log-in card when the session is over at password change', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized' } }, 401));
+    renderHubPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'oldpass12' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass34' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(loadSession()).toBeNull();
+  });
+
+  it('leaves no invite link behind when the server ends the session', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ invite: 'inv-old' }))
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION))
+      .mockResolvedValueOnce(jsonResponse([]));
+    const view = renderHubPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite a friend' }));
+    await screen.findByLabelText('Invite link');
+
+    const page = (
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>
+    );
+    mockAuthRejected = true;
+    view.rerender(page);
+    await screen.findByRole('button', { name: 'Log in' });
+    mockAuthRejected = false;
+    view.rerender(page);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await screen.findByRole('button', { name: 'Invite a friend' });
+    expect(screen.queryByLabelText('Invite link')).not.toBeInTheDocument();
+  });
+
+  it('allows changing password when logged in', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+
+    renderHubPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+
+    const currentField = screen.getByLabelText('Current password');
+    const newField = screen.getByLabelText('New password');
+    expect(currentField).toHaveAttribute('type', 'password');
+    expect(currentField).toHaveAttribute('autocomplete', 'current-password');
+    expect(newField).toHaveAttribute('type', 'password');
+    expect(newField).toHaveAttribute('autocomplete', 'new-password');
+
+    fireEvent.change(currentField, { target: { value: 'oldpass12' } });
+    fireEvent.change(newField, { target: { value: 'newpass34' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+
+    expect(await screen.findByText('Password changed.')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/auth/password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer tok-123',
+      },
+      body: JSON.stringify({ current: 'oldpass12', next: 'newpass34' }),
+    });
   });
 
   it('highlights only your own leaderboard row when two members share a name', async () => {

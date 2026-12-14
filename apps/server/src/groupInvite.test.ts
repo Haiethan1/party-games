@@ -18,7 +18,7 @@ describe('inviteToGroup', () => {
     const again = await inviteToGroup(db, ' Friends ');
     expect(again.groupId).toBe(first.groupId);
     expect(again.invite).not.toBe(first.invite);
-    const joined = await new AuthService(db).redeem(again.invite, 'Sam');
+    const joined = await new AuthService(db).redeem(again.invite, 'Sam', 'correct horse');
     expect(joined.member.groupId).toBe(first.groupId);
     expect((await inviteToGroup(db, 'Others')).groupId).not.toBe(first.groupId);
   });

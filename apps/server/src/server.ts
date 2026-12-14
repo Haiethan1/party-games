@@ -33,6 +33,10 @@ export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
 const IP_RATE_LIMIT_CAPACITY = 30;
 const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
+// Password guesses per username: a burst of 10, then one a minute.
+const LOGIN_RATE_LIMIT_CAPACITY = 10;
+const LOGIN_RATE_LIMIT_REFILL_PER_SEC = 1 / 60;
+const MAX_LOGIN_BUCKETS = 10_000;
 
 export interface CreateServerOptions {
   port?: number | undefined;
@@ -209,6 +213,20 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
   const consumeIp = (socket: Socket): boolean =>
     consumeIpKey(socket.handshake.headers, socket.handshake.address);
+  const loginBuckets = new Map<string, TokenBucket>();
+  const consumeLogin = (name: string): boolean => {
+    const key = name.trim().toLowerCase().slice(0, 64);
+    let b = loginBuckets.get(key);
+    if (!b) {
+      b = new TokenBucket({
+        capacity: LOGIN_RATE_LIMIT_CAPACITY,
+        refillPerSec: LOGIN_RATE_LIMIT_REFILL_PER_SEC,
+        now,
+      });
+      loginBuckets.set(key, b);
+    }
+    return b.consume();
+  };
   telemetry.observeActiveRooms(() => manager.activeRoomCount);
   const syncConnectedPlayers = (): void => {
     telemetry.setConnectedPlayers(manager.connectedPlayerCount);
@@ -311,9 +329,13 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     if (auth && url.pathname.startsWith('/api/auth/')) {
       const allowIp = (): boolean => consumeIpKey(req.headers, req.socket.remoteAddress);
       // Sockets authenticate only at connect, so a logout has to close the open ones.
+      const socketsOfMember = (memberId: string): Socket[] =>
+        [...io.sockets.sockets.values()].filter((s) => memberOf(s)?.id === memberId);
+      const kickSockets = (memberId: string): void => {
+        for (const socket of socketsOfMember(memberId)) socket.disconnect(true);
+      };
       const dropSockets = (memberId: string): void => {
-        const mine = [...io.sockets.sockets.values()].filter((s) => memberOf(s)?.id === memberId);
-        for (const socket of mine) {
+        for (const socket of socketsOfMember(memberId)) {
           bindings.delete(socket.id);
           socket.disconnect(true);
         }
@@ -323,7 +345,17 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         syncConnectedPlayers();
       };
-      if (await handleAuthRoute(req, res, url.pathname, auth, allowIp, dropSockets)) return;
+      const handled = await handleAuthRoute(
+        req,
+        res,
+        url.pathname,
+        auth,
+        allowIp,
+        dropSockets,
+        kickSockets,
+        consumeLogin,
+      );
+      if (handled) return;
     }
     if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
       // With auth, the group comes from the session; open mode (dev/tests) reads ?group=.
@@ -805,6 +837,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const sweepTimer = setInterval(() => {
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
+    // shortcut: a flood of made-up names clears every limit; per-IP limits still hold then
+    if (loginBuckets.size > MAX_LOGIN_BUCKETS) loginBuckets.clear();
     for (const roomId of unremoved) void forget(roomId);
     const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
     const swept = manager.sweepIdle();

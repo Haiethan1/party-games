@@ -24,16 +24,18 @@ docker compose up --build
 
 ## Invite login (groups and accounts)
 
-The server runs with `REQUIRE_AUTH=1` by default in Compose and Kubernetes: every socket and the leaderboard need a session. Accounts are made by redeeming an invite link, and points are tracked per account inside a group.
+The server runs with `REQUIRE_AUTH=1` by default in Compose and Kubernetes: every socket and the leaderboard need a session. Accounts are made by redeeming an invite link and picking a username and password, and points are tracked per account inside a group.
 
 ```bash
 # First group + first invite (needs the stack running; prints "invite path: /join/<token>")
 docker compose exec server node --import tsx src/createGroup.ts "Friends"
-# Open http://localhost:8080/join/<token>, pick a name. Logged-in members can mint more invites in the app.
+# Open http://localhost:8080/join/<token>, pick a username and password. Logged-in members can mint more invites in the app.
 ```
 
 - Invites last 7 days and work 10 times. Only hashes of invites and session tokens are stored.
-- A session lives in the browser (localStorage) and expires after 90 days without use. Logging out ends it on the server. There is no password reset: after logout, expiry or a lost browser, you need a new invite, which makes a new account. Names need not be unique, so you can reuse yours; the old account's points stay on the leaderboard.
+- A session lives in the browser (localStorage) and expires after 90 days without use. Logging out ends it on the server. Log in again with the username and password; one login is active per account, so logging in on another device logs out the first.
+- Usernames are unique, ignoring case. Passwords are 8-128 characters and stored only as salted scrypt hashes. Guesses are limited per address and per username (10, then one a minute).
+- Forgotten password: `docker compose exec server node --import tsx src/resetPassword.ts "Username"` prints a temporary one, which the player changes in the app.
 - `REQUIRE_AUTH=0` (Compose) gives the old open mode for throwaway dev. Never expose open mode publicly.
 - **Do not publish through any public tunnel (Cloudflare, Tailscale Funnel) unless `REQUIRE_AUTH=1`.**
 

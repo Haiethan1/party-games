@@ -21,6 +21,8 @@ async function waitFor(pred: () => boolean, ms = 3000): Promise<void> {
   }
 }
 
+const PASSWORD = 'correct horse';
+
 describe('invite login on the server', () => {
   const servers: ServerInstance[] = [];
   const sockets: ClientSocket[] = [];
@@ -38,12 +40,17 @@ describe('invite login on the server', () => {
     servers.push(srv);
     return { srv, auth, ledger, base: url(srv) };
   }
-  const redeem = async (base: string, invite: string, name: string) =>
-    await fetch(`${base}/api/auth/redeem`, {
+  const post = async (url: string, body: unknown, token?: string) =>
+    await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ invite, name }),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token !== undefined ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
     });
+  const redeem = async (base: string, invite: string, name: string) =>
+    await post(`${base}/api/auth/redeem`, { invite, name, password: PASSWORD });
   async function connectAs(base: string, token: string | undefined): Promise<ClientSocket> {
     const socket = createClient(base, {
       transports: ['websocket'],
@@ -73,9 +80,49 @@ describe('invite login on the server', () => {
     expect((await redeem(base, 'bad', 'A')).status).toBe(401);
     expect((await redeem(base, invite, '')).status).toBe(400);
     expect((await redeem(base, invite, 'Ann')).status).toBe(200);
-    expect((await redeem(base, invite, 'ann')).status).toBe(200);
+    expect((await redeem(base, invite, 'ann')).status).toBe(409);
+    const weak = { invite, name: 'Bea', password: 'short' };
+    expect((await post(`${base}/api/auth/redeem`, weak)).status).toBe(400);
     const junk = await fetch(`${base}/api/auth/redeem`, { method: 'POST', body: '{not json' });
     expect(junk.status).toBe(400);
+  });
+
+  it('logs in by name, limits guesses per account and changes the password', async () => {
+    const { base, auth } = await boot();
+    const { invite } = await auth.createGroup('G');
+    await redeem(base, invite, 'Ann');
+    const login = (name: string, password: string) =>
+      post(`${base}/api/auth/login`, { name, password });
+    const ok = await login('ann', PASSWORD);
+    expect(ok.status).toBe(200);
+    const { token } = (await ok.json()) as { token: string };
+    const change = { current: PASSWORD, next: 'battery staple' };
+    expect((await post(`${base}/api/auth/password`, change)).status).toBe(401);
+    const malformed = await post(`${base}/api/auth/password`, { current: 1 }, token);
+    expect(malformed.status).toBe(400);
+    expect((await post(`${base}/api/auth/password`, change, token)).status).toBe(200);
+    expect((await login('Ann', PASSWORD)).status).toBe(401);
+    expect((await post(`${base}/api/auth/login`, { name: 'Ann' })).status).toBe(400);
+    // Ann's burst of 10 is shared by every spelling of the name; three are spent above.
+    for (let i = 0; i < 7; i++) expect((await login(' ANN ', 'wrong horse')).status).toBe(401);
+    expect((await login('Ann', 'battery staple')).status).toBe(429);
+    expect((await login('Someone else', 'wrong horse')).status).toBe(401);
+  });
+
+  it('logging in again disconnects the old device but keeps its seat in the room', async () => {
+    const { base, auth, srv } = await boot();
+    const { invite } = await auth.createGroup('G');
+    const { token } = (await (await redeem(base, invite, 'Ann')).json()) as { token: string };
+    const old = await connectAs(base, token);
+    const created = await emit<{ ok: true; code: string }>(old, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    const dropped = new Promise<string>((resolve) => old.once('disconnect', resolve));
+    await post(`${base}/api/auth/login`, { name: 'Ann', password: PASSWORD });
+    expect(await dropped).toBe('io server disconnect');
+    expect(srv.manager.lobbyInfo(created.code).players).toHaveLength(1);
+    await expect(connectAs(base, token)).rejects.toThrow('unauthorized');
   });
 
   it('members of another group cannot see or join a room; settlement uses member accounts', async () => {
