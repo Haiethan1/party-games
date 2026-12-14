@@ -33,6 +33,10 @@ export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
 const IP_RATE_LIMIT_CAPACITY = 30;
 const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
+// Password guesses per username: a burst of 10, then one a minute.
+const LOGIN_RATE_LIMIT_CAPACITY = 10;
+const LOGIN_RATE_LIMIT_REFILL_PER_SEC = 1 / 60;
+const MAX_LOGIN_BUCKETS = 10_000;
 
 export interface CreateServerOptions {
   port?: number | undefined;
@@ -209,6 +213,20 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
   const consumeIp = (socket: Socket): boolean =>
     consumeIpKey(socket.handshake.headers, socket.handshake.address);
+  const loginBuckets = new Map<string, TokenBucket>();
+  const consumeLogin = (name: string): boolean => {
+    const key = name.trim().toLowerCase().slice(0, 64);
+    let b = loginBuckets.get(key);
+    if (!b) {
+      b = new TokenBucket({
+        capacity: LOGIN_RATE_LIMIT_CAPACITY,
+        refillPerSec: LOGIN_RATE_LIMIT_REFILL_PER_SEC,
+        now,
+      });
+      loginBuckets.set(key, b);
+    }
+    return b.consume();
+  };
   telemetry.observeActiveRooms(() => manager.activeRoomCount);
   const syncConnectedPlayers = (): void => {
     telemetry.setConnectedPlayers(manager.connectedPlayerCount);
@@ -323,7 +341,16 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         syncConnectedPlayers();
       };
-      if (await handleAuthRoute(req, res, url.pathname, auth, allowIp, dropSockets)) return;
+      const handled = await handleAuthRoute(
+        req,
+        res,
+        url.pathname,
+        auth,
+        allowIp,
+        dropSockets,
+        consumeLogin,
+      );
+      if (handled) return;
     }
     if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
       // With auth, the group comes from the session; open mode (dev/tests) reads ?group=.
@@ -805,6 +832,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const sweepTimer = setInterval(() => {
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
+    // shortcut: a flood of made-up names clears every limit; per-IP limits still hold then
+    if (loginBuckets.size > MAX_LOGIN_BUCKETS) loginBuckets.clear();
     for (const roomId of unremoved) void forget(roomId);
     const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
     const swept = manager.sweepIdle();

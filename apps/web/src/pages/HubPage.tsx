@@ -12,8 +12,10 @@ import {
 } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
+import { LoginForm } from '../components/LoginForm.js';
 import {
   AuthApiError,
+  changePassword,
   clearSession,
   createInvite,
   fetchAuthConfig,
@@ -31,6 +33,8 @@ import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 24;
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
 type SelectableGameId = 'challenge24' | 'thirteen';
 type AuthStatus = 'loading' | 'open' | 'invite-needed' | 'authenticated' | 'unreachable';
 
@@ -55,6 +59,13 @@ export function HubPage() {
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+
   const [selectedGame, setSelectedGame] = useState<SelectableGameId>('challenge24');
   const [name, setName] = useState<string>(() => loadSeat()?.name ?? '');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
@@ -65,6 +76,33 @@ export function HubPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
+
+  const loadLeaderboard = async (token: string, isActive: () => boolean = () => true) => {
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    try {
+      const rows = await fetchLeaderboard(token);
+      if (!isActive()) {
+        return;
+      }
+      setLeaderboard(rows);
+    } catch (err) {
+      if (!isActive()) {
+        return;
+      }
+      if (err instanceof AuthApiError && err.status === 401) {
+        clearSession();
+        setSession(null);
+        setAuthStatus('invite-needed');
+        return;
+      }
+      setLeaderboardError('Could not load leaderboard right now.');
+    } finally {
+      if (isActive()) {
+        setLeaderboardLoading(false);
+      }
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -121,31 +159,7 @@ export function HubPage() {
 
       setSession(activeSession);
       setAuthStatus('authenticated');
-
-      setLeaderboardLoading(true);
-      setLeaderboardError(null);
-      try {
-        const rows = await fetchLeaderboard(activeSession.token);
-        if (!active) {
-          return;
-        }
-        setLeaderboard(rows);
-      } catch (err) {
-        if (!active) {
-          return;
-        }
-        if (err instanceof AuthApiError && err.status === 401) {
-          clearSession();
-          setSession(null);
-          setAuthStatus('invite-needed');
-          return;
-        }
-        setLeaderboardError('Could not load leaderboard right now.');
-      } finally {
-        if (active) {
-          setLeaderboardLoading(false);
-        }
-      }
+      await loadLeaderboard(activeSession.token, () => active);
     }
 
     void initAuth();
@@ -231,13 +245,52 @@ export function HubPage() {
     void navigate(`/r/${ack.code}`);
   };
 
+  const handleLoginSuccess = (nextSession: AuthSession) => {
+    setSession(nextSession);
+    setAuthStatus('authenticated');
+    refreshSocketAuth();
+    void loadLeaderboard(nextSession.token);
+  };
+
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!session) {
+      return;
+    }
+    setPasswordError(null);
+    setPasswordChanged(false);
+
+    if (currentPassword.length === 0) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > MAX_PASSWORD_LENGTH) {
+      setPasswordError(
+        `Password must be ${MIN_PASSWORD_LENGTH}-${MAX_PASSWORD_LENGTH} characters.`,
+      );
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await changePassword(session.token, currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setShowChangePassword(false);
+      setPasswordChanged(true);
+    } catch (err) {
+      if (err instanceof AuthApiError) {
+        setPasswordError(formatAuthError(err.code, err.message));
+      } else {
+        setPasswordError('Could not change password. Check your connection and try again.');
+      }
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
   const handleLogout = async () => {
-    if (
-      !session ||
-      !window.confirm(
-        `Log out? You cannot get back into "${session.member.name}". To play again you need a new invite, which starts a new account at 0 points.`,
-      )
-    ) {
+    if (!session) {
       return;
     }
     setFormError(null);
@@ -250,6 +303,11 @@ export function HubPage() {
     clearSeat();
     clearSession();
     setSession(null);
+    setShowChangePassword(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setPasswordError(null);
+    setPasswordChanged(false);
     setAuthStatus('invite-needed');
     refreshSocketAuth();
   };
@@ -320,12 +378,13 @@ export function HubPage() {
             Log in
           </Badge>
           <h2 className="font-display text-2xl font-bold text-[#eef0ff]">Home</h2>
+          <LoginForm onSuccess={handleLoginSuccess} />
           <p className="text-base font-medium text-[#eef0ff]">
             You need an invite link from a friend
           </p>
           <p className="text-sm leading-relaxed text-[#9aa3c7]">
-            Log in by opening an invite link from a friend. Ask someone in your group to tap Invite
-            a friend and send you their link.
+            To create an account, ask someone in your group to tap Invite a friend and send you
+            their link.
           </p>
         </Panel>
       ) : (
@@ -429,14 +488,74 @@ export function HubPage() {
                   </Button>
                 </div>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void handleLogout()}
-                  className="self-start"
-                >
-                  Log out
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setShowChangePassword((prev) => !prev);
+                      setPasswordError(null);
+                      setPasswordChanged(false);
+                    }}
+                  >
+                    Change password
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => void handleLogout()}>
+                    Log out
+                  </Button>
+                </div>
+
+                {passwordChanged ? (
+                  <p className="text-xs font-medium text-[#35c48b]">Password changed.</p>
+                ) : null}
+
+                {showChangePassword ? (
+                  <form
+                    onSubmit={(e) => void handleChangePassword(e)}
+                    className="flex flex-col gap-3 rounded-[12px] border border-white/10 bg-[#171a2b]/80 p-3"
+                  >
+                    <TextField
+                      label="Current password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      disabled={savingPassword}
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value);
+                        if (passwordError) setPasswordError(null);
+                      }}
+                    />
+                    <TextField
+                      label="New password"
+                      type="password"
+                      autoComplete="new-password"
+                      maxLength={MAX_PASSWORD_LENGTH}
+                      value={newPassword}
+                      disabled={savingPassword}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value);
+                        if (passwordError) setPasswordError(null);
+                      }}
+                    />
+                    {passwordError ? (
+                      <p
+                        role="alert"
+                        className="rounded-[12px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-3 py-2 text-xs font-medium text-[#ff9ead]"
+                      >
+                        {passwordError}
+                      </p>
+                    ) : null}
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      loading={savingPassword}
+                      className="self-start"
+                    >
+                      Save password
+                    </Button>
+                  </form>
+                ) : null}
 
                 {inviteError ? (
                   <p

@@ -40,7 +40,24 @@ export async function memberFromRequest(
 
 const AUTH_STATUS: Record<AuthError['code'], number> = {
   'invalid-invite': 401,
+  'invalid-login': 401,
   'invalid-name': 400,
+  'weak-password': 400,
+  'name-taken': 409,
+};
+
+/** Runs an auth call, answering AuthErrors with their status. */
+async function reply(res: ServerResponse, call: () => Promise<unknown>): Promise<void> {
+  try {
+    sendJson(res, 200, await call());
+  } catch (err) {
+    if (!(err instanceof AuthError)) throw err;
+    sendJson(res, AUTH_STATUS[err.code], { error: { code: err.code, message: err.message } });
+  }
+}
+
+const tooMany = (res: ServerResponse): void => {
+  sendJson(res, 429, { error: { code: 'rate-limited', message: 'Too many attempts' } });
 };
 
 /** Handles /api/auth/*; returns false when the path is not an auth route. */
@@ -51,25 +68,57 @@ export async function handleAuthRoute(
   auth: AuthService,
   allowIp: () => boolean,
   dropSockets: (memberId: string) => void,
+  /** Per-account limit on password guesses, whatever address they come from. */
+  allowName: (name: string) => boolean,
 ): Promise<boolean> {
   if (req.method === 'POST' && pathname === '/api/auth/redeem') {
     if (!allowIp()) {
-      sendJson(res, 429, { error: { code: 'rate-limited', message: 'Too many attempts' } });
+      tooMany(res);
       return true;
     }
     const body = await readJsonBody(req);
-    if (body === null || typeof body['invite'] !== 'string' || typeof body['name'] !== 'string') {
+    const { invite, name, password } = body ?? {};
+    if (typeof invite !== 'string' || typeof name !== 'string' || typeof password !== 'string') {
       sendJson(res, 400, {
-        error: { code: 'invalid-payload', message: 'invite and name required' },
+        error: { code: 'invalid-payload', message: 'invite, name and password required' },
       });
       return true;
     }
-    try {
-      sendJson(res, 200, await auth.redeem(body['invite'], body['name']));
-    } catch (err) {
-      if (!(err instanceof AuthError)) throw err;
-      sendJson(res, AUTH_STATUS[err.code], { error: { code: err.code, message: err.message } });
+    await reply(res, () => auth.redeem(invite, name, password));
+    return true;
+  }
+  if (req.method === 'POST' && pathname === '/api/auth/login') {
+    if (!allowIp()) {
+      tooMany(res);
+      return true;
     }
+    const body = await readJsonBody(req);
+    const { name, password } = body ?? {};
+    if (typeof name !== 'string' || typeof password !== 'string') {
+      sendJson(res, 400, {
+        error: { code: 'invalid-payload', message: 'name and password required' },
+      });
+      return true;
+    }
+    if (!allowName(name)) tooMany(res);
+    else await reply(res, () => auth.login(name, password));
+    return true;
+  }
+  if (req.method === 'POST' && pathname === '/api/auth/password') {
+    const member = await memberFromRequest(auth, req);
+    if (!member) {
+      sendJson(res, 401, { error: { code: 'unauthorized', message: 'Not logged in' } });
+      return true;
+    }
+    if (!allowIp() || !allowName(member.name)) {
+      tooMany(res);
+      return true;
+    }
+    const body = await readJsonBody(req);
+    await reply(res, async () => {
+      await auth.changePassword(member.id, body?.['current'], body?.['next']);
+      return { ok: true };
+    });
     return true;
   }
   if (req.method === 'GET' && pathname === '/api/auth/me') {

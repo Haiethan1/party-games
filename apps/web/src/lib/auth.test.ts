@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AuthApiError,
   SESSION_STORAGE_KEY,
+  changePassword,
   clearSession,
   createInvite,
   fetchAuthConfig,
@@ -10,6 +11,7 @@ import {
   fetchMe,
   formatAuthError,
   loadSession,
+  login,
   redeemInvite,
   saveSession,
   type AuthSession,
@@ -88,14 +90,14 @@ describe('auth API client', () => {
     expect(await fetchAuthConfig()).toEqual({ required: false });
   });
 
-  it('redeemInvite posts invite and name and returns session on 200', async () => {
+  it('redeemInvite posts invite, name, and password and returns session on 200', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION));
-    const res = await redeemInvite('inv-1', 'Alice');
+    const res = await redeemInvite('inv-1', 'Alice', 'secret123');
     expect(res).toEqual(SAMPLE_SESSION);
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/redeem', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ invite: 'inv-1', name: 'Alice' }),
+      body: JSON.stringify({ invite: 'inv-1', name: 'Alice', password: 'secret123' }),
     });
   });
 
@@ -104,11 +106,57 @@ describe('auth API client', () => {
       jsonResponse({ error: { code: 'name-taken', message: 'Name already in use' } }, 409),
     );
 
-    await expect(redeemInvite('inv-1', 'Alice')).rejects.toMatchObject({
+    await expect(redeemInvite('inv-1', 'Alice', 'secret123')).rejects.toMatchObject({
       name: 'AuthApiError',
       code: 'name-taken',
       status: 409,
       message: 'Name already in use',
+    });
+  });
+
+  it('login posts name and password and returns session on 200', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION));
+    const res = await login('Alice', 'secret123');
+    expect(res).toEqual(SAMPLE_SESSION);
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Alice', password: 'secret123' }),
+    });
+  });
+
+  it('login throws AuthApiError on 401', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { code: 'invalid-login', message: 'Bad credentials' } }, 401),
+    );
+    await expect(login('Alice', 'wrong')).rejects.toMatchObject({
+      name: 'AuthApiError',
+      code: 'invalid-login',
+      status: 401,
+    });
+  });
+
+  it('changePassword posts current and next with Bearer token', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true }));
+    await changePassword('tok-abc', 'oldpass12', 'newpass34');
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer tok-abc',
+      },
+      body: JSON.stringify({ current: 'oldpass12', next: 'newpass34' }),
+    });
+  });
+
+  it('changePassword throws AuthApiError on failure', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { code: 'weak-password', message: 'Too common' } }, 400),
+    );
+    await expect(changePassword('tok-abc', 'oldpass12', 'password')).rejects.toMatchObject({
+      name: 'AuthApiError',
+      code: 'weak-password',
+      message: 'Too common',
     });
   });
 
@@ -152,6 +200,10 @@ describe('auth API client', () => {
   it('formatAuthError returns friendly messages for known error codes', () => {
     expect(formatAuthError('invalid-invite')).toMatch(/invalid or has expired/i);
     expect(formatAuthError('invalid-name')).toMatch(/1-24/);
+    expect(formatAuthError('name-taken')).toBe('That username is taken. Pick another.');
+    expect(formatAuthError('invalid-login')).toBe('Wrong username or password.');
+    expect(formatAuthError('weak-password', 'Password is too short')).toBe('Password is too short');
+    expect(formatAuthError('unauthorized')).toBe('Your session has expired. Log in again.');
     expect(formatAuthError('rate-limited')).toMatch(/too many attempts/i);
     expect(formatAuthError('other', 'Fallback')).toBe('Fallback');
   });

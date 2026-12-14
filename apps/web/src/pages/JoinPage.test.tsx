@@ -63,7 +63,14 @@ describe('JoinPage', () => {
 
     renderJoinPage('/join/inv-123');
 
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    const usernameField = screen.getByLabelText('Username');
+    const passwordField = screen.getByLabelText('Password');
+    expect(usernameField).toHaveAttribute('autocomplete', 'username');
+    expect(passwordField).toHaveAttribute('type', 'password');
+    expect(passwordField).toHaveAttribute('autocomplete', 'new-password');
+
+    fireEvent.change(usernameField, { target: { value: 'Alice' } });
+    fireEvent.change(passwordField, { target: { value: ' secret12 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
 
     await waitFor(() => {
@@ -73,7 +80,7 @@ describe('JoinPage', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/redeem', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ invite: 'inv-123', name: 'Alice' }),
+      body: JSON.stringify({ invite: 'inv-123', name: 'Alice', password: ' secret12 ' }),
     });
     expect(loadSession()).toEqual(session);
     expect(refreshSocketAuthMock).toHaveBeenCalledTimes(1);
@@ -88,7 +95,8 @@ describe('JoinPage', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(session));
     renderJoinPage('/join/inv-123?room=abcd');
 
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
 
     expect(await screen.findByText('Room page')).toBeInTheDocument();
@@ -107,23 +115,32 @@ describe('JoinPage', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(session));
     renderJoinPage('/join/inv-123?room=../x');
 
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
 
     expect(await screen.findByText('Hub home')).toBeInTheDocument();
   });
 
-  it('validates 1-24 character name before submitting', () => {
+  it('validates 1-24 character name and 8-128 character password before submitting', () => {
     renderJoinPage();
 
     fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
     expect(screen.getByRole('alert')).toHaveTextContent(/1-24 characters/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/8-128 characters/i);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([
     ['invalid-invite', 401, /invalid or has expired/i],
     ['invalid-name', 400, /1-24 characters/i],
+    ['name-taken', 409, /That username is taken\. Pick another\./i],
+    ['weak-password', 400, /Server msg/i],
     ['rate-limited', 429, /too many attempts/i],
   ])('shows friendly error message for %s', async (code, status, expected) => {
     fetchMock.mockResolvedValueOnce(
@@ -131,11 +148,27 @@ describe('JoinPage', () => {
     );
 
     renderJoinPage();
-    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Bob' } });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Bob' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '        ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join group' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(expected);
     });
+  });
+
+  it('swaps to LoginForm via "I already have an account" and navigates to ?room after login', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(session));
+    renderJoinPage('/join/inv-123?room=abcd');
+
+    fireEvent.click(screen.getByRole('button', { name: 'I already have an account' }));
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'Alice' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(await screen.findByText('Room page')).toBeInTheDocument();
+    expect(loadSession()).toEqual(session);
+    expect(refreshSocketAuthMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -14,7 +14,7 @@ Start the project. All four containers should be running; `postgres` and `server
 
 Open the logs of the `tunnel` container and find the `https://….trycloudflare.com` line. Stop that container to stop publishing.
 
-**The address changes whenever the tunnel restarts**, including a NAS reboot. Logins are saved per address, so everyone is then logged out and needs a new invite (step 4). Rejoining makes a new account: the leaderboard keeps the old account's points, but the new one starts at zero. A fixed address avoids this: use a domain with a named tunnel, or [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
+**The address changes whenever the tunnel restarts**, including a NAS reboot. Send friends the new link; they log in with the same username and password and keep their points. An invite link made with the old address still works if you swap in the new address.
 
 ## 4. Invite people
 
@@ -24,7 +24,13 @@ Open a terminal in the `server` container and run:
 node --import tsx src/createGroup.ts "Friends"
 ```
 
-Open `<your address>/join/<token>`, pick a name, then invite the others from inside the app. Run the same command, with the same group name, to get a new invite later.
+Open `<your address>/join/<token>`, pick a username and password, then invite the others from inside the app. Run the same command, with the same group name, to get a new invite later.
+
+If someone forgets their password, this prints a temporary one for them to change in the app:
+
+```sh
+node --import tsx src/resetPassword.ts "Username"
+```
 
 ## 5. Check it from a phone
 

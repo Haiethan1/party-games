@@ -1,7 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { SqlExecutor } from '../ledger/types.js';
+import {
+  MAX_PASSWORD_LENGTH,
+  hashPassword,
+  isAcceptablePassword,
+  verifyPassword,
+} from './password.js';
 
-export type AuthErrorCode = 'invalid-invite' | 'invalid-name';
+export type AuthErrorCode =
+  'invalid-invite' | 'invalid-name' | 'name-taken' | 'weak-password' | 'invalid-login';
 
 export class AuthError extends Error {
   constructor(
@@ -42,9 +49,20 @@ export function normalizeMemberName(raw: unknown): string {
   return name;
 }
 
+const weakPassword = (): AuthError =>
+  new AuthError(
+    'weak-password',
+    'Password must be 8-128 characters, not your name or a very common one',
+  );
+const invalidLogin = (): AuthError => new AuthError('invalid-login', 'Wrong username or password');
+const nameTaken = (): AuthError => new AuthError('name-taken', 'That username is taken');
+
+/** Hashed against when no account matches, so a missing name takes as long as a wrong password. */
+let decoyHash: Promise<string> | undefined;
+
 /**
- * Invite-link accounts. Tokens are random 256-bit values; only their SHA-256 is stored,
- * so a database leak does not yield usable sessions or invites.
+ * Invite-link accounts with a password. Tokens are random 256-bit values; only their SHA-256 is stored,
+ * so a database leak does not yield usable sessions or invites. Passwords are salted scrypt hashes.
  */
 export class AuthService {
   constructor(
@@ -71,14 +89,20 @@ export class AuthService {
   }
 
   /** Spends one invite use and creates the member; both succeed or neither does. */
-  async redeem(invite: string, rawName: string): Promise<{ token: string; member: Member }> {
+  async redeem(
+    invite: string,
+    rawName: string,
+    password: string,
+  ): Promise<{ token: string; member: Member }> {
     const name = normalizeMemberName(rawName);
+    if (!isAcceptablePassword(password, name)) throw weakPassword();
     if (typeof invite !== 'string' || invite.length === 0 || invite.length > 128) {
       throw new AuthError('invalid-invite', 'Invite is invalid or expired');
     }
     const token = newToken();
     const id = `m_${randomUUID()}`;
-    return await this.db.transaction(async (tx) => {
+    const passwordHash = await hashPassword(password);
+    const insert = this.db.transaction(async (tx) => {
       const spent = await tx.query<{ group_id: string }>(
         `UPDATE invites SET uses = uses + 1
          WHERE token_hash = $1 AND expires_at > $2 AND uses < max_uses
@@ -88,15 +112,94 @@ export class AuthService {
       const groupId = spent.rows[0]?.group_id;
       if (groupId === undefined)
         throw new AuthError('invalid-invite', 'Invite is invalid or expired');
+      const taken = await tx.query(
+        'SELECT 1 FROM members WHERE lower(display_name) = lower($1) AND password_hash IS NOT NULL',
+        [name],
+      );
+      if (taken.rows.length > 0) throw nameTaken();
       await tx.query(
-        'INSERT INTO members (id, group_id, display_name, session_hash, session_expires_at) VALUES ($1, $2, $3, $4, $5)',
-        [id, groupId, name, hashToken(token), new Date(this.now() + SESSION_TTL_MS)],
+        'INSERT INTO members (id, group_id, display_name, session_hash, session_expires_at, password_hash) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, groupId, name, hashToken(token), new Date(this.now() + SESSION_TTL_MS), passwordHash],
       );
       const g = await tx.query<{ name: string }>('SELECT name FROM groups WHERE id = $1', [
         groupId,
       ]);
       return { token, member: { id, name, groupId, groupName: g.rows[0]?.name ?? '' } };
     });
+    try {
+      return await insert;
+    } catch (err) {
+      // Two sign-ups racing for a name: the unique index catches the loser.
+      if ((err as { code?: unknown }).code === '23505') throw nameTaken();
+      throw err;
+    }
+  }
+
+  /**
+   * Starts a new session for an existing account.
+   * shortcut: one session per member, so this logs out other devices; add a sessions table if that annoys.
+   */
+  async login(rawName: unknown, password: unknown): Promise<{ token: string; member: Member }> {
+    if (typeof rawName !== 'string' || typeof password !== 'string') throw invalidLogin();
+    if (password.length > MAX_PASSWORD_LENGTH) throw invalidLogin();
+    const found = await this.db.query<{
+      id: string;
+      display_name: string;
+      group_id: string;
+      gname: string;
+      password_hash: string;
+    }>(
+      `SELECT m.id, m.display_name, m.group_id, g.name AS gname, m.password_hash
+       FROM members m JOIN groups g ON g.id = m.group_id
+       WHERE lower(m.display_name) = lower($1) AND m.password_hash IS NOT NULL`,
+      [rawName.trim()],
+    );
+    const row = found.rows[0];
+    decoyHash ??= hashPassword(newToken());
+    const ok = await verifyPassword(password, row?.password_hash ?? (await decoyHash));
+    if (!row || !ok) throw invalidLogin();
+    const token = newToken();
+    await this.db.query(
+      'UPDATE members SET session_hash = $2, session_expires_at = $3 WHERE id = $1',
+      [row.id, hashToken(token), new Date(this.now() + SESSION_TTL_MS)],
+    );
+    return {
+      token,
+      member: { id: row.id, name: row.display_name, groupId: row.group_id, groupName: row.gname },
+    };
+  }
+
+  /** Replaces the password of a logged-in member who knows the current one. */
+  async changePassword(memberId: string, current: unknown, next: unknown): Promise<void> {
+    const found = await this.db.query<{ display_name: string; password_hash: string | null }>(
+      'SELECT display_name, password_hash FROM members WHERE id = $1',
+      [memberId],
+    );
+    const row = found.rows[0];
+    if (
+      !row?.password_hash ||
+      typeof current !== 'string' ||
+      current.length > MAX_PASSWORD_LENGTH ||
+      !(await verifyPassword(current, row.password_hash))
+    ) {
+      throw invalidLogin();
+    }
+    if (!isAcceptablePassword(next, row.display_name)) throw weakPassword();
+    await this.db.query('UPDATE members SET password_hash = $2 WHERE id = $1', [
+      memberId,
+      await hashPassword(next),
+    ]);
+  }
+
+  /** Admin reset from the server shell: a random temporary password, and the session ends. */
+  async resetPassword(name: string): Promise<string | null> {
+    const password = randomBytes(12).toString('base64url');
+    const res = await this.db.query(
+      `UPDATE members SET password_hash = $2, session_expires_at = $3
+       WHERE lower(display_name) = lower($1) AND password_hash IS NOT NULL RETURNING id`,
+      [name.trim(), await hashPassword(password), new Date(0)],
+    );
+    return res.rows.length > 0 ? password : null;
   }
 
   /** Resolves a live session and renews its idle expiry. */
