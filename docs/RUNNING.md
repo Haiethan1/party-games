@@ -35,7 +35,7 @@ docker compose exec server node --import tsx src/createGroup.ts "Friends"
 - Invites last 7 days and work 10 times. Only hashes of invites and session tokens are stored.
 - A session lives in the browser (localStorage) and expires after 90 days without use. Logging out ends it on the server. There is no password reset: after logout, expiry or a lost browser, you need a new invite, which makes a new account. Names need not be unique, so you can reuse yours; the old account's points stay on the leaderboard.
 - `REQUIRE_AUTH=0` (Compose) gives the old open mode for throwaway dev. Never expose open mode publicly.
-- **Do not enable Tailscale Funnel unless `REQUIRE_AUTH=1`.**
+- **Do not publish through any public tunnel (Cloudflare, Tailscale Funnel) unless `REQUIRE_AUTH=1`.**
 
 ## Tailnet-only exposure (Tailscale Serve)
 
@@ -47,7 +47,7 @@ tailscale serve --bg 8080
 
 Set `ALLOWED_ORIGINS` in `.env` to your tailnet origin (for example `https://your-host.tailnet.ts.net`) before restarting Compose.
 
-> To publish to the internet with Funnel, follow [NAS.md](NAS.md). Funnel requires `REQUIRE_AUTH=1` (the Compose default).
+> To publish to the internet with a Cloudflare quick tunnel, follow [NAS.md](NAS.md). It requires `REQUIRE_AUTH=1` (the Compose default).
 
 ## Multi-arch builds
 
