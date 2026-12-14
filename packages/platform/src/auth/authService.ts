@@ -101,6 +101,14 @@ export class AuthService {
     }
     const token = newToken();
     const id = `m_${randomUUID()}`;
+    // Check the invite before the costly hash; the transaction below is what spends it.
+    const usable = await this.db.query(
+      'SELECT 1 FROM invites WHERE token_hash = $1 AND expires_at > $2 AND uses < max_uses',
+      [hashToken(invite), new Date(this.now())],
+    );
+    if (usable.rows.length === 0) {
+      throw new AuthError('invalid-invite', 'Invite is invalid or expired');
+    }
     const passwordHash = await hashPassword(password);
     const insert = this.db.transaction(async (tx) => {
       const spent = await tx.query<{ group_id: string }>(

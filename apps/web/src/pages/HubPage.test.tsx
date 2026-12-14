@@ -258,6 +258,24 @@ describe('HubPage auth modes', () => {
     expect(loadSession()).not.toBeNull();
   });
 
+  it('shows the log-in card when the session is over at password change', async () => {
+    saveSession(SAMPLE_SESSION);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ required: true }))
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized' } }, 401));
+    renderHubPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'oldpass12' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpass34' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(loadSession()).toBeNull();
+  });
+
   it('allows changing password when logged in', async () => {
     saveSession(SAMPLE_SESSION);
     fetchMock

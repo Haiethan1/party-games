@@ -98,6 +98,8 @@ describe('invite login on the server', () => {
     const { token } = (await ok.json()) as { token: string };
     const change = { current: PASSWORD, next: 'battery staple' };
     expect((await post(`${base}/api/auth/password`, change)).status).toBe(401);
+    const malformed = await post(`${base}/api/auth/password`, { current: 1 }, token);
+    expect(malformed.status).toBe(400);
     expect((await post(`${base}/api/auth/password`, change, token)).status).toBe(200);
     expect((await login('Ann', PASSWORD)).status).toBe(401);
     expect((await post(`${base}/api/auth/login`, { name: 'Ann' })).status).toBe(400);

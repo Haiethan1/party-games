@@ -279,7 +279,12 @@ export function HubPage() {
       setShowChangePassword(false);
       setPasswordChanged(true);
     } catch (err) {
-      if (err instanceof AuthApiError) {
+      if (err instanceof AuthApiError && err.code === 'unauthorized') {
+        clearSession();
+        setSession(null);
+        setShowChangePassword(false);
+        setAuthStatus('invite-needed');
+      } else if (err instanceof AuthApiError) {
         setPasswordError(formatAuthError(err.code, err.message));
       } else {
         setPasswordError('Could not change password. Check your connection and try again.');

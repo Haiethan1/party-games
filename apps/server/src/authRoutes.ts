@@ -113,18 +113,29 @@ export async function handleAuthRoute(
     return true;
   }
   if (req.method === 'POST' && pathname === '/api/auth/password') {
+    if (!allowIp()) {
+      tooMany(res);
+      return true;
+    }
     const member = await memberFromRequest(auth, req);
     if (!member) {
       sendJson(res, 401, { error: { code: 'unauthorized', message: 'Not logged in' } });
       return true;
     }
-    if (!allowIp() || !allowName(member.name)) {
+    const body = await readJsonBody(req);
+    const { current, next } = body ?? {};
+    if (typeof current !== 'string' || typeof next !== 'string') {
+      sendJson(res, 400, {
+        error: { code: 'invalid-payload', message: 'current and next required' },
+      });
+      return true;
+    }
+    if (!allowName(member.name)) {
       tooMany(res);
       return true;
     }
-    const body = await readJsonBody(req);
     await reply(res, async () => {
-      await auth.changePassword(member.id, body?.['current'], body?.['next']);
+      await auth.changePassword(member.id, current, next);
       return { ok: true };
     });
     return true;
