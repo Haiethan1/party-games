@@ -805,3 +805,30 @@ describe('cancelling a running game', () => {
     }
   });
 });
+
+describe('kicking a player', () => {
+  it('sends the kicked player home and keeps non-hosts from kicking', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const { code } = await ask<{ code: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+      });
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      const sentHome = new Promise<void>((resolve) => ben!.once('room:left', () => resolve()));
+      const denied = await ask<{ ok: boolean }>(ben, 'room:kick', { playerId: 'p1' });
+      expect(denied.ok).toBe(false);
+      expect(await ask(ann, 'room:kick', { playerId: 'p2' })).toEqual({ ok: true });
+      await sentHome;
+      expect(srv.manager.lobbyInfo(code).players).toHaveLength(1);
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  });
+});

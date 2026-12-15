@@ -448,6 +448,16 @@ export function RoomPage() {
     }
   };
 
+  const handleKick = async (targetId: string) => {
+    setBotError(null);
+    setBotBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:kick', { playerId: targetId });
+    setBotBusy(false);
+    if (!ack.ok) {
+      setBotError(formatServerError(ack.error));
+    }
+  };
+
   const handleShuffleSeats = async () => {
     setSeatError(null);
     setSeatBusy(true);
@@ -673,6 +683,7 @@ export function RoomPage() {
             startError={startError}
             onAddBot={() => void handleAddBot()}
             onRemoveBot={(id) => void handleRemoveBot(id)}
+            onKick={(id) => void handleKick(id)}
             botBusy={botBusy}
             botError={botError}
             onShuffleSeats={() => void handleShuffleSeats()}
