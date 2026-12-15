@@ -1,5 +1,4 @@
 import { io, type Socket } from 'socket.io-client';
-import { loadSession } from './auth.js';
 
 export interface AckError {
   ok: false;
@@ -22,17 +21,13 @@ export function getServerUrl(): string | undefined {
 }
 
 /** Create a Socket.IO client configured for automatic reconnection. */
-export function createGameSocket(
-  url = getServerUrl(),
-  token: string | undefined = loadSession()?.token,
-): Socket {
+export function createGameSocket(url = getServerUrl()): Socket {
   const opts = {
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 500,
     reconnectionDelayMax: 3000,
-    ...(token ? { auth: { token } } : {}),
   };
   return url !== undefined ? io(url, opts) : io(opts);
 }

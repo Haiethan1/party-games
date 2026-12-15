@@ -7,7 +7,7 @@ Load tests use [k6](https://k6.io/) against an isolated Docker Compose project (
 Start the isolated stack with auth disabled:
 
 ```sh
-POSTGRES_PASSWORD=loadtest REQUIRE_AUTH=0 docker compose -p pg-load up -d --build postgres server
+POSTGRES_PASSWORD=loadtest docker compose -p pg-load up -d --build postgres server
 ```
 
 Run the Challenge 24 load test (`load/challenge24.js`):

@@ -9,15 +9,11 @@ import {
   RoomError,
   RoomManager,
   TokenBucket,
-  type AuthService,
   type GameLog,
-  type Member,
-  type SeatIdentity,
   type SubmitResult,
   type PluginRegistry,
 } from '@party-games/platform';
 import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
-import { handleAuthRoute, sendJson } from './authRoutes.js';
 import { createLogger, type Logger } from './log.js';
 import { defaultRegistry } from './registry.js';
 import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
@@ -30,10 +26,6 @@ export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
 const IP_RATE_LIMIT_CAPACITY = 30;
 const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
-// Password guesses per username: a burst of 10, then one a minute.
-const LOGIN_RATE_LIMIT_CAPACITY = 10;
-const LOGIN_RATE_LIMIT_REFILL_PER_SEC = 1 / 60;
-const MAX_LOGIN_BUCKETS = 10_000;
 
 export interface CreateServerOptions {
   port?: number | undefined;
@@ -47,8 +39,6 @@ export interface CreateServerOptions {
   trustProxy?: boolean | undefined;
   telemetry?: ServerTelemetry | undefined;
   logger?: Logger | undefined;
-  /** When set, every socket needs an invite-login session. */
-  auth?: AuthService | undefined;
   /** When set, games in progress are logged and come back after a restart. */
   gameLog?: GameLog | undefined;
 }
@@ -111,11 +101,6 @@ function sendAck(ack: unknown, response: AckResult<Record<string, unknown>>): vo
   }
 }
 
-const memberOf = (socket: Socket): Member | undefined =>
-  socket.data['member'] as Member | undefined;
-const identityOf = (m: Member | undefined): SeatIdentity | undefined =>
-  m ? { accountId: m.id, groupId: m.groupId } : undefined;
-
 /** Creates and starts the Socket.IO room server. */
 export async function createServer(opts: CreateServerOptions = {}): Promise<ServerInstance> {
   const port = opts.port ?? 0;
@@ -128,7 +113,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   }
   const telemetry = opts.telemetry ?? createNoopTelemetry();
   const logger = opts.logger ?? createLogger();
-  const auth = opts.auth;
   const gameLog = opts.gameLog;
   // Writes run one at a time so moves are stored in the order they were applied.
   let logQueue = Promise.resolve();
@@ -191,20 +175,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
   const consumeIp = (socket: Socket): boolean =>
     consumeIpKey(socket.handshake.headers, socket.handshake.address);
-  const loginBuckets = new Map<string, TokenBucket>();
-  const consumeLogin = (name: string): boolean => {
-    const key = name.trim().toLowerCase().slice(0, 64);
-    let b = loginBuckets.get(key);
-    if (!b) {
-      b = new TokenBucket({
-        capacity: LOGIN_RATE_LIMIT_CAPACITY,
-        refillPerSec: LOGIN_RATE_LIMIT_REFILL_PER_SEC,
-        now,
-      });
-      loginBuckets.set(key, b);
-    }
-    return b.consume();
-  };
   telemetry.observeActiveRooms(() => manager.activeRoomCount);
   const syncConnectedPlayers = (): void => {
     telemetry.setConnectedPlayers(manager.connectedPlayerCount);
@@ -248,60 +218,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       res.end('Bad Request');
       return;
     }
-    if (url.pathname.startsWith('/api/')) {
-      // Cross-origin API calls (VITE_SERVER_URL setups) only for ALLOWED_ORIGINS; same-origin needs none.
-      const origin = req.headers.origin;
-      if (typeof origin === 'string' && allowedOrigins.includes(origin)) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      }
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-    }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('ok');
       return;
-    }
-    if (req.method === 'GET' && url.pathname === '/api/auth/config') {
-      sendJson(res, 200, { required: auth !== undefined });
-      return;
-    }
-    if (auth && url.pathname.startsWith('/api/auth/')) {
-      const allowIp = (): boolean => consumeIpKey(req.headers, req.socket.remoteAddress);
-      // Sockets authenticate only at connect, so a logout has to close the open ones.
-      const socketsOfMember = (memberId: string): Socket[] =>
-        [...io.sockets.sockets.values()].filter((s) => memberOf(s)?.id === memberId);
-      const kickSockets = (memberId: string): void => {
-        for (const socket of socketsOfMember(memberId)) socket.disconnect(true);
-      };
-      const dropSockets = (memberId: string): void => {
-        for (const socket of socketsOfMember(memberId)) {
-          bindings.delete(socket.id);
-          socket.disconnect(true);
-        }
-        for (const code of manager.removeMember(memberId)) {
-          if (manager.roomGameId(code)) emitRoomUpdate(code);
-          else clearBotTimer(code);
-        }
-        syncConnectedPlayers();
-      };
-      const handled = await handleAuthRoute(
-        req,
-        res,
-        url.pathname,
-        auth,
-        allowIp,
-        dropSockets,
-        kickSockets,
-        consumeLogin,
-      );
-      if (handled) return;
     }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
@@ -318,20 +238,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     ...(allowedOrigins.length > 0 ? { cors: { origin: allowedOrigins } } : {}),
   };
   const io = new SocketIOServer(httpServer, ioOptions);
-
-  if (auth) {
-    io.use((socket, next) => {
-      const handshakeAuth = socket.handshake.auth as { token?: unknown } | undefined;
-      auth
-        .authenticate(handshakeAuth?.token)
-        .then((member) => {
-          if (!member) return next(new Error('unauthorized'));
-          socket.data['member'] = member;
-          next();
-        })
-        .catch(() => next(new Error('unauthorized')));
-    });
-  }
 
   const bindings = new Map<string, SocketBinding>();
   const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -470,13 +376,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['name'] !== 'string') {
           throw new RoomError('invalid-payload', 'name must be a string');
         }
-        const member = memberOf(socket);
-        const res = manager.createRoom(
-          body['gameId'],
-          member?.name ?? body['name'],
-          body['config'],
-          identityOf(member),
-        );
+        const res = manager.createRoom(body['gameId'], body['name'], body['config']);
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
@@ -508,8 +408,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid-payload', 'name must be a string');
         }
         const normalizedCode = body['code'].trim().toUpperCase();
-        const member = memberOf(socket);
-        const res = manager.join(normalizedCode, member?.name ?? body['name'], identityOf(member));
+        const res = manager.join(normalizedCode, body['name']);
         const prev = bindings.get(socket.id);
         if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {
           detachSocket(socket, true);
@@ -536,7 +435,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['seatToken'] !== 'string') {
           throw new RoomError('invalid-payload', 'seatToken must be a string');
         }
-        const res = manager.reconnect(body['seatToken'], memberOf(socket)?.id);
+        const res = manager.reconnect(body['seatToken']);
         const prev = bindings.get(socket.id);
         const isSameSeat = prev?.code === res.code && prev?.playerId === res.playerId;
         if (!isSameSeat) {
@@ -751,8 +650,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const sweepTimer = setInterval(() => {
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
-    // shortcut: a flood of made-up names clears every limit; per-IP limits still hold then
-    if (loginBuckets.size > MAX_LOGIN_BUCKETS) loginBuckets.clear();
     for (const roomId of unremoved) void forget(roomId);
     const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
     const swept = manager.sweepIdle();

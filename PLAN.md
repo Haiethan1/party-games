@@ -17,7 +17,7 @@ Issue-per-change, branches and commits `PG-<issue>`, PRs into `develop` close th
 ## Layout
 
 ```
-packages/platform   rooms, lobby, reconnect, auth, ledger, telemetry
+packages/platform   rooms, lobby, reconnect, game log, telemetry
 packages/game-kit   shared engine primitives (Deck, TurnOrder, Pool, Banker/Dealer, settle helpers)
 packages/ui-kit     design system + table components (Card, Hand, Staging tray, Pool, Timer, Seat)
 packages/verify     verification harness: contract tests, fuzz bots, invariants, fixtures
@@ -33,7 +33,7 @@ deploy/             Dockerfiles, compose, k8s manifests, Grafana dashboards
 **UI (ui-kit):** Card, Hand (fan layout, auto-sort, drag-to-reorder, multi-select), **staging tray / pre-move**, Pool, Timer, Seat/PlayerBadge, Dealer chip, Scoreboard, Toasts. Touch drag, keyboard accessible.
 
 - Pre-move: queued selection is browser-only, nothing leaks. Mobile browsers suspend background tabs, so a queued auto-play may never fire. Every action carries a **state version**; the server rejects stale ones. Alternative if needed: keep pre-moves server-side as private state (covered by the leak tests).
-  **Engine (game-kit):** seeded Deck/shuffle, zones, TurnOrder, **Pool** (stakes in, payout out), **Banker/Dealer role**, settle helpers. All points movement goes through the ledger. Pool must be empty at round end; an abandoned game refunds the pool.
+  **Engine (game-kit):** seeded Deck/shuffle, zones, TurnOrder, **Pool** (stakes in, payout out), **Banker/Dealer role**, settle helpers. Points live with the lobby. Pool must be empty at round end; an abandoned game refunds the pool.
 
 ## Game plugin contract (draft v2)
 

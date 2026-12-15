@@ -8,5 +8,4 @@ metadata:
 data:
   PORT: '3001'
   TRUST_PROXY: '1'
-  REQUIRE_AUTH: '0'
   ALLOWED_ORIGINS: http://localhost:8080

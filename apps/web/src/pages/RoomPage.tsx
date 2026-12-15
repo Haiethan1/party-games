@@ -17,7 +17,6 @@ import { AppHeader } from '../components/AppHeader.js';
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
-import { createInvite, fetchAuthConfig, loadSession } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
@@ -55,19 +54,7 @@ export function RoomPage() {
 
   const [resolvingSeat, setResolvingSeat] = useState(true);
   const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
-  const [joinName, setJoinName] = useState<string>(
-    () => loadSession()?.member.name ?? loadSeat()?.name ?? '',
-  );
-  // null while unknown. Only asked for when a session is saved; if the check fails, assume login.
-  const [authRequired, setAuthRequired] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (loadSession() === null) return;
-    fetchAuthConfig()
-      .then((config) => setAuthRequired(config.required))
-      .catch(() => setAuthRequired(true));
-  }, []);
-  // A leftover session must not lock the name field when the server runs without login.
-  const openMode = authRequired === false;
+  const [joinName, setJoinName] = useState<string>(() => loadSeat()?.name ?? '');
   const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
@@ -206,34 +193,6 @@ export function RoomPage() {
     },
     [clearReconnectRetryTimer, roomCode, socket],
   );
-
-  // With login on, the shared link must also let a friend without an account in: it carries a
-  // group invite. Minted on entering the lobby, because copying after a fetch fails on Safari.
-  const [groupInvite, setGroupInvite] = useState<string | null>(null);
-  const [inviteFailed, setInviteFailed] = useState(false);
-  const [inviteAttempt, setInviteAttempt] = useState(0);
-  const inLobby = roomState !== null && !roomState.started && playerId !== null;
-  const hasSession = loadSession() !== null;
-  useEffect(() => {
-    const session = loadSession();
-    setGroupInvite(null);
-    setInviteFailed(false);
-    if (!inLobby || !session || authRequired !== true) return;
-    let active = true;
-    createInvite(session.token)
-      .then((invite) => active && setGroupInvite(invite))
-      .catch(() => active && setInviteFailed(true));
-    return () => {
-      active = false;
-    };
-  }, [inLobby, authRequired, roomCode, inviteAttempt]);
-  // undefined: share the plain room link. null: the invite link is not ready, so share nothing.
-  const inviteUrl =
-    !hasSession || openMode
-      ? undefined
-      : groupInvite
-        ? `${window.location.origin}/join/${groupInvite}?room=${roomCode}`
-        : null;
 
   // Listen to room:state and game:view updates for this room.
   useEffect(() => {
@@ -598,7 +557,6 @@ export function RoomPage() {
               value={joinName}
               error={joinError ?? undefined}
               disabled={joining}
-              readOnly={!openMode && loadSession() !== null}
               onChange={(e) => {
                 setJoinName(e.target.value);
                 if (joinError) {
@@ -623,8 +581,6 @@ export function RoomPage() {
             onRemoveBot={(id) => void handleRemoveBot(id)}
             botBusy={botBusy}
             botError={botError}
-            inviteUrl={inviteUrl}
-            onRetryInvite={inviteFailed ? () => setInviteAttempt((n) => n + 1) : undefined}
             onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
             onLeave={handleLeave}
           />

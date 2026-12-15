@@ -117,12 +117,10 @@ export interface GameSetup {
   config: unknown;
   seed: string;
   hostId: PlayerId;
-  groupId?: string | undefined;
   players: {
     id: PlayerId;
     name: string;
     seatToken: string | null;
-    accountId?: string | undefined;
     isBot: boolean;
   }[];
 }
@@ -156,20 +154,9 @@ export interface TerminalSettlement {
   at: number;
   deltas: Record<PlayerId, number>;
   players: { id: PlayerId; name: string }[];
-  /** Ledger group; undefined for rooms made without logged-in members. */
-  groupId?: string | undefined;
-  /** playerId -> ledger account id, for logged-in members. */
-  accounts: Record<PlayerId, string>;
-}
-
-/** Logged-in member behind a seat; rooms only accept members of the room's group. */
-export interface SeatIdentity {
-  accountId: string;
-  groupId: string;
 }
 
 interface InternalPlayer {
-  accountId?: string | undefined;
   id: PlayerId;
   name: string;
   seatToken: string | null;
@@ -184,7 +171,6 @@ interface InternalRoom {
   plugin: GamePluginLike;
   config: unknown;
   hostId: PlayerId;
-  groupId?: string | undefined;
   players: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
@@ -284,16 +270,9 @@ export class RoomManager {
     return room;
   }
 
-  private addPlayerToRoom(room: InternalRoom, name: string, accountId?: string): InternalPlayer {
-    let trimmed = normalizeName(name);
-    const taken = (n: string) => room.players.some((p) => p.name.toLowerCase() === n.toLowerCase());
-    if (accountId !== undefined) {
-      // Account names need not be unique and cannot be retyped here, so number the second one.
-      const base = trimmed;
-      for (let i = 2; taken(trimmed); i++) {
-        trimmed = `${base.slice(0, MAX_NAME_LENGTH - String(i).length - 1)} ${i}`;
-      }
-    } else if (taken(trimmed)) {
+  private addPlayerToRoom(room: InternalRoom, name: string): InternalPlayer {
+    const trimmed = normalizeName(name);
+    if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
     if (room.players.length >= room.plugin.maxPlayers) {
@@ -307,7 +286,6 @@ export class RoomManager {
       id: playerId,
       name: trimmed,
       seatToken,
-      accountId,
       connected: true,
       isBot: false,
     };
@@ -333,12 +311,7 @@ export class RoomManager {
     }
   }
 
-  createRoom(
-    gameId: string,
-    hostName: string,
-    config?: unknown,
-    identity?: SeatIdentity,
-  ): CreateRoomResult {
+  createRoom(gameId: string, hostName: string, config?: unknown): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
     }
@@ -360,7 +333,6 @@ export class RoomManager {
       plugin,
       config,
       hostId: 'p1',
-      groupId: identity?.groupId,
       players: [],
       nextPlayerSeq: 1,
       started: false,
@@ -370,29 +342,18 @@ export class RoomManager {
       version: 0,
       lastActiveAt: this.now(),
     };
-    const host = this.addPlayerToRoom(room, trimmedHostName, identity?.accountId);
+    const host = this.addPlayerToRoom(room, trimmedHostName);
     room.hostId = host.id;
     this.rooms.set(code, room);
     return { code, playerId: host.id, seatToken: host.seatToken! };
   }
 
-  join(code: string, name: string, identity?: SeatIdentity): JoinRoomResult {
+  join(code: string, name: string): JoinRoomResult {
     const room = this.getRoom(code);
-    if (room.groupId !== identity?.groupId) {
-      // Same error as a missing room, so codes of other groups' rooms are not revealed.
-      throw new RoomError('not-found', `Room '${normalizeCode(code)}' not found`);
-    }
-    // A member who lost their seat token (other device, cleared storage) gets their own seat back.
-    const own = identity && room.players.find((p) => p.accountId === identity.accountId);
-    if (own) {
-      own.connected = true;
-      room.lastActiveAt = this.now();
-      return { playerId: own.id, seatToken: own.seatToken! };
-    }
     if (room.started) {
       throw new RoomError('already-started', `Room '${room.code}' has already started`);
     }
-    const player = this.addPlayerToRoom(room, name, identity?.accountId);
+    const player = this.addPlayerToRoom(room, name);
     room.lastActiveAt = this.now();
     return { playerId: player.id, seatToken: player.seatToken! };
   }
@@ -430,18 +391,6 @@ export class RoomManager {
     }
     if (room.hostId === playerId) room.hostId = heir.id;
     return true;
-  }
-
-  /** Leaves every room this account sits in; returns their codes. */
-  removeMember(accountId: string): string[] {
-    const codes: string[] = [];
-    for (const room of [...this.rooms.values()]) {
-      for (const p of room.players.filter((q) => q.accountId === accountId)) {
-        this.leave(room.code, p.id);
-        codes.push(room.code);
-      }
-    }
-    return codes;
   }
 
   addBot(code: string, requesterId: PlayerId): LobbyPlayerInfo {
@@ -488,8 +437,7 @@ export class RoomManager {
     room.lastActiveAt = this.now();
   }
 
-  /** `requiredAccountId` (logged-in sockets) must own the seat; checked before any state changes. */
-  reconnect(seatToken: string, requiredAccountId?: string): ReconnectResult {
+  reconnect(seatToken: string): ReconnectResult {
     if (typeof seatToken !== 'string' || seatToken.length === 0) {
       throw new RoomError('invalid-token', 'Invalid seat token');
     }
@@ -506,9 +454,6 @@ export class RoomManager {
     if (!player) {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Player no longer in room');
-    }
-    if (requiredAccountId !== undefined && player.accountId !== requiredAccountId) {
-      throw new RoomError('invalid-token', 'Invalid seat token');
     }
     player.connected = true;
     room.lastActiveAt = this.now();
@@ -625,12 +570,10 @@ export class RoomManager {
       config: room.config,
       seed: room.seed,
       hostId: room.hostId,
-      groupId: room.groupId,
-      players: room.players.map(({ id, name, seatToken, accountId, isBot }) => ({
+      players: room.players.map(({ id, name, seatToken, isBot }) => ({
         id,
         name,
         seatToken,
-        accountId,
         isBot,
       })),
     };
@@ -666,7 +609,6 @@ export class RoomManager {
       plugin,
       config,
       hostId: setup.hostId,
-      groupId: setup.groupId,
       players: setup.players.map((p) => ({ ...p, connected: p.isBot })),
       nextPlayerSeq: setup.players.length + 1,
       started: true,
@@ -783,10 +725,6 @@ export class RoomManager {
       at: room.lastActiveAt,
       deltas,
       players: room.players.map((p) => ({ id: p.id, name: p.name })),
-      groupId: room.groupId,
-      accounts: Object.fromEntries(
-        room.players.flatMap((p) => (p.accountId !== undefined ? [[p.id, p.accountId]] : [])),
-      ),
     };
   }
 
