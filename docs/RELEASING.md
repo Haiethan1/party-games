@@ -20,8 +20,10 @@ The dev PC is for development; the NAS is what friends play on. Nothing runs on 
    ```sh
    git switch develop && git pull
    docker compose up -d --build
+   pnpm smoke
    ```
-3. Only if it works, update the NAS, from the folder holding `nas-compose.yaml` (first install: [NAS.md](NAS.md)):
+   `pnpm smoke` drives the running stack over Socket.IO (private room, turn timer, cancel, pool) and must print `SMOKE OK`. Then the owner clicks through the change by hand in a browser (manual QA) and says it is fine. There is no rush to update the NAS: batching several merges into one tested update is better than updating after each.
+3. Only after the smoke test passes **and** the owner has done manual QA, update the NAS, from the folder holding `nas-compose.yaml` (first install: [NAS.md](NAS.md)):
    ```sh
    sudo docker compose -f nas-compose.yaml pull && sudo docker compose -f nas-compose.yaml up -d
    ```
