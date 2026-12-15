@@ -673,6 +673,29 @@ describe('RoomManager play again', () => {
     expect(manager.join(code, 'Cat').playerId).toBe('p3');
   });
 
+  it('never gives a newcomer the id, and so the score, of someone who left', () => {
+    const manager = new RoomManager({ challenge24 });
+    manager.restore({
+      setup: {
+        roomId: 'r',
+        code: 'ABCD',
+        gameId: 'challenge24',
+        config: { rounds: 1 },
+        seed: 's',
+        hostId: 'p1',
+        scores: { p1: 1, p3: -1 },
+        players: ['p1', 'p2'].map((id) => ({ id, name: id, seatToken: id, isBot: false })),
+      },
+      moves: [],
+    });
+    manager.reconnect('p1');
+    const { hand } = manager.viewFor('ABCD', 'p1').view as { hand: number[] };
+    manager.submit('ABCD', 'p1', { type: 'answer', expression: solve(hand as never) }, 0);
+    manager.settleIfTerminal('ABCD');
+    manager.playAgain('ABCD', 'p1');
+    expect(manager.join('ABCD', 'Cat').playerId).toBe('p4');
+  });
+
   it('lets only the host reorder seats, in the lobby', () => {
     const manager = new RoomManager({ challenge24 });
     const a = manager.createRoom('challenge24', 'Ann');

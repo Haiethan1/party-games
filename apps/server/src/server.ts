@@ -591,10 +591,15 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           await persist(setup.roomId, setup.code, () => gameLog.start(setup));
           await logQueue; // also any move made while the setup was being written
         }
+        // A deal can end the game outright (instant win), with no move to settle it.
+        const finished = finishIfTerminal(binding.code, Promise.resolve()).catch((err: unknown) => {
+          logger.error('gamelog.settle_failed', { code: binding.code, error: String(err) });
+        });
         emitRoomUpdate(binding.code);
         scheduleBotTurnIfNeeded(binding.code);
         logger.info('room.started', { code: binding.code, playerId: binding.playerId });
         sendAck(actualAck, { ok: true });
+        await finished;
       } catch (err) {
         const errorAck = toErrorAck(err);
         logger.warn('room.error', { event: 'room:start', reason: errorAck.error.code });

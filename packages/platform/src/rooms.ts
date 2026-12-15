@@ -397,6 +397,7 @@ export class RoomManager {
       throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
     }
     if (gone.seatToken) this.seatIndex.delete(gone.seatToken);
+    delete room.leader;
     room.lastActiveAt = this.now();
     const heir = room.players.find((p) => !p.isBot);
     if (!heir) {
@@ -691,7 +692,12 @@ export class RoomManager {
       hostId: setup.hostId,
       players: setup.players.map((p) => ({ ...p, connected: p.isBot })),
       // Seats may have gaps after people left, so count from the highest id.
-      nextPlayerSeq: Math.max(0, ...ids.map((id) => Number(id.slice(1)))) + 1,
+      // Scores keep the ids of people who left, so a newcomer must not get one of those.
+      nextPlayerSeq:
+        Math.max(
+          0,
+          ...[...ids, ...Object.keys(setup.scores ?? {})].map((id) => Number(id.slice(1))),
+        ) + 1,
       started: true,
       settled: false,
       seed,
