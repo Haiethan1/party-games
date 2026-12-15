@@ -15,6 +15,7 @@ const SEED_BYTES = 16;
 const PASSWORD_BYTES = 6;
 const MAX_BAD_GUESSES = 10;
 const LOCKOUT_MS = 60_000;
+const MAX_TRACKED_SOURCES = 200;
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
 const MAX_NAME_LENGTH = 24;
@@ -194,9 +195,8 @@ interface InternalRoom {
   leader?: PlayerId | undefined;
   hostId: PlayerId;
   password?: string | undefined;
-  /** Wrong password guesses since the last lockout, and when the lockout ends. */
-  badGuesses: number;
-  lockedUntil: number;
+  /** Wrong password guesses and lockouts, by where the guesses came from. */
+  guesses: Map<string, { bad: number; lockedUntil: number }>;
   players: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
@@ -366,8 +366,7 @@ export class RoomManager {
       config,
       hostId: 'p1',
       password: isPrivate ? this.generateHexToken(PASSWORD_BYTES) : undefined,
-      badGuesses: 0,
-      lockedUntil: 0,
+      guesses: new Map(),
       players: [],
       nextPlayerSeq: 1,
       started: false,
@@ -388,34 +387,38 @@ export class RoomManager {
     };
   }
 
-  /** Guesses are limited per room, so a short password is enough. */
-  private checkPassword(room: InternalRoom, given: unknown): void {
+  /**
+   * Wrong guesses are counted per room and per source, so an outsider cannot lock friends out.
+   * shortcut: the table is cleared when it grows large, which only helps a patient attacker a little.
+   */
+  private checkPassword(room: InternalRoom, given: unknown, source: string): void {
     const now = this.now();
-    if (now < room.lockedUntil) {
+    const tally = room.guesses.get(source) ?? { bad: 0, lockedUntil: 0 };
+    if (now < tally.lockedUntil) {
       throw new RoomError('rate-limited', 'Too many wrong passwords, try again in a minute');
     }
-    const ok =
-      typeof given === 'string' &&
-      given.length === room.password!.length &&
-      timingSafeEqual(Buffer.from(given), Buffer.from(room.password!));
-    if (ok) {
-      room.badGuesses = 0;
-      return;
-    }
-    room.badGuesses += 1;
-    if (room.badGuesses >= MAX_BAD_GUESSES) {
-      room.badGuesses = 0;
-      room.lockedUntil = now + LOCKOUT_MS;
+    const want = Buffer.from(room.password!);
+    const got = typeof given === 'string' ? Buffer.from(given) : Buffer.alloc(0);
+    if (got.length === want.length && timingSafeEqual(got, want)) return;
+    // A missing password is a friend who typed the code, not a guess.
+    if (got.length > 0) {
+      if (room.guesses.size > MAX_TRACKED_SOURCES) room.guesses.clear();
+      tally.bad += 1;
+      if (tally.bad >= MAX_BAD_GUESSES) {
+        tally.bad = 0;
+        tally.lockedUntil = now + LOCKOUT_MS;
+      }
+      room.guesses.set(source, tally);
     }
     throw new RoomError('wrong-password', 'This room needs the password from its invite link');
   }
 
-  join(code: string, name: string, password?: string): JoinRoomResult {
+  join(code: string, name: string, password?: string, source = 'local'): JoinRoomResult {
     const room = this.getRoom(code);
     if (room.started) {
       throw new RoomError('already-started', `Room '${room.code}' has already started`);
     }
-    if (room.password) this.checkPassword(room, password);
+    if (room.password) this.checkPassword(room, password, source);
     const player = this.addPlayerToRoom(room, name);
     room.lastActiveAt = this.now();
     return { playerId: player.id, seatToken: player.seatToken! };
@@ -821,8 +824,7 @@ export class RoomManager {
       scores: setup.scores,
       hostId: setup.hostId,
       password: setup.password,
-      badGuesses: 0,
-      lockedUntil: 0,
+      guesses: new Map(),
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,

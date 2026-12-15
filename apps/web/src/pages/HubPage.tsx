@@ -214,9 +214,11 @@ export function HubPage() {
             <p className="text-xs text-[#9aa3c7]">
               Host {selectedGame === 'thirteen' ? '13' : 'Challenge 24'} and invite your friends.
             </p>
-            <label className="flex items-center gap-2 text-sm text-[#cfd4f0]">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#cfd4f0]">
               <input
                 type="checkbox"
+                className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                disabled={busy}
                 checked={isPrivate}
                 onChange={(e) => setIsPrivate(e.target.checked)}
               />

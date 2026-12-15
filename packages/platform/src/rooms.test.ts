@@ -841,16 +841,30 @@ describe('RoomManager play again', () => {
       expect(manager.lobbyInfo(priv.code).password).toBe(priv.password);
     });
 
-    it('locks the room for a minute after 10 wrong guesses, even for the right password', () => {
+    it('locks out a guesser after 10 wrong passwords, but not friends from elsewhere', () => {
       let nowMs = 1_000_000;
       const manager = new RoomManager({ challenge24 }, { now: () => nowMs });
       const priv = manager.createRoom('challenge24', 'Carol', undefined, true);
       for (let n = 0; n < 10; n++) {
-        expect(() => manager.join(priv.code, 'Dan', 'wrong')).toThrow(/password/i);
+        expect(() => manager.join(priv.code, 'Dan', 'wrong', 'evil')).toThrow(/password/i);
       }
-      expect(() => manager.join(priv.code, 'Dan', priv.password)).toThrow(/too many/i);
+      expect(() => manager.join(priv.code, 'Dan', priv.password, 'evil')).toThrow(/too many/i);
+      expect(() => manager.join(priv.code, 'Eve', priv.password, 'friend')).not.toThrow();
       nowMs += 60_001;
-      expect(() => manager.join(priv.code, 'Dan', priv.password)).not.toThrow();
+      expect(() => manager.join(priv.code, 'Dan', priv.password, 'evil')).not.toThrow();
+    });
+
+    it('does not count a missing password as a guess, and survives non-ASCII ones', () => {
+      const manager = new RoomManager({ challenge24 });
+      const priv = manager.createRoom('challenge24', 'Carol', undefined, true);
+      for (let n = 0; n < 20; n++) {
+        expect(() => manager.join(priv.code, 'Dan', undefined, 'x')).toThrow(/needs the password/i);
+        expect(() => manager.join(priv.code, 'Dan', '', 'x')).toThrow(/needs the password/i);
+      }
+      expect(() => manager.join(priv.code, 'Dan', 'é'.repeat(12), 'x')).toThrow(
+        /needs the password/i,
+      );
+      expect(() => manager.join(priv.code, 'Dan', priv.password, 'x')).not.toThrow();
     });
 
     it('stay private after a restart', () => {
