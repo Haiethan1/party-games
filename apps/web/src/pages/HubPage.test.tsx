@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { saveSeat } from '../lib/storage.js';
 import { HubPage } from './HubPage.js';
 
+const emit = vi.hoisted(() => vi.fn());
 vi.mock('../lib/RoomSocketContext.js', () => ({
-  useRoomSocket: () => ({ socket: { emit: vi.fn() }, connected: true, everConnected: true }),
+  useRoomSocket: () => ({ socket: { emit }, connected: true, everConnected: true }),
 }));
 
 const renderHubPage = () =>
@@ -32,4 +33,17 @@ it('links back to the room you have a seat in', () => {
   renderHubPage();
   const link = screen.getByRole('link', { name: 'Back to room ABCD' });
   expect(link.getAttribute('href')).toBe('/r/ABCD');
+});
+
+it('asks the server for a private room when the box is ticked', () => {
+  emit.mockClear();
+  renderHubPage();
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  fireEvent.click(screen.getByLabelText(/Private room/));
+  fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+  expect(emit).toHaveBeenCalledWith(
+    'room:create',
+    { gameId: 'challenge24', name: 'Alice', private: true },
+    expect.any(Function),
+  );
 });

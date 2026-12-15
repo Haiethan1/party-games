@@ -160,12 +160,15 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const trustProxy = opts.trustProxy ?? process.env['TRUST_PROXY'] === '1';
   const ipBuckets = new Map<string, TokenBucket>();
   // Per-IP limit on room lifecycle events: sockets share it, so reconnecting does not reset it.
+  const clientIp = (headers: IncomingMessage['headers'], address: string | undefined): string => {
+    const real = headers['x-real-ip'];
+    return (trustProxy && typeof real === 'string' ? real : address) || 'unknown';
+  };
   const consumeIpKey = (
     headers: IncomingMessage['headers'],
     address: string | undefined,
   ): boolean => {
-    const real = headers['x-real-ip'];
-    const ip = (trustProxy && typeof real === 'string' ? real : address) || 'unknown';
+    const ip = clientIp(headers, address);
     let b = ipBuckets.get(ip);
     if (!b) {
       b = new TokenBucket({
@@ -380,7 +383,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['name'] !== 'string') {
           throw new RoomError('invalid-payload', 'name must be a string');
         }
-        const res = manager.createRoom(body['gameId'], body['name'], body['config']);
+        const res = manager.createRoom(
+          body['gameId'],
+          body['name'],
+          body['config'],
+          body['private'] === true,
+        );
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
@@ -412,7 +420,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid-payload', 'name must be a string');
         }
         const normalizedCode = body['code'].trim().toUpperCase();
-        const res = manager.join(normalizedCode, body['name']);
+        const res = manager.join(
+          normalizedCode,
+          body['name'],
+          typeof body['password'] === 'string' ? body['password'] : undefined,
+          clientIp(socket.handshake.headers, socket.handshake.address),
+        );
         const prev = bindings.get(socket.id);
         if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {
           detachSocket(socket, true);

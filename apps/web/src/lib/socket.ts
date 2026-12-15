@@ -66,6 +66,8 @@ export function formatServerError(error: { code: string; message: string }): str
   switch (error.code) {
     case 'rate-limited':
       return 'Too many requests — pause a moment and try again.';
+    case 'wrong-password':
+      return 'This room is private. Ask the host for the invite link.';
     case 'stale':
       return 'Round updated just before your answer arrived.';
     case 'not-found':

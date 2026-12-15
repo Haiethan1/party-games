@@ -1,4 +1,4 @@
-import { randomBytes as nodeRandomBytes, randomUUID } from 'node:crypto';
+import { randomBytes as nodeRandomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   rngFor,
   type Ctx,
@@ -12,6 +12,10 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_CODE_LENGTH = 4;
 const SEAT_TOKEN_BYTES = 16;
 const SEED_BYTES = 16;
+const PASSWORD_BYTES = 6;
+const MAX_BAD_GUESSES = 10;
+const LOCKOUT_MS = 60_000;
+const MAX_TRACKED_SOURCES = 200;
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
 const MAX_NAME_LENGTH = 24;
@@ -35,7 +39,8 @@ export type RoomErrorCode =
   | 'over'
   | 'not-in-room'
   | 'invalid-payload'
-  | 'rate-limited';
+  | 'rate-limited'
+  | 'wrong-password';
 
 export class RoomError extends Error {
   readonly code: RoomErrorCode;
@@ -87,6 +92,8 @@ export interface LobbyInfo {
   host: PlayerId;
   started: boolean;
   version: number;
+  /** Private rooms only; everyone inside can pass the invite on. */
+  password?: string;
   players: LobbyPlayerInfo[];
 }
 
@@ -94,6 +101,8 @@ export interface CreateRoomResult {
   code: string;
   playerId: PlayerId;
   seatToken: string;
+  /** Set for a private room: needed to join it. */
+  password?: string;
 }
 
 export interface JoinRoomResult {
@@ -120,6 +129,7 @@ export interface GameSetup {
   config: unknown;
   seed: string;
   hostId: PlayerId;
+  password?: string | undefined;
   /** Lobby totals from the games before this one. */
   scores?: Record<PlayerId, number> | undefined;
   players: {
@@ -184,6 +194,9 @@ interface InternalRoom {
   scores?: Record<PlayerId, number> | undefined;
   leader?: PlayerId | undefined;
   hostId: PlayerId;
+  password?: string | undefined;
+  /** Wrong password guesses and lockouts, by where the guesses came from. */
+  guesses: Map<string, { bad: number; lockedUntil: number }>;
   players: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
@@ -325,7 +338,12 @@ export class RoomManager {
     }
   }
 
-  createRoom(gameId: string, hostName: string, config?: unknown): CreateRoomResult {
+  createRoom(
+    gameId: string,
+    hostName: string,
+    config?: unknown,
+    isPrivate = false,
+  ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
     }
@@ -347,6 +365,8 @@ export class RoomManager {
       plugin,
       config,
       hostId: 'p1',
+      password: isPrivate ? this.generateHexToken(PASSWORD_BYTES) : undefined,
+      guesses: new Map(),
       players: [],
       nextPlayerSeq: 1,
       started: false,
@@ -359,14 +379,46 @@ export class RoomManager {
     const host = this.addPlayerToRoom(room, trimmedHostName);
     room.hostId = host.id;
     this.rooms.set(code, room);
-    return { code, playerId: host.id, seatToken: host.seatToken! };
+    return {
+      code,
+      playerId: host.id,
+      seatToken: host.seatToken!,
+      ...(room.password ? { password: room.password } : {}),
+    };
   }
 
-  join(code: string, name: string): JoinRoomResult {
+  /**
+   * Wrong guesses are counted per room and per source, so an outsider cannot lock friends out.
+   * shortcut: the table is cleared when it grows large, which only helps a patient attacker a little.
+   */
+  private checkPassword(room: InternalRoom, given: unknown, source: string): void {
+    const now = this.now();
+    const tally = room.guesses.get(source) ?? { bad: 0, lockedUntil: 0 };
+    if (now < tally.lockedUntil) {
+      throw new RoomError('rate-limited', 'Too many wrong passwords, try again in a minute');
+    }
+    const want = Buffer.from(room.password!);
+    const got = typeof given === 'string' ? Buffer.from(given) : Buffer.alloc(0);
+    if (got.length === want.length && timingSafeEqual(got, want)) return;
+    // A missing password is a friend who typed the code, not a guess.
+    if (got.length > 0) {
+      if (room.guesses.size > MAX_TRACKED_SOURCES) room.guesses.clear();
+      tally.bad += 1;
+      if (tally.bad >= MAX_BAD_GUESSES) {
+        tally.bad = 0;
+        tally.lockedUntil = now + LOCKOUT_MS;
+      }
+      room.guesses.set(source, tally);
+    }
+    throw new RoomError('wrong-password', 'This room needs the password from its invite link');
+  }
+
+  join(code: string, name: string, password?: string, source = 'local'): JoinRoomResult {
     const room = this.getRoom(code);
     if (room.started) {
       throw new RoomError('already-started', `Room '${room.code}' has already started`);
     }
+    if (room.password) this.checkPassword(room, password, source);
     const player = this.addPlayerToRoom(room, name);
     room.lastActiveAt = this.now();
     return { playerId: player.id, seatToken: player.seatToken! };
@@ -729,6 +781,7 @@ export class RoomManager {
       scores: room.scores,
       seed: room.seed,
       hostId: room.hostId,
+      ...(room.password ? { password: room.password } : {}),
       players: room.players.map(({ id, name, seatToken, isBot }) => ({
         id,
         name,
@@ -770,6 +823,8 @@ export class RoomManager {
       gameConfig: config,
       scores: setup.scores,
       hostId: setup.hostId,
+      password: setup.password,
+      guesses: new Map(),
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,
@@ -804,6 +859,7 @@ export class RoomManager {
       host: room.hostId,
       started: room.started,
       version: room.version,
+      ...(room.password ? { password: room.password } : {}),
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,

@@ -404,7 +404,8 @@ export function RoomPage() {
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:join',
-      { code: roomCode, name: trimmed },
+      // A private room's password rides in the link's #fragment, which never reaches a server log.
+      { code: roomCode, name: trimmed, password: window.location.hash.slice(1) },
     );
     setJoining(false);
 

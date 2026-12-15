@@ -324,3 +324,28 @@ describe('LobbyView kick', () => {
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
   });
 });
+
+describe('LobbyView private invite', () => {
+  it('puts the password in the link fragment, and none for a public room', async () => {
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+    const props = {
+      playerId: 'p1',
+      onStart: vi.fn(),
+      starting: false,
+      startError: null,
+      onCopied: vi.fn(),
+      onLeave: vi.fn(),
+    };
+    for (const [overrides, tail] of [
+      [{ password: 'abc123' }, '#abc123'],
+      [{}, ''],
+    ] as const) {
+      const { unmount } = render(<LobbyView {...props} room={makeLobby(overrides)} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+      expect(await screen.findByLabelText('Invite link')).toHaveValue(
+        `${window.location.origin}/r/ABCD${tail}`,
+      );
+      unmount();
+    }
+  });
+});
