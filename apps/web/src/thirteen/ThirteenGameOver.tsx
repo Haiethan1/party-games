@@ -1,24 +1,29 @@
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
-import {
-  Badge,
-  Button,
-  Panel,
-  Scoreboard,
-  TrophyIcon,
-  type ScoreboardEntry,
-} from '@party-games/ui-kit';
+import { Badge, Panel, Scoreboard, TrophyIcon, type ScoreboardEntry } from '@party-games/ui-kit';
+import { GameOverActions } from '../components/GameOverActions.js';
 import { formatInstantWinReason } from './logic.js';
 
 export interface ThirteenGameOverProps {
   room: LobbyInfo;
   playerId: string;
   view: ThirteenView;
+  onPlayAgain?: (() => void) | undefined;
+  playingAgain?: boolean | undefined;
+  playAgainError?: string | null | undefined;
   onBackToHub: () => void;
 }
 
 /** Final standings screen for Thirteen displaying ranks, instant-win/knock-out callouts, and settle point deltas. */
-export function ThirteenGameOver({ room, playerId, view, onBackToHub }: ThirteenGameOverProps) {
+export function ThirteenGameOver({
+  room,
+  playerId,
+  view,
+  onPlayAgain,
+  playingAgain,
+  playAgainError,
+  onBackToHub,
+}: ThirteenGameOverProps) {
   const playerMap = new Map(room.players.map((p) => [p.id, p]));
   const rankings = view.rankings ?? [...view.finishedOrder, ...view.knockedOut];
   const deltas = view.pointDeltas ?? {};
@@ -97,9 +102,14 @@ export function ThirteenGameOver({ room, playerId, view, onBackToHub }: Thirteen
         </Panel>
       ) : null}
 
-      <Button variant="primary" size="lg" fullWidth onClick={onBackToHub}>
-        Back to Hub
-      </Button>
+      <GameOverActions
+        room={room}
+        playerId={playerId}
+        onPlayAgain={onPlayAgain}
+        playingAgain={playingAgain}
+        playAgainError={playAgainError}
+        onBackToHub={onBackToHub}
+      />
     </div>
   );
 }

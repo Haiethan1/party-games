@@ -58,6 +58,7 @@ export interface GamePluginLike {
   isTerminal(state: never): boolean;
   viewFor(state: never, player: PlayerId): unknown;
   settle(state: never): Record<PlayerId, number>;
+  readonly winnerOf?: ((state: never) => PlayerId | undefined) | undefined;
   secretsOf(state: never, player: PlayerId): string[];
   readonly bot?: ((view: never, legalActions: never, rng: Rng) => { type: string }) | undefined;
 }
@@ -76,6 +77,8 @@ export interface LobbyPlayerInfo {
   name: string;
   connected: boolean;
   isBot: boolean;
+  /** Running total in this lobby; absent until a game has finished. */
+  score?: number;
 }
 
 export interface LobbyInfo {
@@ -117,6 +120,8 @@ export interface GameSetup {
   config: unknown;
   seed: string;
   hostId: PlayerId;
+  /** Lobby totals from the games before this one. */
+  scores?: Record<PlayerId, number> | undefined;
   players: {
     id: PlayerId;
     name: string;
@@ -162,14 +167,20 @@ interface InternalPlayer {
   seatToken: string | null;
   connected: boolean;
   isBot: boolean;
+  /** Left a started game on purpose: the seat is dropped when the lobby reopens. */
+  left?: boolean;
 }
 
 interface InternalRoom {
-  readonly id: string;
+  id: string;
   code: string;
   gameId: string;
   plugin: GamePluginLike;
   config: unknown;
+  /** Config the current game was dealt with: `config` plus the carried-over leader. */
+  gameConfig?: unknown;
+  scores?: Record<PlayerId, number> | undefined;
+  leader?: PlayerId | undefined;
   hostId: PlayerId;
   players: InternalPlayer[];
   nextPlayerSeq: number;
@@ -290,6 +301,7 @@ export class RoomManager {
       isBot: false,
     };
     room.players.push(player);
+    delete room.leader;
     this.seatIndex.set(seatToken, { code: room.code, playerId });
     return player;
   }
@@ -366,6 +378,8 @@ export class RoomManager {
     const room = this.getRoom(code);
     if (room.started) {
       this.setConnected(code, playerId, false);
+      const leaver = room.players.find((p) => p.id === playerId);
+      if (leaver) leaver.left = true;
       // A finished game has nothing to rejoin: free the room once no human is left.
       if (
         !room.plugin.isTerminal(room.state as never) ||
@@ -383,6 +397,7 @@ export class RoomManager {
       throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
     }
     if (gone.seatToken) this.seatIndex.delete(gone.seatToken);
+    delete room.leader;
     room.lastActiveAt = this.now();
     const heir = room.players.find((p) => !p.isBot);
     if (!heir) {
@@ -419,6 +434,7 @@ export class RoomManager {
       isBot: true,
     };
     room.players.push(bot);
+    delete room.leader;
     room.lastActiveAt = this.now();
     return { id: bot.id, name: bot.name, connected: bot.connected, isBot: true };
   }
@@ -434,6 +450,63 @@ export class RoomManager {
       throw new RoomError('invalid', 'Cannot remove a human player');
     }
     room.players.splice(idx, 1);
+    delete room.leader;
+    room.lastActiveAt = this.now();
+  }
+
+  /** Any change of who sits where goes back to the game's opening rule. */
+  moveSeat(code: string, requesterId: PlayerId, playerId: PlayerId, offset: -1 | 1): void {
+    const room = this.getRoom(code);
+    this.assertHostLobbyRequester(room, requesterId, 'move seats');
+    const from = room.players.findIndex((p) => p.id === playerId);
+    const a = room.players[from];
+    const b = room.players[from + offset];
+    if (!a || !b) throw new RoomError('invalid', 'Cannot move that seat there');
+    room.players[from] = b;
+    room.players[from + offset] = a;
+    delete room.leader;
+    room.lastActiveAt = this.now();
+  }
+
+  shuffleSeats(code: string, requesterId: PlayerId): void {
+    const room = this.getRoom(code);
+    this.assertHostLobbyRequester(room, requesterId, 'shuffle seats');
+    for (let i = room.players.length - 1; i > 0; i--) {
+      // shortcut: one byte mod n is slightly biased, which seating does not care about
+      const j = this.randomBytes(1)[0]! % (i + 1);
+      [room.players[i], room.players[j]] = [room.players[j]!, room.players[i]!];
+    }
+    delete room.leader;
+    room.lastActiveAt = this.now();
+  }
+
+  /** Reopens the lobby after a finished game. The host asks, or anyone if the host is gone. */
+  playAgain(code: string, requesterId: PlayerId): void {
+    const room = this.getRoom(code);
+    if (!room.players.some((p) => p.id === requesterId)) {
+      throw new RoomError('not-in-room', `Player '${requesterId}' is not in room '${room.code}'`);
+    }
+    const host = room.players.find((p) => p.id === room.hostId);
+    const hostGone = !host || host.left === true || !host.connected;
+    if (room.hostId !== requesterId && !hostGone) {
+      throw new RoomError('not-host', 'Only the host can start another game');
+    }
+    if (!room.started || !room.settled) {
+      throw new RoomError('invalid', 'The game is not over');
+    }
+    for (const p of room.players.filter((q) => q.left)) {
+      if (p.seatToken !== null) this.seatIndex.delete(p.seatToken);
+      delete room.leader;
+    }
+    room.players = room.players.filter((p) => !p.left);
+    if (hostGone) room.hostId = requesterId;
+    // A new id: the finished game's log may still be on its way out.
+    room.id = randomUUID();
+    room.started = false;
+    room.settled = false;
+    room.seed = null;
+    room.state = null;
+    room.version = 0;
     room.lastActiveAt = this.now();
   }
 
@@ -456,6 +529,7 @@ export class RoomManager {
       throw new RoomError('invalid-token', 'Player no longer in room');
     }
     player.connected = true;
+    delete player.left;
     room.lastActiveAt = this.now();
     return { code: room.code, playerId: player.id };
   }
@@ -491,14 +565,18 @@ export class RoomManager {
 
     const seed = this.generateHexToken(SEED_BYTES);
     const playerIds = room.players.map((p) => p.id);
+    const config = room.plugin.winnerOf
+      ? { ...(room.config as object | undefined), leader: room.leader }
+      : room.config;
     let initialState: unknown;
     try {
-      initialState = room.plugin.init(seed, room.config as never, playerIds);
+      initialState = room.plugin.init(seed, config as never, playerIds);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to initialize game';
       throw new RoomError('invalid-config', message);
     }
 
+    room.gameConfig = config;
     room.seed = seed;
     room.state = initialState;
     room.started = true;
@@ -567,7 +645,8 @@ export class RoomManager {
       roomId: room.id,
       code: room.code,
       gameId: room.gameId,
-      config: room.config,
+      config: room.gameConfig,
+      scores: room.scores,
       seed: room.seed,
       hostId: room.hostId,
       players: room.players.map(({ id, name, seatToken, isBot }) => ({
@@ -608,9 +687,17 @@ export class RoomManager {
       gameId: setup.gameId,
       plugin,
       config,
+      gameConfig: config,
+      scores: setup.scores,
       hostId: setup.hostId,
       players: setup.players.map((p) => ({ ...p, connected: p.isBot })),
-      nextPlayerSeq: setup.players.length + 1,
+      // Seats may have gaps after people left, so count from the highest id.
+      // Scores keep the ids of people who left, so a newcomer must not get one of those.
+      nextPlayerSeq:
+        Math.max(
+          0,
+          ...[...ids, ...Object.keys(setup.scores ?? {})].map((id) => Number(id.slice(1))),
+        ) + 1,
       started: true,
       settled: false,
       seed,
@@ -638,6 +725,7 @@ export class RoomManager {
         name: p.name,
         connected: p.connected,
         isBot: p.isBot,
+        ...(room.scores ? { score: room.scores[p.id] ?? 0 } : {}),
       })),
     };
   }
@@ -718,6 +806,11 @@ export class RoomManager {
     }
     room.settled = true;
     const deltas = room.plugin.settle(room.state as never);
+    room.scores = { ...room.scores };
+    for (const [id, delta] of Object.entries(deltas)) {
+      room.scores[id] = (room.scores[id] ?? 0) + delta;
+    }
+    room.leader = room.plugin.winnerOf?.(room.state as never);
     return {
       settlementId: `${room.code}:${room.id}`,
       roomCode: room.code,

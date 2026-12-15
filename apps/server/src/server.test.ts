@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net';
-import { solve, type Challenge24View } from '@party-games/challenge24';
+import { challenge24, solve, type Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import {
   DEFAULT_THIRTEEN_CONFIG,
@@ -736,6 +736,35 @@ describe('a random tunnel address', () => {
       });
     } finally {
       socket.close();
+      await srv.close();
+    }
+  });
+});
+
+describe('a deal that ends the game outright', () => {
+  it('is scored at once and can be played again', async () => {
+    const instant = {
+      ...challenge24,
+      isTerminal: () => true,
+      settle: () => ({ p1: 1, p2: -1 }),
+    };
+    const srv = await createServer({ port: 0, registry: { challenge24: instant } });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const { code } = await ask<{ code: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+      });
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      await ask(ann, 'room:start', {});
+      expect(srv.manager.lobbyInfo(code).players.map((p) => p.score)).toEqual([1, -1]);
+      expect(await ask(ann, 'room:playAgain', {})).toEqual({ ok: true });
+    } finally {
+      ann!.close();
+      ben!.close();
       await srv.close();
     }
   });

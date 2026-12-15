@@ -198,6 +198,17 @@ test('single browser Thirteen flow with 3 bots from lobby to game over', async (
     await expect(page.getByTestId('scoreboard')).toBeVisible();
     const text = (await page.getByTestId('thirteen-game-over').textContent()) ?? '';
     expect(text).not.toMatch(/[$€£¥]/);
+
+    // Play again in the same lobby and reach a second deal.
+    await page.getByRole('button', { name: 'Play again' }).click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+    await expect(page.getByTestId('lobby-players')).toContainText(/point/);
+    await assertNoHorizontalOverflow(page);
+
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await expect(
+      page.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
+    ).toBeVisible();
   } finally {
     await context.close();
   }

@@ -27,6 +27,7 @@ Several winners are ordered by hand type (four 2s, straight, 5 consecutive pairs
 ## First Play & Trick Flow
 
 - The holder of `3S` (3 of spades) leads the very first trick, and the first play **must include `3S`** (in any valid combo).
+- In later games in the same lobby the previous winner leads with any combo. Any seat change (join, leave, reorder, bot added or removed) goes back to the `3S` rule.
 - On subsequent tricks, the trick winner leads with any valid combo.
 - **Leading:** The leader cannot pass.
 - **Following:** Players take turns clockwise in seat order. A player must either play a combo that beats the current trick play, or `pass`.

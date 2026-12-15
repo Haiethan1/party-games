@@ -34,6 +34,8 @@ export interface GamePlugin<State, Action extends { type: string }, View, Config
   viewFor(state: State, player: PlayerId): View;
   /** Integer point deltas summing to 0; only valid when terminal. */
   settle(state: State): Record<PlayerId, number>;
+  /** Who leads the next game in the same lobby; setting it opts into `config.leader`. */
+  winnerOf?(state: State): PlayerId | undefined;
   /** Strings only this player may see (e.g. card ids); [] if none. */
   secretsOf(state: State, player: PlayerId): string[];
   /** Optional bot action selector using only the bot's own view and legal actions. */
