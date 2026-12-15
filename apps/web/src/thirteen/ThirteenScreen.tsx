@@ -196,7 +196,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
             <Timer
               deadlineMs={turnDeadline}
               durationMs={room.turnMs}
-              size={32}
+              size={44}
               data-testid="thirteen-turn-timer"
             />
           ) : null}

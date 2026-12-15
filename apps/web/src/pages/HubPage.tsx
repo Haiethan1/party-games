@@ -26,7 +26,7 @@ export function HubPage() {
   const [creating, setCreating] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
   const [hardMode, setHardMode] = useState(false);
-  const [turnSeconds, setTurnSeconds] = useState(30);
+  const [turnSeconds, setTurnSeconds] = useState('30');
   const [joining, setJoining] = useState(false);
 
   const validateName = (): string | null => {
@@ -46,6 +46,10 @@ export function HubPage() {
     if (!trimmedName) {
       return;
     }
+    if (selectedGame === 'thirteen' && hardMode && !/^\d+$/.test(turnSeconds)) {
+      setFormError('Seconds per turn must be a whole number from 5 to 300.');
+      return;
+    }
     setCreating(true);
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
@@ -54,7 +58,7 @@ export function HubPage() {
         gameId: selectedGame,
         name: trimmedName,
         private: isPrivate,
-        ...(selectedGame === 'thirteen' && hardMode ? { turnSeconds } : {}),
+        ...(selectedGame === 'thirteen' && hardMode ? { turnSeconds: Number(turnSeconds) } : {}),
       },
     );
     setCreating(false);
@@ -240,9 +244,11 @@ export function HubPage() {
                       min={5}
                       max={300}
                       aria-label="Seconds per turn"
-                      className="w-16 rounded border border-white/20 bg-transparent px-2 py-1"
+                      className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                      disabled={busy}
+                      inputMode="numeric"
                       value={turnSeconds}
-                      onChange={(e) => setTurnSeconds(Number(e.target.value))}
+                      onChange={(e) => setTurnSeconds(e.target.value)}
                     />
                     seconds
                   </label>

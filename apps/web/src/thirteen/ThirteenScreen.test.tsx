@@ -253,3 +253,28 @@ describe('ThirteenScreen', () => {
     expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
   });
 });
+
+describe('ThirteenScreen turn timer', () => {
+  const timed = { ...ROOM, turnMs: 30_000, turnLeftMs: 20_000 };
+  const show = (currentTurn: string, room: LobbyInfo) =>
+    render(
+      <ThirteenScreen
+        room={room}
+        playerId="p1"
+        view={makeView({ currentTurn })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+
+  it('shows the ring on a human turn only, and never without a limit', () => {
+    show('p1', timed);
+    expect(screen.getByTestId('thirteen-turn-timer')).toBeInTheDocument();
+    cleanup();
+    show('p2', timed); // Bob is a bot: the server runs no clock for him
+    expect(screen.queryByTestId('thirteen-turn-timer')).toBeNull();
+    cleanup();
+    show('p1', ROOM);
+    expect(screen.queryByTestId('thirteen-turn-timer')).toBeNull();
+  });
+});
