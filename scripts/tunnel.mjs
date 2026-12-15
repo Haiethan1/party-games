@@ -23,7 +23,10 @@ if (up.status !== 0) fail(up);
 
 for (let i = 0; i < 30; i++) {
   const logs = compose('logs', 'tunnel');
-  const urls = (logs.stdout + logs.stderr).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g);
+  // api.trycloudflare.com shows up in error lines and is not a tunnel address
+  const urls = (logs.stdout + logs.stderr)
+    .match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g)
+    ?.filter((u) => u !== 'https://api.trycloudflare.com');
   const url = urls?.at(-1); // the newest one, if the container restarted
   if (url) {
     console.log(`Public address (anyone with it can play): ${url}`);
