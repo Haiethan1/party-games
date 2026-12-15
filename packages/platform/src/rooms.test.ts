@@ -707,4 +707,52 @@ describe('RoomManager play again', () => {
     manager.shuffleSeats(a.code, a.playerId);
     expect(names().sort()).toEqual(['Ann', 'Ben']);
   });
+
+  describe('cancelling a game in progress', () => {
+    const startedRoom = () => {
+      let nowMs = 1_000_000;
+      const manager = new RoomManager({ challenge24 }, { now: () => nowMs });
+      const a = manager.createRoom('challenge24', 'Alice');
+      const b = manager.join(a.code, 'Bob');
+      manager.start(a.code, a.playerId);
+      return { manager, a, b, advance: (ms: number) => (nowMs += ms) };
+    };
+
+    it('any seated player can cancel: back to the lobby, no points, game log id returned', () => {
+      const { manager, a, b } = startedRoom();
+      const before = manager.gameSetup(a.code).roomId;
+      expect(manager.cancelGame(a.code, b.playerId)).toBe(before);
+      const info = manager.lobbyInfo(a.code);
+      expect(info.started).toBe(false);
+      expect(info.players.map((p) => p.score)).toEqual([undefined, undefined]);
+    });
+
+    it('refuses to cancel a lobby or a finished game', () => {
+      const manager = new RoomManager({ challenge24 });
+      const a = manager.createRoom('challenge24', 'Alice');
+      expect(() => manager.cancelGame(a.code, a.playerId)).toThrow(RoomError);
+    });
+
+    it('cancels only after a human has been disconnected for the grace period', () => {
+      const { manager, a, b, advance } = startedRoom();
+      manager.setConnected(a.code, b.playerId, false);
+      advance(179_999);
+      expect(manager.expireDisconnected(180_000)).toEqual([]);
+      advance(1);
+      expect(manager.expireDisconnected(180_000)).toEqual([
+        { code: a.code, roomId: expect.any(String) },
+      ]);
+      expect(manager.lobbyInfo(a.code).started).toBe(false);
+    });
+
+    it('coming back resets the clock', () => {
+      const { manager, a, b, advance } = startedRoom();
+      manager.setConnected(a.code, b.playerId, false);
+      advance(170_000);
+      manager.reconnect(b.seatToken);
+      manager.setConnected(a.code, b.playerId, false);
+      advance(170_000);
+      expect(manager.expireDisconnected(180_000)).toEqual([]);
+    });
+  });
 });

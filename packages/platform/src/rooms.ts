@@ -169,6 +169,8 @@ interface InternalPlayer {
   isBot: boolean;
   /** Left a started game on purpose: the seat is dropped when the lobby reopens. */
   left?: boolean;
+  /** When a human's connection dropped; unset while connected. */
+  disconnectedAt?: number;
 }
 
 interface InternalRoom {
@@ -494,13 +496,49 @@ export class RoomManager {
     if (!room.started || !room.settled) {
       throw new RoomError('invalid', 'The game is not over');
     }
+    if (hostGone) room.hostId = requesterId;
+    this.reopenLobby(room);
+  }
+
+  /**
+   * Ends a game that is still running, with no points: any seated player can call it (quit, or
+   * skip the wait for a disconnected player). Returns the cancelled game's id so its log can go.
+   */
+  cancelGame(code: string, requesterId: PlayerId): string {
+    const room = this.getRoom(code);
+    if (!room.players.some((p) => p.id === requesterId)) {
+      throw new RoomError('not-in-room', `Player '${requesterId}' is not in room '${room.code}'`);
+    }
+    if (!room.started || room.settled) {
+      throw new RoomError('invalid', 'There is no game to cancel');
+    }
+    const cancelled = room.id;
+    this.reopenLobby(room);
+    return cancelled;
+  }
+
+  /** Cancels games where a human has been gone for `graceMs`; returns what was cancelled. */
+  expireDisconnected(graceMs: number): { code: string; roomId: string }[] {
+    const cutoff = this.now() - graceMs;
+    const cancelled: { code: string; roomId: string }[] = [];
+    for (const room of this.rooms.values()) {
+      if (!room.started || room.settled) continue;
+      if (room.players.some((p) => !p.isBot && !p.connected && (p.disconnectedAt ?? 0) <= cutoff)) {
+        cancelled.push({ code: room.code, roomId: room.id });
+        this.reopenLobby(room);
+      }
+    }
+    return cancelled;
+  }
+
+  /** Back to a lobby with the same room and totals; players who left lose their seat. */
+  private reopenLobby(room: InternalRoom): void {
     for (const p of room.players.filter((q) => q.left)) {
       if (p.seatToken !== null) this.seatIndex.delete(p.seatToken);
       delete room.leader;
     }
     room.players = room.players.filter((p) => !p.left);
-    if (hostGone) room.hostId = requesterId;
-    // A new id: the finished game's log may still be on its way out.
+    // A new id: the old game's log may still be on its way out.
     room.id = randomUUID();
     room.started = false;
     room.settled = false;
@@ -529,6 +567,7 @@ export class RoomManager {
       throw new RoomError('invalid-token', 'Player no longer in room');
     }
     player.connected = true;
+    delete player.disconnectedAt;
     delete player.left;
     room.lastActiveAt = this.now();
     return { code: room.code, playerId: player.id };
@@ -539,6 +578,10 @@ export class RoomManager {
     const player = room.players.find((p) => p.id === playerId);
     if (!player) {
       throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+    }
+    if (player.connected !== connected) {
+      if (connected) delete player.disconnectedAt;
+      else player.disconnectedAt = this.now();
     }
     player.connected = connected;
     room.lastActiveAt = this.now();
@@ -690,7 +733,11 @@ export class RoomManager {
       gameConfig: config,
       scores: setup.scores,
       hostId: setup.hostId,
-      players: setup.players.map((p) => ({ ...p, connected: p.isBot })),
+      players: setup.players.map((p) => ({
+        ...p,
+        connected: p.isBot,
+        ...(p.isBot ? {} : { disconnectedAt: this.now() }),
+      })),
       // Seats may have gaps after people left, so count from the highest id.
       // Scores keep the ids of people who left, so a newcomer must not get one of those.
       nextPlayerSeq:

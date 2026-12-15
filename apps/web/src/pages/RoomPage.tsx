@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
@@ -506,6 +506,28 @@ export function RoomPage() {
   const handleThirteenAction = (action: ThirteenAction, expectedVersion: number) =>
     submitGameAction(action, expectedVersion);
 
+  const handleCancelGame = () => void emitAck(socket, 'room:cancel', {});
+
+  /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
+  const withCancelBar = (room: LobbyInfo, screen: ReactNode) => {
+    const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
+    return (
+      <>
+        <div className="flex flex-wrap items-center justify-end gap-2 p-2 text-sm">
+          {gone.length > 0 ? (
+            <span role="status">
+              {gone.join(', ')} disconnected. The game is cancelled after 3 minutes.
+            </span>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={handleCancelGame}>
+            {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
+          </Button>
+        </div>
+        {screen}
+      </>
+    );
+  };
+
   const handleLeave = () => {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
@@ -527,13 +549,16 @@ export function RoomPage() {
           onBackToHub={handleLeave}
         />
       ) : (
-        <ThirteenScreen
-          room={room}
-          playerId={selfId}
-          view={payload.view}
-          version={payload.version}
-          onAction={handleThirteenAction}
-        />
+        withCancelBar(
+          room,
+          <ThirteenScreen
+            room={room}
+            playerId={selfId}
+            view={payload.view}
+            version={payload.version}
+            onAction={handleThirteenAction}
+          />,
+        )
       );
     }
 
@@ -548,14 +573,17 @@ export function RoomPage() {
         onBackToHub={handleLeave}
       />
     ) : (
-      <Challenge24Screen
-        room={room}
-        playerId={selfId}
-        view={payload.view}
-        version={payload.version}
-        bumpedPlayerId={bumpedPlayerId}
-        onSubmitAnswer={handleSubmitAnswer}
-      />
+      withCancelBar(
+        room,
+        <Challenge24Screen
+          room={room}
+          playerId={selfId}
+          view={payload.view}
+          version={payload.version}
+          bumpedPlayerId={bumpedPlayerId}
+          onSubmitAnswer={handleSubmitAnswer}
+        />,
+      )
     );
   };
 
