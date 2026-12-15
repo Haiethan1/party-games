@@ -22,7 +22,7 @@ Immediately after dealing, before any play begins, each hand is checked for an i
 
 Every player who qualifies wins, the game enters terminal state (`over: true`), and each non-winner pays each winner `instantWinPerOpponent` points (default `3`: one winner is `+9` / `-3` / `-3` / `-3`, two winners `+6` / `+6` / `-6` / `-6`).
 
-Several winners are ordered by hand type (four 2s, straight, 5 consecutive pairs, 6 pairs), then by their highest paired card (highest card for a straight), rank then suit. The first of them takes first place.
+Several winners are ordered by hand type (four 2s, straight, 5 consecutive pairs, 6 pairs), then by their highest paired card (the top of the run for 5 consecutive pairs, the highest card for a straight), rank then suit. The first of them takes first place.
 
 ## First Play & Trick Flow
 

@@ -6,6 +6,7 @@ import {
   type ValidationResult,
 } from '@party-games/game-kit';
 import {
+  RANKS,
   THREE_OF_SPADES,
   compareCards,
   dealHands,
@@ -46,7 +47,16 @@ function topQualifyingCard(hand: readonly CardId[], reason: InstantWinReason): C
   const cards = hand.map((id) => parseCardId(id)!);
   const paired = cards.filter((c) => cards.filter((o) => o.rank === c.rank).length >= 2);
   // hand is sorted ascending, so the last is the highest.
-  return (reason === 'thirteen_straight' ? cards : paired).at(-1)!;
+  if (reason === 'thirteen_straight') return cards.at(-1)!;
+  if (reason !== 'five_pair_run') return paired.at(-1)!;
+  // Only the run counts: a side pair (2s can never be in it) must not decide.
+  let run = 0;
+  let top: Card['rank'] | undefined;
+  for (const rank of RANKS) {
+    run = rank !== '2' && paired.some((c) => c.rank === rank) ? run + 1 : 0;
+    if (run >= 5) top = rank;
+  }
+  return paired.filter((c) => c.rank === top).at(-1)!;
 }
 
 export interface Transfer {

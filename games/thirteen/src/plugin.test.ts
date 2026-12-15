@@ -217,6 +217,46 @@ describe('instant win at deal', () => {
     expect(state.rankings).toEqual(['p4', 'p2', 'p1', 'p3']);
   });
 
+  const rankingsOf = (...hands: [string, string, string, string]) =>
+    initThirteenFromHands(
+      hands.map((h) => h.split(' ')) as [CardId[], CardId[], CardId[], CardId[]],
+      DEFAULT_THIRTEEN_CONFIG,
+      PLAYERS,
+    ).rankings;
+
+  it('puts a straight above a pair run above six pairs', () => {
+    expect(
+      rankingsOf(
+        '8C 8D 9C 9D JC JD QC QD AC AD 2C 2D 3H',
+        '3C 3D 4C 4D 5C 5D 6C 6D 7C 7D 8H 9H 10H',
+        'KC KD KH AH 2H 4H 5H 6H 7H JH QH 10C 10D',
+        '3S 4S 5S 6S 7S 8S 9S 10S JS QS KS AS 2S',
+      ),
+    ).toEqual(['p4', 'p2', 'p1', 'p3']);
+  });
+
+  it('breaks an equal top pair by suit', () => {
+    expect(
+      rankingsOf(
+        '3D 3H 4D 4H 6D 6H 7D 7H 9D 9H AC AD KS',
+        '3S 3C 4S 4C 6S 6C 7S 7C 9S 9C AS AH KD',
+        '5S 5C 5D 8S 10S 10C JS JC QS QC 2S 2C KC',
+        '5H 8C 8D 8H 10D 10H JD JH QD QH KH 2D 2H',
+      )?.slice(0, 2),
+    ).toEqual(['p2', 'p1']);
+  });
+
+  it('compares pair runs by the run, not by a side pair of 2s', () => {
+    expect(
+      rankingsOf(
+        '3S 3C 4S 4C 5S 5C 6S 6C 7S 7C 2D 2H KS',
+        '8S 8C 9S 9C 10S 10C JS JC QS QC AD AH KC',
+        '3D 3H 4D 5D 6D 7D 7H 8D 9D 10D JD QD KD',
+        '4H 5H 6H 8H 9H 10H JH QH KH AS AC 2S 2C',
+      )?.slice(0, 2),
+    ).toEqual(['p2', 'p1']);
+  });
+
   it('pays each of two winners from each non-winner', () => {
     const p1: CardId[] = [
       '3S',
