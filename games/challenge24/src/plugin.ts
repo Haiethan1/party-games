@@ -1,5 +1,5 @@
 import {
-  anteUp,
+  stakeAll,
   newPool,
   refundPool,
   rngFor,
@@ -134,7 +134,7 @@ export const challenge24: GamePlugin<
       maxNumber,
       hand: dealHand(rngFor(seed, 0), maxNumber),
       wins,
-      ...anteUp(newPool(players)),
+      ...stakeAll(newPool(players)),
       over: false,
     };
   },
@@ -159,7 +159,7 @@ export const challenge24: GamePlugin<
     const nextRound = state.round + 1;
     const over = nextRound >= state.rounds;
     const nextHand = over ? [] : dealHand(rngFor(state.seed, nextRound), state.maxNumber);
-    const next = over ? settled : anteUp(settled);
+    const next = over ? settled : stakeAll(settled);
 
     return {
       players: [...state.players],

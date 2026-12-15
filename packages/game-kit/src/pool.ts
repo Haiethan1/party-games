@@ -11,7 +11,7 @@ export function newPool(players: PlayerId[]): Pool {
 }
 
 /** Everyone puts `each` points into the pool. */
-export function anteUp({ pool, balance }: Pool, each = 1): Pool {
+export function stakeAll({ pool, balance }: Pool, each = 1): Pool {
   const players = Object.keys(balance);
   return {
     pool: pool + each * players.length,
