@@ -416,3 +416,62 @@ describe('RoomPage play again and seat controls', () => {
     expect(screen.getByText('Alice got it!')).toBeInTheDocument();
   });
 });
+
+describe('RoomPage cancel bar', () => {
+  it('asks before quitting, and skips the wait without asking when a player is gone', async () => {
+    saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    const emitted: string[] = [];
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      emitted.push(event);
+      if (typeof ack !== 'function') return;
+      (ack as (res: unknown) => void)(
+        event === 'room:reconnect' ? { ok: true, code: 'ABCD', playerId: 'p1' } : { ok: true },
+      );
+    });
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    renderRoomPage();
+    await act(async () => {});
+    const room = (bobConnected: boolean) => ({
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      started: true,
+      version: 1,
+      players: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: bobConnected, isBot: false },
+      ],
+    });
+    act(() => {
+      mockSocket.trigger('room:state', room(true));
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: {},
+          over: false,
+        },
+      });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Quit to lobby' }));
+    });
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(emitted).not.toContain('room:cancel');
+
+    act(() => mockSocket.trigger('room:state', room(false)));
+    expect(screen.getByRole('status')).toHaveTextContent('Bob disconnected');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip the wait' }));
+    });
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(emitted).toContain('room:cancel');
+    confirmSpy.mockRestore();
+  });
+});

@@ -769,3 +769,39 @@ describe('a deal that ends the game outright', () => {
     }
   });
 });
+
+describe('cancelling a running game', () => {
+  it('lets a player quit to the lobby, and does so when a player stays gone', async () => {
+    let nowMs = 1_000_000;
+    const srv = await createServer({
+      port: 0,
+      now: () => nowMs,
+      sweepIntervalMs: 20,
+      disconnectGraceMs: 1000,
+    });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const { code } = await ask<{ code: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+      });
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      await ask(ann, 'room:start', {});
+      expect(await ask(ben, 'room:cancel', {})).toEqual({ ok: true });
+      expect(srv.manager.lobbyInfo(code).started).toBe(false);
+
+      await ask(ann, 'room:start', {});
+      ben!.close();
+      await waitForCondition(() => !srv.manager.lobbyInfo(code).players[1]!.connected);
+      nowMs += 1001;
+      await waitForCondition(() => !srv.manager.lobbyInfo(code).started);
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  });
+});

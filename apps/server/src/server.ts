@@ -20,6 +20,7 @@ import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
 
 const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
 const SWEEP_INTERVAL_MS = 60_000;
+const DEFAULT_DISCONNECT_GRACE_MS = 3 * 60_000;
 const DEFAULT_BOT_DELAY_MS = 900;
 
 export const ROOM_RATE_LIMIT_CAPACITY = 5;
@@ -33,6 +34,8 @@ export interface CreateServerOptions {
   now?: (() => number) | undefined;
   idleMs?: number | undefined;
   sweepIntervalMs?: number | undefined;
+  /** How long a disconnected player has to return before the game is cancelled. */
+  disconnectGraceMs?: number | undefined;
   maxRooms?: number | undefined;
   botDelayMs?: number | undefined;
   /** Read client IP from X-Real-IP (only safe behind a proxy that overwrites it, like deploy/nginx.conf). */
@@ -107,6 +110,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const registry = opts.registry ?? defaultRegistry;
   const now = opts.now ?? (() => Date.now());
   const sweepIntervalMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
+  const disconnectGraceMs = opts.disconnectGraceMs ?? DEFAULT_DISCONNECT_GRACE_MS;
   const botDelayMs = opts.botDelayMs ?? DEFAULT_BOT_DELAY_MS;
   if (!Number.isFinite(botDelayMs) || botDelayMs < 0) {
     throw new RangeError(`botDelayMs must be a non-negative finite number, got ${botDelayMs}`);
@@ -537,7 +541,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     /** Lobby changes that only need the room, the caller's seat and a broadcast. */
     const onSeatEvent = (
-      event: 'room:playAgain' | 'room:shuffleSeats' | 'room:moveSeat',
+      event: 'room:playAgain' | 'room:cancel' | 'room:shuffleSeats' | 'room:moveSeat',
       change: (code: string, playerId: string, body: Record<string, unknown>) => void,
     ): void => {
       socket.on(event, (payload: unknown, ack?: unknown) => {
@@ -565,6 +569,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       });
     };
     onSeatEvent('room:playAgain', (code, playerId) => manager.playAgain(code, playerId));
+    onSeatEvent('room:cancel', (code, playerId) => {
+      const roomId = manager.cancelGame(code, playerId);
+      void persist(roomId, code, () => forget(roomId));
+    });
     onSeatEvent('room:shuffleSeats', (code, playerId) => manager.shuffleSeats(code, playerId));
     onSeatEvent('room:moveSeat', (code, playerId, body) => {
       const { playerId: target, offset } = body;
@@ -696,6 +704,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
     for (const roomId of unremoved) void forget(roomId);
     const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
+    for (const { code, roomId, closed } of manager.expireDisconnected(disconnectGraceMs)) {
+      clearBotTimer(code);
+      if (!closed) emitRoomUpdate(code);
+      void persist(roomId, code, () => forget(roomId));
+      logger.info('room.cancelled', { code, reason: 'disconnected' });
+    }
     const swept = manager.sweepIdle();
     for (const [roomId, code] of alive) {
       if (!manager.roomGameId(code)) void persist(roomId, code, () => forget(roomId));
