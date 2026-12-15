@@ -61,7 +61,7 @@ kubectl apply -k deploy/k8s/overlays/nas
 5. **Traefik timeouts:** upgraded WebSocket connections are long-lived by default. If idle sockets get dropped, raise the entrypoint `respondingTimeouts` through a `HelmChartConfig` in `/var/lib/rancher/k3s/server/manifests/traefik-config.yaml`; per-Ingress timeout annotations do not exist and break the Ingress.
 
 > [!WARNING]
-> Keep the cluster tailnet-only until invite-link login (issue #8) lands.
+> Anyone who can reach the cluster can play: there are no accounts.
 
 ## Known Limits
 

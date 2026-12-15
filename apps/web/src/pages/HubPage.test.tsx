@@ -115,11 +115,10 @@ describe('HubPage auth modes', () => {
     expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
   });
 
-  it('logs in from invite-needed card, refreshes socket auth, and loads hub + leaderboard without reload', async () => {
+  it('logs in from invite-needed card, refreshes socket auth, and loads hub without reload', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
-      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION))
-      .mockResolvedValueOnce(jsonResponse([{ id: 'm1', name: 'Alice', points: 10 }]));
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION));
 
     renderHubPage();
 
@@ -136,7 +135,6 @@ describe('HubPage auth modes', () => {
       ).toBeInTheDocument();
     });
     expect(refreshSocketAuthMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('group-leaderboard')).toHaveTextContent('10 points');
   });
 
   it('clears stale session when /api/auth/me returns 401', async () => {
@@ -153,17 +151,11 @@ describe('HubPage auth modes', () => {
     expect(loadSession()).toBeNull();
   });
 
-  it('hides name input, shows Playing as, Invite a friend with fallback field, and Leaderboard when logged in', async () => {
+  it('hides name input, shows Playing as, Invite a friend with fallback field when logged in', async () => {
     saveSession(SAMPLE_SESSION);
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(
-        jsonResponse([
-          { name: 'Bob', points: 25 },
-          { name: 'Alice', points: -25 },
-        ]),
-      )
       .mockResolvedValueOnce(jsonResponse({ invite: 'inv-new' }));
 
     renderHubPage();
@@ -176,15 +168,6 @@ describe('HubPage auth modes', () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
-
-    // Leaderboard preserves server order and uses "points"
-    const leaderboardList = screen.getByTestId('group-leaderboard');
-    const items = leaderboardList.querySelectorAll('li');
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent('Bob');
-    expect(items[0]).toHaveTextContent('25 points');
-    expect(items[1]).toHaveTextContent('Alice');
-    expect(items[1]).toHaveTextContent('-25 points');
 
     // Invite a friend calls /api/auth/invites, copies link, and renders visible fallback field
     fireEvent.click(screen.getByRole('button', { name: 'Invite a friend' }));
@@ -203,7 +186,6 @@ describe('HubPage auth modes', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ invite: 'inv-fallback' }));
 
     renderHubPage();
@@ -228,7 +210,6 @@ describe('HubPage auth modes', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ ok: true }));
     renderHubPage();
 
@@ -248,7 +229,6 @@ describe('HubPage auth modes', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]))
       .mockRejectedValueOnce(new TypeError('network down'));
     renderHubPage();
 
@@ -263,7 +243,6 @@ describe('HubPage auth modes', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ error: { code: 'unauthorized' } }, 401));
     renderHubPage();
 
@@ -281,10 +260,8 @@ describe('HubPage auth modes', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ invite: 'inv-old' }))
-      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION))
-      .mockResolvedValueOnce(jsonResponse([]));
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_SESSION));
     const view = renderHubPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Invite a friend' }));
     await screen.findByLabelText('Invite link');
@@ -312,7 +289,6 @@ describe('HubPage auth modes', () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
       .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse({ ok: true }));
 
     renderHubPage();
@@ -341,24 +317,6 @@ describe('HubPage auth modes', () => {
     });
   });
 
-  it('highlights only your own leaderboard row when two members share a name', async () => {
-    saveSession(SAMPLE_SESSION);
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ required: true }))
-      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(
-        jsonResponse([
-          { id: 'm-old', name: 'Alice', points: 5 },
-          { id: SAMPLE_SESSION.member.id, name: 'Alice', points: -5 },
-        ]),
-      );
-    renderHubPage();
-
-    const rows = (await screen.findByTestId('group-leaderboard')).querySelectorAll('li');
-    expect(rows[0]?.className).not.toContain('border-[#7c5cff]');
-    expect(rows[1]?.className).toContain('border-[#7c5cff]');
-  });
-
   it('links back to the room you have a seat in', async () => {
     saveSeat({ seatToken: 't', code: 'ABCD', name: 'Alice' });
     fetchMock.mockResolvedValueOnce(jsonResponse({ required: false }));
@@ -372,8 +330,7 @@ describe('HubPage auth modes', () => {
     saveSession(SAMPLE_SESSION);
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ required: true }))
-      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }))
-      .mockResolvedValueOnce(jsonResponse([]));
+      .mockResolvedValueOnce(jsonResponse({ member: SAMPLE_SESSION.member }));
 
     const { rerender } = render(
       <MemoryRouter>

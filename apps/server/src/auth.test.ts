@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { solve, type Challenge24View } from '@party-games/challenge24';
-import { AuthService, InMemoryLedgerRepo } from '@party-games/platform';
+import { AuthService } from '@party-games/platform';
 import { PGlite } from '@electric-sql/pglite';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -35,10 +35,9 @@ describe('invite login on the server', () => {
     const db = createPgliteExecutor(new PGlite());
     await migrate(db);
     const auth = new AuthService(db);
-    const ledger = new InMemoryLedgerRepo();
-    const srv = await createServer({ port: 0, auth, ledger });
+    const srv = await createServer({ port: 0, auth });
     servers.push(srv);
-    return { srv, auth, ledger, base: url(srv) };
+    return { srv, auth, base: url(srv) };
   }
   const post = async (url: string, body: unknown, token?: string) =>
     await fetch(url, {
@@ -65,10 +64,9 @@ describe('invite login on the server', () => {
     return socket;
   }
 
-  it('reports auth required and rejects sockets and ledger reads without a session', async () => {
+  it('reports auth required and rejects sockets without a session', async () => {
     const { base } = await boot();
     expect(await (await fetch(`${base}/api/auth/config`)).json()).toEqual({ required: true });
-    expect((await fetch(`${base}/api/leaderboard`)).status).toBe(401);
     expect((await fetch(`${base}/api/auth/me`)).status).toBe(401);
     await expect(connectAs(base, undefined)).rejects.toThrow('unauthorized');
     await expect(connectAs(base, 'garbage')).rejects.toThrow('unauthorized');
@@ -125,8 +123,8 @@ describe('invite login on the server', () => {
     await expect(connectAs(base, token)).rejects.toThrow('unauthorized');
   });
 
-  it('members of another group cannot see or join a room; settlement uses member accounts', async () => {
-    const { base, auth, ledger } = await boot();
+  it('members of another group cannot see or join a room', async () => {
+    const { base, auth } = await boot();
     const g1 = await auth.createGroup('One');
     const g2 = await auth.createGroup('Two');
     const alice = (await (await redeem(base, g1.invite, 'Alice')).json()) as { token: string };
@@ -161,31 +159,6 @@ describe('invite login on the server', () => {
       expectedVersion: v0.version,
     });
     await waitFor(() => views.some((v) => v.view.over));
-
-    const me = (await (
-      await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${alice.token}` } })
-    ).json()) as { member: { id: string; groupId: string } };
-    // Ledger is keyed by member id inside the member's own group, never 'default'.
-    let rows = await ledger.balances(me.member.groupId);
-    for (let i = 0; i < 100 && rows.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 20));
-      rows = await ledger.balances(me.member.groupId);
-    }
-    expect(rows.map((r) => r.points).sort()).toEqual([-1, 1]);
-    expect(rows.every((r) => r.accountId.startsWith('m_'))).toBe(true);
-    expect(await ledger.balances('default')).toEqual([]);
-
-    const board = await fetch(`${base}/api/leaderboard`, {
-      headers: { Authorization: `Bearer ${alice.token}` },
-    });
-    expect(await board.json()).toEqual([
-      { id: me.member.id, name: 'Alice', points: 1 },
-      { id: expect.stringMatching(/^m_/), name: 'Bob', points: -1 },
-    ]);
-    const other = await fetch(`${base}/api/leaderboard`, {
-      headers: { Authorization: `Bearer ${eve.token}` },
-    });
-    expect(await other.json()).toEqual([]);
   });
 
   it('a seat token only reconnects for the member who owns the seat; 24-char names can play', async () => {

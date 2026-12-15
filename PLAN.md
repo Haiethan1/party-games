@@ -7,8 +7,8 @@ Online versions of real-life party games (Challenge 24, 13, more later) for frie
 - One monorepo, one platform, many games as plugins.
 - Frontend: React + Vite + Tailwind + Motion. **Mobile-first** (most friends join from phones). UI quality is first-class: design tokens + minimal ui-kit exist before any game screen (phase 1); use ui-ux-pro-max / ui-styling skills.
 - Backend: Node + TypeScript, WebSocket (Socket.IO), server-authoritative. Hand-rolled rooms (not Colyseus) for learning.
-- Hosting: dev on the PC; production on the user's Ugreen NAS (Docker installed; model/RAM/CPU arch unchecked) or a Raspberry Pi, undecided. Images multi-arch (amd64 + arm64). Funnel is **off until invite-link login exists (phase 4)**; before that, tailnet-only access.
-- **Points ledger, not gambling.** Per friend group, append-only, zero-sum. The platform never handles money: no deposits, cashouts, payment integration, rake, or in-app dollar conversion. Friends may treat points as money off-site; the platform does not facilitate it. Invite-only, adults, no public discovery. UI wording avoids casino/finance language (say "pool", not "ante/pot"; no "$"; no debt list, "who owes whom", or settle-up export). Short terms: points have no cash value. Not legal advice; see a lawyer before ever going public.
+- Hosting: dev on the PC; production on the user's Ugreen NAS (Docker installed; model/RAM/CPU arch unchecked) or a Raspberry Pi, undecided. Images multi-arch (amd64 + arm64). Publishing is by Cloudflare quick tunnel; play is guest-only (display name, no accounts, decided 2026-12-14).
+- **Points, not gambling.** Per lobby, zero-sum, gone when the lobby closes; no group leaderboard. The platform never handles money: no deposits, cashouts, payment integration, rake, or in-app dollar conversion. Friends may treat points as money off-site; the platform does not facilitate it. Adults, no public discovery. UI wording avoids casino/finance language (say "pool", not "ante/pot"; no "$"; no debt list, "who owes whom", or settle-up export). Short terms: points have no cash value. Not legal advice; see a lawyer before ever going public.
 
 ## Workflow
 
@@ -65,7 +65,7 @@ Goal: trust AI-written code without reading every line. `pnpm verify` is the gat
 1. **Skeleton + verify:** Monorepo, pnpm verify, CI, seeded RNG, plugin contract suite, design tokens + minimal ui-kit, Postgres in compose, rate limiting, rooms (create/join, reconnect), Challenge 24 (no pool yet), Docker + compose. Tailnet-only access.
 2. **Telemetry:** OTel -> Collector -> Prometheus/Loki/Tempo -> Grafana in compose. Redact game state from logs and spans.
 3. **UI foundation:** Full ui-kit: Card, Hand (sort/drag/select), staging tray, Pool, Timer, Seat. Phone + desktop screenshot checks.
-4. **Points ledger + invites:** Friend groups, invite-link login, append-only ledger, settle() hook, idempotent settlement, leaderboard. Pool for Challenge 24. Only now turn on Funnel.
+4. **Per-lobby points:** settle() hook and running scores per lobby (#95), Pool for Challenge 24. (The group ledger and invite login built here were dropped for guest play, #111.)
 5. **Game 13:** Human-approved scenario tables, rules, bot players, card UI.
 6. **Split services:** lobby-api + game-server, Redis (room registry), write-ahead action log, rebuild rooms after pod crash.
 7. **Kubernetes:** k3d locally, then k3s on the Pi or NAS. Tailscale operator ingress, probes. HPA/PDB as exercises only (single node).

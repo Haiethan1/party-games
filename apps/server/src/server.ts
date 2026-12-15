@@ -6,21 +6,18 @@ import {
 } from 'node:http';
 import {
   DEFAULT_IDLE_MS,
-  InMemoryLedgerRepo,
   RoomError,
   RoomManager,
   TokenBucket,
   type AuthService,
   type GameLog,
-  type LedgerRepo,
   type Member,
   type SeatIdentity,
   type SubmitResult,
   type PluginRegistry,
-  type TerminalSettlement,
 } from '@party-games/platform';
 import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
-import { handleAuthRoute, memberFromRequest, sendJson } from './authRoutes.js';
+import { handleAuthRoute, sendJson } from './authRoutes.js';
 import { createLogger, type Logger } from './log.js';
 import { defaultRegistry } from './registry.js';
 import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
@@ -50,8 +47,7 @@ export interface CreateServerOptions {
   trustProxy?: boolean | undefined;
   telemetry?: ServerTelemetry | undefined;
   logger?: Logger | undefined;
-  ledger?: LedgerRepo | undefined;
-  /** When set, every socket and ledger request needs an invite-login session. */
+  /** When set, every socket needs an invite-login session. */
   auth?: AuthService | undefined;
   /** When set, games in progress are logged and come back after a restart. */
   gameLog?: GameLog | undefined;
@@ -61,7 +57,6 @@ export interface ServerInstance {
   io: SocketIOServer;
   httpServer: HttpServer;
   manager: RoomManager;
-  ledger: LedgerRepo;
   close(): Promise<void>;
 }
 
@@ -116,26 +111,10 @@ function sendAck(ack: unknown, response: AckResult<Record<string, unknown>>): vo
   }
 }
 
-function stripGuestPrefix(accountId: string): string {
-  return accountId.startsWith('guest:') ? accountId.slice('guest:'.length) : accountId;
-}
-
 const memberOf = (socket: Socket): Member | undefined =>
   socket.data['member'] as Member | undefined;
 const identityOf = (m: Member | undefined): SeatIdentity | undefined =>
   m ? { accountId: m.id, groupId: m.groupId } : undefined;
-
-/** Ledger deltas by account: member ids when logged in, else open-mode 'guest:<name>' accounts. */
-function buildAccountDeltas(settlement: TerminalSettlement): Record<string, number> {
-  const nameById = new Map(settlement.players.map((p) => [p.id, p.name]));
-  const accountDeltas: Record<string, number> = {};
-  for (const [playerId, delta] of Object.entries(settlement.deltas)) {
-    const displayName = nameById.get(playerId) ?? playerId;
-    const accountId = settlement.accounts[playerId] ?? `guest:${displayName.trim().toLowerCase()}`;
-    accountDeltas[accountId] = (accountDeltas[accountId] ?? 0) + delta;
-  }
-  return accountDeltas;
-}
 
 /** Creates and starts the Socket.IO room server. */
 export async function createServer(opts: CreateServerOptions = {}): Promise<ServerInstance> {
@@ -149,7 +128,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   }
   const telemetry = opts.telemetry ?? createNoopTelemetry();
   const logger = opts.logger ?? createLogger();
-  const ledger = opts.ledger ?? new InMemoryLedgerRepo();
   const auth = opts.auth;
   const gameLog = opts.gameLog;
   // Writes run one at a time so moves are stored in the order they were applied.
@@ -235,28 +213,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const finishing = new Set<Promise<void>>();
   let closed = false;
-  const recordSettlementSafely = async (settlement: TerminalSettlement): Promise<boolean> => {
-    try {
-      await ledger.recordSettlement({
-        settlementId: settlement.settlementId,
-        groupId: settlement.groupId ?? 'default',
-        gameId: settlement.gameId,
-        roomCode: settlement.roomCode,
-        deltas: buildAccountDeltas(settlement),
-        at: new Date(settlement.at),
-      });
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger.error('ledger.settlement_failed', {
-        settlementId: settlement.settlementId,
-        deltas: buildAccountDeltas(settlement),
-        error: message,
-      });
-      return false;
-    }
-  };
-
   /** Logs a move just applied; callers wait before telling anyone about it. */
   const logMove = async (code: string, playerId: string, action: unknown, res: SubmitResult) => {
     if (!gameLog) return;
@@ -267,29 +223,19 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   };
 
   /**
-   * Settles a finished game, then drops its log. A failed ledger write keeps the log for a retry.
-   * Everything read from the room happens before the first await, so a leave cannot race it.
+   * Drops the log of a finished game. Everything read from the room happens before the first await,
+   * so a leave cannot race it.
    */
   const finishIfTerminal = (code: string, logged: Promise<void>): Promise<void> => {
-    const done = settleAndForget(code, logged);
+    const done = forgetIfTerminal(code, logged);
     finishing.add(done);
     return done.finally(() => finishing.delete(done));
   };
-  const settleAndForget = async (code: string, logged: Promise<void>): Promise<void> => {
-    if (!manager.roomGameId(code)) return;
-    const settlement = manager.settleIfTerminal(code);
-    if (!settlement) return;
-    const roomId = gameLog ? manager.gameSetup(code).roomId : '';
-    const rated = !manager.hasBots(code);
+  const forgetIfTerminal = async (code: string, logged: Promise<void>): Promise<void> => {
+    if (!manager.roomGameId(code) || !manager.settleIfTerminal(code) || !gameLog) return;
+    const { roomId } = manager.gameSetup(code);
     await logged;
-    // Games with bots are unrated: bot points must never enter the ledger.
-    if (rated) {
-      if (!(await recordSettlementSafely(settlement))) {
-        loggedRooms.delete(roomId); // keep the log past a sweep, so a restart can record it
-        return;
-      }
-    }
-    if (gameLog) await persist(roomId, code, () => forget(roomId));
+    await persist(roomId, code, () => forget(roomId));
   };
 
   const allowedOrigins = parseAllowedOrigins(process.env['ALLOWED_ORIGINS']);
@@ -356,38 +302,6 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         consumeLogin,
       );
       if (handled) return;
-    }
-    if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
-      // With auth, the group comes from the session; open mode (dev/tests) reads ?group=.
-      let groupId = url.searchParams.get('group')?.trim() || 'default';
-      let names = new Map<string, string>();
-      if (auth) {
-        const member = await memberFromRequest(auth, req);
-        if (!member) {
-          sendJson(res, 401, { error: { code: 'unauthorized', message: 'Not logged in' } });
-          return;
-        }
-        groupId = member.groupId;
-        names = await auth.namesFor(groupId);
-      }
-      try {
-        const rows = await ledger.balances(groupId);
-        sendJson(
-          res,
-          200,
-          rows.map((row) => ({
-            // Names can repeat, so clients tell rows apart by member id.
-            ...(names.has(row.accountId) ? { id: row.accountId } : {}),
-            name: names.get(row.accountId) ?? stripGuestPrefix(row.accountId),
-            points: row.points,
-          })),
-        );
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        logger.error('ledger.leaderboard_failed', { groupId, error: message });
-        sendJson(res, 500, { error: 'Internal Server Error' });
-      }
-      return;
     }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
@@ -469,7 +383,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         const res = manager.submit(code, turn.playerId, action, turn.version);
         const logged = logMove(code, turn.playerId, action, res);
         const finished = finishIfTerminal(code, logged).catch((err: unknown) => {
-          logger.error('ledger.settle_failed', { code, error: String(err) });
+          logger.error('gamelog.settle_failed', { code, error: String(err) });
         });
         await logged;
         emitRoomUpdate(code);
@@ -814,7 +728,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
         const { code, logged } = submitOutcome;
         const finished = finishIfTerminal(code, logged).catch((err: unknown) => {
-          logger.error('ledger.settle_failed', { code, error: String(err) });
+          logger.error('gamelog.settle_failed', { code, error: String(err) });
         });
         // Write-ahead: nobody hears of the move until it is logged. A slow ledger write still
         // must not stall the game-over screen, so that is only awaited after the reply.
@@ -906,5 +820,5 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     await logQueue;
   };
 
-  return { io, httpServer, manager, ledger, close };
+  return { io, httpServer, manager, close };
 }

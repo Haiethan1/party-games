@@ -18,26 +18,14 @@ docker compose up --build
 
 - Web + proxied `/socket.io/` are bound only to `127.0.0.1:8080`.
 - `postgres` is internal-only on the Compose network (not published to the host).
-- `server` exposes `GET /healthz` (`200 ok`) and `GET /leaderboard?group=default` (`200` JSON `[{ name, points }]`, provisional unauthenticated read-only endpoint until invite-login lands) and connects to `web` internally on `:3001`.
-- **Restarts:** with `DATABASE_URL` set, started games are logged move by move and come back after a server restart (lobbies do not). The log holds seeds and seat tokens and is deleted when the game is recorded.
-- **Points ledger storage:** when `DATABASE_URL` is set (wired automatically in `compose.yaml`), `server` runs SQL migrations at startup and persists zero-sum points settlements to Postgres; when `DATABASE_URL` is unset (e.g. `pnpm dev:server`), `server` uses an in-memory ledger.
+- `server` exposes `GET /healthz` (`200 ok`) and connects to `web` internally on `:3001`.
+- **Restarts:** with `DATABASE_URL` set, started games are logged move by move and come back after a server restart (lobbies do not). The log holds seeds and seat tokens and is deleted when the game finishes. `server` runs SQL migrations at startup when `DATABASE_URL` is set.
 
-## Invite login (groups and accounts)
+## Playing
 
-The server runs with `REQUIRE_AUTH=1` by default in Compose and Kubernetes: every socket and the leaderboard need a session. Accounts are made by redeeming an invite link and picking a username and password, and points are tracked per account inside a group.
+No accounts: open the site, type a display name, create a room and share its link or 4-letter code. Scores belong to the lobby; there is no group leaderboard.
 
-```bash
-# First group + first invite (needs the stack running; prints "invite path: /join/<token>")
-docker compose exec server node --import tsx src/createGroup.ts "Friends"
-# Open http://localhost:8080/join/<token>, pick a username and password. Logged-in members can mint more invites in the app.
-```
-
-- Invites last 7 days and work 10 times. Only hashes of invites and session tokens are stored.
-- A session lives in the browser (localStorage) and expires after 90 days without use. Logging out ends it on the server. Log in again with the username and password; one login is active per account, so logging in on another device logs out the first.
-- Usernames are unique, ignoring case. Passwords are 8-128 characters and stored only as salted scrypt hashes. Guesses are limited per address and per username (10, then one a minute).
-- Forgotten password: `docker compose exec server node --import tsx src/resetPassword.ts "Username"` prints a temporary one, which the player changes in the app.
-- `REQUIRE_AUTH=0` (Compose) gives the old open mode for throwaway dev. Never expose open mode publicly.
-- **Do not publish through any public tunnel (Cloudflare, Tailscale Funnel) unless `REQUIRE_AUTH=1`.**
+Anyone who has the address can play. Rooms are limited per visitor address and capped at 500, and idle rooms are dropped after 30 minutes.
 
 ## Tailnet-only exposure (Tailscale Serve)
 
@@ -49,7 +37,7 @@ tailscale serve --bg 8080
 
 Set `ALLOWED_ORIGINS` in `.env` to your tailnet origin (for example `https://your-host.tailnet.ts.net`) before restarting Compose.
 
-> To publish to the internet with a Cloudflare quick tunnel, follow [NAS.md](NAS.md). It requires `REQUIRE_AUTH=1` (the Compose default).
+> To publish to the internet with a Cloudflare quick tunnel, follow [NAS.md](NAS.md).
 
 ## Multi-arch builds
 

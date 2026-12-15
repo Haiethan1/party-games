@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { solve, type Challenge24View } from '@party-games/challenge24';
-import { InMemoryLedgerRepo, SqlGameLog, type GameLog } from '@party-games/platform';
+import { SqlGameLog, type GameLog } from '@party-games/platform';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../../packages/platform/src/ledger/migrations.js';
@@ -49,15 +49,13 @@ describe('recovery after a restart', () => {
     return socket;
   }
 
-  it('brings a game back, lets players finish it, and records it once', async () => {
+  it('brings a game back, lets players finish it, and drops its log', async () => {
     const db = createPgliteExecutor();
     await migrate(db);
     const gameLog = new SqlGameLog(db);
-    const ledger = new InMemoryLedgerRepo();
     const boot = async () => {
       const server = await createServer({
         port: 0,
-        ledger,
         gameLog,
         logger: createNoopLogger(),
       });
@@ -101,9 +99,9 @@ describe('recovery after a restart', () => {
     expect((await answer(ben2, before)).ok).toBe(true);
     await waitFor(() => after.at(-1)!.view.over);
     await servers.splice(0)[0]!.close();
-    expect(await ledger.history('default', 'guest:ann', 10)).toHaveLength(1);
+    expect(await gameLog.load(60_000)).toEqual([]);
 
-    // A finished, recorded game is not brought back again.
+    // A finished game is not brought back again.
     const third = await boot();
     expect(third.manager.activeRoomCount).toBe(0);
   });
