@@ -832,3 +832,36 @@ describe('kicking a player', () => {
     }
   });
 });
+
+describe('private rooms', () => {
+  it('turn away a guest without the password and let one in with it', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const made = await ask<{ code: string; password: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        private: true,
+      });
+      expect(made.password).toMatch(/^[0-9a-f]{12}$/);
+      const denied = await ask<{ ok: boolean; error: { code: string } }>(ben, 'room:join', {
+        code: made.code,
+        name: 'Ben',
+      });
+      expect(denied.error.code).toBe('wrong-password');
+      const joined = await ask<{ ok: boolean }>(ben, 'room:join', {
+        code: made.code,
+        name: 'Ben',
+        password: made.password,
+      });
+      expect(joined.ok).toBe(true);
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  });
+});

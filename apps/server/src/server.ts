@@ -380,7 +380,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['name'] !== 'string') {
           throw new RoomError('invalid-payload', 'name must be a string');
         }
-        const res = manager.createRoom(body['gameId'], body['name'], body['config']);
+        const res = manager.createRoom(
+          body['gameId'],
+          body['name'],
+          body['config'],
+          body['private'] === true,
+        );
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
@@ -412,7 +417,11 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid-payload', 'name must be a string');
         }
         const normalizedCode = body['code'].trim().toUpperCase();
-        const res = manager.join(normalizedCode, body['name']);
+        const res = manager.join(
+          normalizedCode,
+          body['name'],
+          body['password'] as string | undefined,
+        );
         const prev = bindings.get(socket.id);
         if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {
           detachSocket(socket, true);

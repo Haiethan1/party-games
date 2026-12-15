@@ -24,6 +24,7 @@ export function HubPage() {
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
   const [joining, setJoining] = useState(false);
 
   const validateName = (): string | null => {
@@ -47,7 +48,7 @@ export function HubPage() {
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:create',
-      { gameId: selectedGame, name: trimmedName },
+      { gameId: selectedGame, name: trimmedName, private: isPrivate },
     );
     setCreating(false);
 
@@ -213,6 +214,14 @@ export function HubPage() {
             <p className="text-xs text-[#9aa3c7]">
               Host {selectedGame === 'thirteen' ? '13' : 'Challenge 24'} and invite your friends.
             </p>
+            <label className="flex items-center gap-2 text-sm text-[#cfd4f0]">
+              <input
+                type="checkbox"
+                checked={isPrivate}
+                onChange={(e) => setIsPrivate(e.target.checked)}
+              />
+              Private room (join by invite link only)
+            </label>
             <Button
               variant="primary"
               size="lg"

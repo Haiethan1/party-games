@@ -68,7 +68,7 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const shareUrl = `${window.location.origin}/r/${room.code}`;
+  const shareUrl = `${window.location.origin}/r/${room.code}${room.password ? `#${room.password}` : ''}`;
   const { label, minPlayers, maxPlayers, supportsBots } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
   const canStart = room.players.length >= minPlayers;

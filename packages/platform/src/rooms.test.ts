@@ -825,4 +825,44 @@ describe('RoomManager play again', () => {
       expect(() => manager.kick(a.code, a.playerId, b.playerId)).toThrow(RoomError);
     });
   });
+
+  describe('private rooms', () => {
+    it('need the password to join; a public room needs none', () => {
+      const manager = new RoomManager({ challenge24 });
+      const open = manager.createRoom('challenge24', 'Alice');
+      expect(open.password).toBeUndefined();
+      expect(() => manager.join(open.code, 'Bob')).not.toThrow();
+
+      const priv = manager.createRoom('challenge24', 'Carol', undefined, true);
+      expect(priv.password).toMatch(/^[0-9a-f]{12}$/);
+      expect(() => manager.join(priv.code, 'Dan')).toThrow(RoomError);
+      expect(() => manager.join(priv.code, 'Dan', 'nope')).toThrow(RoomError);
+      expect(() => manager.join(priv.code, 'Dan', priv.password)).not.toThrow();
+      expect(manager.lobbyInfo(priv.code).password).toBe(priv.password);
+    });
+
+    it('locks the room for a minute after 10 wrong guesses, even for the right password', () => {
+      let nowMs = 1_000_000;
+      const manager = new RoomManager({ challenge24 }, { now: () => nowMs });
+      const priv = manager.createRoom('challenge24', 'Carol', undefined, true);
+      for (let n = 0; n < 10; n++) {
+        expect(() => manager.join(priv.code, 'Dan', 'wrong')).toThrow(/password/i);
+      }
+      expect(() => manager.join(priv.code, 'Dan', priv.password)).toThrow(/too many/i);
+      nowMs += 60_001;
+      expect(() => manager.join(priv.code, 'Dan', priv.password)).not.toThrow();
+    });
+
+    it('stay private after a restart', () => {
+      const manager = new RoomManager({ challenge24 });
+      const priv = manager.createRoom('challenge24', 'Carol', undefined, true);
+      manager.join(priv.code, 'Dan', priv.password);
+      manager.start(priv.code, priv.playerId);
+      const setup = manager.gameSetup(priv.code);
+      expect(setup.password).toBe(priv.password);
+      const again = new RoomManager({ challenge24 });
+      again.restore({ setup, moves: [] });
+      expect(again.lobbyInfo(priv.code).password).toBe(priv.password);
+    });
+  });
 });
