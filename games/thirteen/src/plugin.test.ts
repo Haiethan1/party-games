@@ -204,6 +204,19 @@ describe('instant win at deal', () => {
     expect(thirteen.settle(state)).toEqual({ p1: 0, p2: 0, p3: 0, p4: 0 });
   });
 
+  it('ranks instant winners by hand type, then highest pair and suit', () => {
+    const sixNines = '3S 3C 4S 4C 5S 5C 7S 7C 8C 8D 9C 9D QC'.split(' ');
+    const sixJacks = '3D 3H 4D 4H 5D 5H 7D 7H 10D 10H JD JH QD'.split(' ');
+    const none = '6S 6D 6H 8H 9H 10C JC QH KC KD AC AD AH'.split(' ');
+    const fourTwos = '2S 2C 2D 2H AS KS QS JS 10S 9S 8S 6C KH'.split(' ');
+    const state = initThirteenFromHands(
+      [sixNines, sixJacks, none, fourTwos],
+      DEFAULT_THIRTEEN_CONFIG,
+      PLAYERS,
+    );
+    expect(state.rankings).toEqual(['p4', 'p2', 'p1', 'p3']);
+  });
+
   it('pays each of two winners from each non-winner', () => {
     const p1: CardId[] = [
       '3S',
@@ -258,7 +271,7 @@ describe('instant win at deal', () => {
     const state = initThirteenFromHands(hands, { instantWinPerOpponent: 5 }, PLAYERS);
     expect(thirteen.isTerminal(state)).toBe(true);
     expect(state.instantWins).toEqual({ p2: 'five_pair_run', p3: 'five_pair_run' });
-    expect(state.rankings).toEqual(['p2', 'p3', 'p1', 'p4']);
+    expect(state.rankings).toEqual(['p3', 'p2', 'p1', 'p4']);
     expect(thirteen.settle(state)).toEqual({ p1: -10, p2: 10, p3: 10, p4: -10 });
   });
 });
