@@ -47,3 +47,19 @@ it('asks the server for a private room when the box is ticked', () => {
     expect.any(Function),
   );
 });
+
+it('offers a turn timer for 13 only, and sends the seconds', () => {
+  emit.mockClear();
+  renderHubPage();
+  expect(screen.queryByLabelText(/Hard mode/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /13/ }));
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  fireEvent.click(screen.getByLabelText(/Hard mode/));
+  fireEvent.change(screen.getByLabelText('Seconds per turn'), { target: { value: '45' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+  expect(emit).toHaveBeenCalledWith(
+    'room:create',
+    { gameId: 'thirteen', name: 'Alice', private: false, turnSeconds: 45 },
+    expect.any(Function),
+  );
+});

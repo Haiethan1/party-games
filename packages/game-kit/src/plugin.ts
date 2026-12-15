@@ -38,6 +38,8 @@ export interface GamePlugin<State, Action extends { type: string }, View, Config
   winnerOf?(state: State): PlayerId | undefined;
   /** Strings only this player may see (e.g. card ids); [] if none. */
   secretsOf(state: State, player: PlayerId): string[];
+  /** True if `system/timeout` passes a stalled turn, so rooms may run a turn timer. */
+  turnTimeout?: boolean;
   /** Optional bot action selector using only the bot's own view and legal actions. */
   bot?: (view: View, legalActions: Action[], rng: Rng) => Action;
 }

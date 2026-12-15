@@ -16,6 +16,8 @@ const PASSWORD_BYTES = 6;
 const MAX_BAD_GUESSES = 10;
 const LOCKOUT_MS = 60_000;
 const MAX_TRACKED_SOURCES = 200;
+const MIN_TURN_MS = 5_000;
+const MAX_TURN_MS = 300_000;
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
 const MAX_NAME_LENGTH = 24;
@@ -64,6 +66,7 @@ export interface GamePluginLike {
   viewFor(state: never, player: PlayerId): unknown;
   settle(state: never): Record<PlayerId, number>;
   readonly winnerOf?: ((state: never) => PlayerId | undefined) | undefined;
+  readonly turnTimeout?: boolean | undefined;
   secretsOf(state: never, player: PlayerId): string[];
   readonly bot?: ((view: never, legalActions: never, rng: Rng) => { type: string }) | undefined;
 }
@@ -94,6 +97,10 @@ export interface LobbyInfo {
   version: number;
   /** Private rooms only; everyone inside can pass the invite on. */
   password?: string;
+  /** Per-turn time limit, if the room has one. */
+  turnMs?: number;
+  /** Time left on the current turn when this was sent. */
+  turnLeftMs?: number;
   players: LobbyPlayerInfo[];
 }
 
@@ -130,6 +137,7 @@ export interface GameSetup {
   seed: string;
   hostId: PlayerId;
   password?: string | undefined;
+  turnMs?: number | undefined;
   /** Lobby totals from the games before this one. */
   scores?: Record<PlayerId, number> | undefined;
   players: {
@@ -195,6 +203,9 @@ interface InternalRoom {
   leader?: PlayerId | undefined;
   hostId: PlayerId;
   password?: string | undefined;
+  turnMs?: number | undefined;
+  /** When the current turn began (server clock). */
+  turnStartedAt: number;
   /** Wrong password guesses and lockouts, by where the guesses came from. */
   guesses: Map<string, { bad: number; lockedUntil: number }>;
   players: InternalPlayer[];
@@ -343,6 +354,7 @@ export class RoomManager {
     hostName: string,
     config?: unknown,
     isPrivate = false,
+    turnMs?: number,
   ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
@@ -352,6 +364,17 @@ export class RoomManager {
       throw new RoomError('unknown-game', `Unknown game '${gameId}'`);
     }
 
+    if (turnMs !== undefined) {
+      if (!plugin.turnTimeout) {
+        throw new RoomError('invalid-config', `'${gameId}' has no turn timer`);
+      }
+      if (!Number.isInteger(turnMs) || turnMs < MIN_TURN_MS || turnMs > MAX_TURN_MS) {
+        throw new RoomError(
+          'invalid-config',
+          `Turn time must be ${MIN_TURN_MS / 1000}-${MAX_TURN_MS / 1000} seconds`,
+        );
+      }
+    }
     // Validate hostName before allocating a room code.
     const trimmedHostName = normalizeName(hostName);
     if (this.rooms.size >= this.maxRooms) {
@@ -366,6 +389,8 @@ export class RoomManager {
       config,
       hostId: 'p1',
       password: isPrivate ? this.generateHexToken(PASSWORD_BYTES) : undefined,
+      turnMs,
+      turnStartedAt: 0,
       guesses: new Map(),
       players: [],
       nextPlayerSeq: 1,
@@ -711,6 +736,7 @@ export class RoomManager {
     room.state = initialState;
     room.started = true;
     room.version = 0;
+    room.turnStartedAt = this.now();
     // Someone still gone from the lobby gets a fresh grace period for this game.
     for (const p of room.players) if (!p.isBot && !p.connected) p.disconnectedAt = this.now();
     room.lastActiveAt = this.now();
@@ -763,8 +789,44 @@ export class RoomManager {
 
     room.state = room.plugin.apply(room.state as never, action as never, playerId, ctx);
     room.version += 1;
+    room.turnStartedAt = ctx.at;
     room.lastActiveAt = ctx.at;
     return { version: room.version, at: ctx.at };
+  }
+
+  /** Who is on the clock, for rooms with a turn timer: the first human with a move to make. */
+  turnTimer(code: string): { playerId: PlayerId; version: number; ms: number } | null {
+    const room = this.rooms.get(normalizeCode(code));
+    if (!room?.turnMs || !room.started || room.seed === null) return null;
+    if (room.plugin.isTerminal(room.state as never)) return null;
+    const mover = room.players.find(
+      (p) => !p.isBot && room.plugin.legalActions(room.state as never, p.id).length > 0,
+    );
+    return mover ? { playerId: mover.id, version: room.version, ms: room.turnMs } : null;
+  }
+
+  /** The turn ran out: the game's own timeout rule moves for the player. */
+  submitTimeout(
+    code: string,
+    playerId: PlayerId,
+    expectedVersion: number,
+  ): SubmitResult & { action: { type: 'system/timeout'; player: PlayerId } } {
+    const room = this.getRoom(code);
+    if (!room.started || room.seed === null || room.plugin.isTerminal(room.state as never)) {
+      throw new RoomError('not-started', `Room '${room.code}' has no game in progress`);
+    }
+    if (expectedVersion !== room.version) {
+      throw new RoomError('stale', `Expected version ${room.version}, got ${expectedVersion}`);
+    }
+    const action = { type: 'system/timeout', player: playerId } as const;
+    const ctx: Ctx = { seed: room.seed, step: room.version, at: this.now() };
+    const verdict = room.plugin.validate(room.state as never, action as never, 'system', ctx);
+    if (!verdict.ok) throw new RoomError('invalid', verdict.reason);
+    room.state = room.plugin.apply(room.state as never, action as never, 'system', ctx);
+    room.version += 1;
+    room.turnStartedAt = ctx.at;
+    room.lastActiveAt = ctx.at;
+    return { version: room.version, at: ctx.at, action };
   }
 
   /** The setup of a started game, for the action log. */
@@ -782,6 +844,7 @@ export class RoomManager {
       seed: room.seed,
       hostId: room.hostId,
       ...(room.password ? { password: room.password } : {}),
+      turnMs: room.turnMs,
       players: room.players.map(({ id, name, seatToken, isBot }) => ({
         id,
         name,
@@ -824,6 +887,8 @@ export class RoomManager {
       scores: setup.scores,
       hostId: setup.hostId,
       password: setup.password,
+      turnMs: setup.turnMs,
+      turnStartedAt: this.now(),
       guesses: new Map(),
       players: setup.players.map((p) => ({
         ...p,
@@ -860,6 +925,10 @@ export class RoomManager {
       started: room.started,
       version: room.version,
       ...(room.password ? { password: room.password } : {}),
+      ...(room.turnMs ? { turnMs: room.turnMs } : {}),
+      ...(room.turnMs && room.started && !room.plugin.isTerminal(room.state as never)
+        ? { turnLeftMs: Math.max(0, room.turnStartedAt + room.turnMs - this.now()) }
+        : {}),
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,

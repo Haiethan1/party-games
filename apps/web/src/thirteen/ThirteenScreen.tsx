@@ -9,6 +9,7 @@ import {
   Panel,
   Seat,
   StagingTray,
+  Timer,
   compareThirteenByRank,
   compareThirteenBySuit,
   type HandSortOption,
@@ -60,6 +61,11 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
   const [errorReason, setErrorReason] = useState<string | null>(null);
 
   const handKey = view.hand.join(',');
+  // The server sends time left; counting from when it arrived avoids clock differences.
+  const turnDeadline = useMemo(
+    () => Date.now() + (room.turnLeftMs ?? 0),
+    [room.turnLeftMs, version],
+  );
 
   // Reconcile local hand ordering, selection, and staged cards whenever authoritative hand changes.
   useEffect(() => {
@@ -182,9 +188,26 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
           <span className="text-xs font-medium tracking-wider text-[#9aa3c7]">{room.code}</span>
           <span className="text-xs text-[#9aa3c7] tabular-nums">v{version}</span>
         </div>
-        <Badge variant={isMyTurn ? 'accent' : 'default'} data-testid="thirteen-turn-indicator">
-          {isMyTurn ? 'Your turn' : currentTurnName ? `${currentTurnName}'s turn` : 'Round ending'}
-        </Badge>
+        <div className="flex items-center gap-2">
+          {room.turnMs &&
+          room.turnLeftMs !== undefined &&
+          view.currentTurn &&
+          !playerMap.get(view.currentTurn)?.isBot ? (
+            <Timer
+              deadlineMs={turnDeadline}
+              durationMs={room.turnMs}
+              size={44}
+              data-testid="thirteen-turn-timer"
+            />
+          ) : null}
+          <Badge variant={isMyTurn ? 'accent' : 'default'} data-testid="thirteen-turn-indicator">
+            {isMyTurn
+              ? 'Your turn'
+              : currentTurnName
+                ? `${currentTurnName}'s turn`
+                : 'Round ending'}
+          </Badge>
+        </div>
       </div>
 
       {/* Top row: 3 opponent Seats */}

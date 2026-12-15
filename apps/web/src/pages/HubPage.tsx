@@ -25,6 +25,8 @@ export function HubPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
+  const [hardMode, setHardMode] = useState(false);
+  const [turnSeconds, setTurnSeconds] = useState('30');
   const [joining, setJoining] = useState(false);
 
   const validateName = (): string | null => {
@@ -44,11 +46,20 @@ export function HubPage() {
     if (!trimmedName) {
       return;
     }
+    if (selectedGame === 'thirteen' && hardMode && !/^\d+$/.test(turnSeconds)) {
+      setFormError('Seconds per turn must be a whole number from 5 to 300.');
+      return;
+    }
     setCreating(true);
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:create',
-      { gameId: selectedGame, name: trimmedName, private: isPrivate },
+      {
+        gameId: selectedGame,
+        name: trimmedName,
+        private: isPrivate,
+        ...(selectedGame === 'thirteen' && hardMode ? { turnSeconds: Number(turnSeconds) } : {}),
+      },
     );
     setCreating(false);
 
@@ -214,6 +225,36 @@ export function HubPage() {
             <p className="text-xs text-[#9aa3c7]">
               Host {selectedGame === 'thirteen' ? '13' : 'Challenge 24'} and invite your friends.
             </p>
+            {selectedGame === 'thirteen' ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm text-[#cfd4f0]">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                    disabled={busy}
+                    checked={hardMode}
+                    onChange={(e) => setHardMode(e.target.checked)}
+                  />
+                  Hard mode: turn timer
+                </label>
+                {hardMode ? (
+                  <label className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      aria-label="Seconds per turn"
+                      className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                      disabled={busy}
+                      inputMode="numeric"
+                      value={turnSeconds}
+                      onChange={(e) => setTurnSeconds(e.target.value)}
+                    />
+                    seconds
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#cfd4f0]">
               <input
                 type="checkbox"

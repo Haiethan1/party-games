@@ -28,6 +28,15 @@ export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
 const IP_RATE_LIMIT_CAPACITY = 30;
 const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
 
+/** Seconds from a client, as the milliseconds the rooms use; the rooms check the range. */
+function turnMsFrom(seconds: unknown): number | undefined {
+  if (seconds === undefined) return undefined;
+  if (typeof seconds !== 'number') {
+    throw new RoomError('invalid-payload', 'turnSeconds must be a number');
+  }
+  return Math.round(seconds * 1000);
+}
+
 export interface CreateServerOptions {
   port?: number | undefined;
   registry?: PluginRegistry | undefined;
@@ -249,11 +258,15 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const bindings = new Map<string, SocketBinding>();
   const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+  const turnTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
   const clearBotTimer = (code: string): void => {
-    const existing = botTimers.get(code);
-    if (existing !== undefined) {
-      clearTimeout(existing);
-      botTimers.delete(code);
+    for (const timers of [botTimers, turnTimers]) {
+      const existing = timers.get(code);
+      if (existing !== undefined) {
+        clearTimeout(existing);
+        timers.delete(code);
+      }
     }
   };
 
@@ -278,8 +291,42 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     }
   };
 
+  /** Rooms with a turn limit: when the clock runs out, the game's own timeout rule moves. */
+  const scheduleTurnTimer = (code: string): void => {
+    const existing = turnTimers.get(code);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      turnTimers.delete(code);
+    }
+    const turn = manager.turnTimer(code);
+    if (closed || !turn) return;
+    const timer = setTimeout(async () => {
+      turnTimers.delete(code);
+      try {
+        const res = manager.submitTimeout(code, turn.playerId, turn.version);
+        const logged = logMove(code, 'system', res.action, res);
+        const finished = finishIfTerminal(code, logged).catch((err: unknown) => {
+          logger.error('gamelog.settle_failed', { code, error: String(err) });
+        });
+        await logged;
+        emitRoomUpdate(code);
+        logger.info('game.timeout', { code, playerId: turn.playerId, version: res.version });
+        scheduleBotTurnIfNeeded(code);
+        await finished;
+      } catch (err) {
+        logger.warn('game.timeout.error', {
+          code,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }, turn.ms);
+    turnTimers.set(code, timer);
+  };
+
   const scheduleBotTurnIfNeeded = (code: string): void => {
-    if (closed || botTimers.has(code)) {
+    if (closed) return;
+    scheduleTurnTimer(code);
+    if (botTimers.has(code)) {
       return;
     }
     if (!manager.nextBotTurn(code)) {
@@ -388,6 +435,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           body['name'],
           body['config'],
           body['private'] === true,
+          turnMsFrom(body['turnSeconds']),
         );
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
@@ -754,7 +802,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       if (!manager.roomGameId(code)) void persist(roomId, code, () => forget(roomId));
     }
     if (swept > 0) {
-      for (const code of botTimers.keys()) {
+      for (const code of [...botTimers.keys(), ...turnTimers.keys()]) {
         if (!manager.roomGameId(code)) {
           clearBotTimer(code);
         }
@@ -801,10 +849,11 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const close = async (): Promise<void> => {
     closed = true;
     clearInterval(sweepTimer);
-    for (const timer of botTimers.values()) {
+    for (const timer of [...botTimers.values(), ...turnTimers.values()]) {
       clearTimeout(timer);
     }
     botTimers.clear();
+    turnTimers.clear();
     await new Promise<void>((resolve) => {
       void io.close(() => {
         resolve();

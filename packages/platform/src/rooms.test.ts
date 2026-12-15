@@ -879,4 +879,75 @@ describe('RoomManager play again', () => {
       expect(again.lobbyInfo(priv.code).password).toBe(priv.password);
     });
   });
+
+  describe('turn timer', () => {
+    type S = { turn: number; over: boolean; players: string[] };
+    const timed: GamePlugin<S, { type: 'move' }, { turn: number }> = {
+      id: 'timed',
+      minPlayers: 2,
+      maxPlayers: 4,
+      turnTimeout: true,
+      init: (_seed, _config, players) => ({ turn: 0, over: false, players: [...players] }),
+      validate: (state, action, actor) =>
+        action.type === 'system/timeout'
+          ? actor === 'system' && !state.over
+            ? { ok: true }
+            : { ok: false, reason: 'system only' }
+          : !state.over && state.players[state.turn] === actor
+            ? { ok: true }
+            : { ok: false, reason: 'invalid' },
+      apply: (state) => ({
+        ...state,
+        turn: (state.turn + 1) % state.players.length,
+        over: state.turn + 1 >= 4,
+      }),
+      legalActions: (state, actor) =>
+        !state.over && state.players[state.turn] === actor ? [{ type: 'move' }] : [],
+      isTerminal: (state) => state.over,
+      viewFor: (state) => ({ turn: state.turn }),
+      settle: (state) => Object.fromEntries(state.players.map((p) => [p, 0])),
+      secretsOf: () => [],
+    };
+
+    const setup = (turnMs?: number) => {
+      let nowMs = 1_000_000;
+      const manager = new RoomManager({ timed, challenge24 }, { now: () => nowMs });
+      const a = manager.createRoom('timed', 'Alice', undefined, false, turnMs);
+      manager.join(a.code, 'Bob');
+      manager.start(a.code, a.playerId);
+      return { manager, a, advance: (ms: number) => (nowMs += ms) };
+    };
+
+    it('reports the time left and who is on the clock; none without a timer', () => {
+      const { manager, a, advance } = setup(30_000);
+      expect(manager.lobbyInfo(a.code).turnMs).toBe(30_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+      advance(12_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(18_000);
+      expect(manager.turnTimer(a.code)).toEqual({ playerId: 'p1', version: 0, ms: 30_000 });
+      const plain = setup();
+      expect(plain.manager.lobbyInfo(plain.a.code).turnMs).toBeUndefined();
+      expect(plain.manager.turnTimer(plain.a.code)).toBeNull();
+    });
+
+    it('a timeout plays the system action, moves on and restarts the clock', () => {
+      const { manager, a, advance } = setup(30_000);
+      advance(30_000);
+      const res = manager.submitTimeout(a.code, 'p1', 0);
+      expect(res.version).toBe(1);
+      expect(res.action).toEqual({ type: 'system/timeout', player: 'p1' });
+      expect(manager.turnTimer(a.code)).toEqual({ playerId: 'p2', version: 1, ms: 30_000 });
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+    });
+
+    it('refuses a stale timeout, and a timer on a game without timeouts or a silly length', () => {
+      const { manager, a } = setup(30_000);
+      manager.submit(a.code, 'p1', { type: 'move' }, 0);
+      expect(() => manager.submitTimeout(a.code, 'p1', 0)).toThrow(RoomError);
+      expect(() => manager.createRoom('challenge24', 'Cy', undefined, false, 30_000)).toThrow(
+        RoomError,
+      );
+      expect(() => manager.createRoom('timed', 'Cy', undefined, false, 5)).toThrow(RoomError);
+    });
+  });
 });
