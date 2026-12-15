@@ -37,7 +37,7 @@ tailscale serve --bg 8080
 
 Set `ALLOWED_ORIGINS` in `.env` to your tailnet origin (for example `https://your-host.tailnet.ts.net`) before restarting Compose.
 
-> To publish to the internet with a Cloudflare quick tunnel, follow [NAS.md](NAS.md).
+> To publish to the internet with a Cloudflare quick tunnel, follow [NAS.md](NAS.md). To try it from the PC, run `pnpm tunnel` (starts the stack with its tunnel and prints the address; `pnpm tunnel stop` ends it). Anyone with the address can play.
 
 ## Multi-arch builds
 
