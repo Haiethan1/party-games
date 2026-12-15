@@ -538,11 +538,15 @@ export class RoomManager {
       delete room.leader;
     }
     room.players = room.players.filter((p) => !p.left);
-    // The host may have left the game: the next connected human takes over.
-    if (!room.players.some((p) => p.id === room.hostId)) {
-      const heir =
-        room.players.find((p) => !p.isBot && p.connected) ?? room.players.find((p) => !p.isBot);
+    // A host who left or dropped cannot start the next game: a connected human takes over.
+    const host = room.players.find((p) => p.id === room.hostId);
+    if (!host?.connected) {
+      const heir = room.players.find((p) => !p.isBot && p.connected);
       if (heir) room.hostId = heir.id;
+      else if (!host) {
+        const anyHuman = room.players.find((p) => !p.isBot);
+        if (anyHuman) room.hostId = anyHuman.id;
+      }
     }
     // A new id: the old game's log may still be on its way out.
     room.id = randomUUID();

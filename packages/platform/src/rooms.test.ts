@@ -761,6 +761,15 @@ describe('RoomManager play again', () => {
       expect(manager.lobbyInfo(a.code).host).toBe(b.playerId);
     });
 
+    it('passes host on when the host dropped and the game times out', () => {
+      const { manager, a, b, advance } = startedRoom();
+      manager.setConnected(a.code, a.playerId, false);
+      advance(180_000);
+      manager.reconnect(b.seatToken);
+      manager.expireDisconnected(180_000);
+      expect(manager.lobbyInfo(a.code).host).toBe(b.playerId);
+    });
+
     it('refuses to cancel a finished game', () => {
       const instant = { ...challenge24, isTerminal: () => true, settle: () => ({}) };
       const manager = new RoomManager({ challenge24: instant });
