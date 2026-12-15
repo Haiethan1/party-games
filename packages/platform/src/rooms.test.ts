@@ -745,6 +745,32 @@ describe('RoomManager play again', () => {
       expect(manager.lobbyInfo(a.code).started).toBe(false);
     });
 
+    it('gives a player still gone a fresh grace period when the next game starts', () => {
+      const { manager, a, b, advance } = startedRoom();
+      manager.setConnected(a.code, b.playerId, false);
+      advance(180_000);
+      manager.expireDisconnected(180_000);
+      manager.start(a.code, a.playerId);
+      expect(manager.expireDisconnected(180_000)).toEqual([]);
+    });
+
+    it('passes host on when the host left the game and it is cancelled', () => {
+      const { manager, a, b } = startedRoom();
+      manager.leave(a.code, a.playerId);
+      manager.cancelGame(a.code, b.playerId);
+      expect(manager.lobbyInfo(a.code).host).toBe(b.playerId);
+    });
+
+    it('refuses to cancel a finished game', () => {
+      const instant = { ...challenge24, isTerminal: () => true, settle: () => ({}) };
+      const manager = new RoomManager({ challenge24: instant });
+      const a = manager.createRoom('challenge24', 'Alice');
+      manager.join(a.code, 'Bob');
+      manager.start(a.code, a.playerId);
+      manager.settleIfTerminal(a.code);
+      expect(() => manager.cancelGame(a.code, a.playerId)).toThrow(RoomError);
+    });
+
     it('coming back resets the clock', () => {
       const { manager, a, b, advance } = startedRoom();
       manager.setConnected(a.code, b.playerId, false);

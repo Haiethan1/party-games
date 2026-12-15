@@ -506,7 +506,13 @@ export function RoomPage() {
   const handleThirteenAction = (action: ThirteenAction, expectedVersion: number) =>
     submitGameAction(action, expectedVersion);
 
-  const handleCancelGame = () => void emitAck(socket, 'room:cancel', {});
+  const handleCancelGame = (skipping: boolean) => {
+    if (!skipping && !window.confirm('Cancel the game for everyone and go back to the lobby?'))
+      return;
+    void emitAck(socket, 'room:cancel', {}).then((ack) => {
+      if (!ack.ok) pushToast({ title: formatServerError(ack.error), variant: 'info' });
+    });
+  };
 
   /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
   const withCancelBar = (room: LobbyInfo, screen: ReactNode) => {
@@ -516,10 +522,10 @@ export function RoomPage() {
         <div className="flex flex-wrap items-center justify-end gap-2 p-2 text-sm">
           {gone.length > 0 ? (
             <span role="status">
-              {gone.join(', ')} disconnected. The game is cancelled after 3 minutes.
+              {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
             </span>
           ) : null}
-          <Button variant="ghost" size="sm" onClick={handleCancelGame}>
+          <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
             {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
           </Button>
         </div>
