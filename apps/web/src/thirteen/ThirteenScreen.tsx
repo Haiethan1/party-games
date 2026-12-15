@@ -189,7 +189,10 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
           <span className="text-xs text-[#9aa3c7] tabular-nums">v{version}</span>
         </div>
         <div className="flex items-center gap-2">
-          {room.turnMs && room.turnLeftMs !== undefined ? (
+          {room.turnMs &&
+          room.turnLeftMs !== undefined &&
+          view.currentTurn &&
+          !playerMap.get(view.currentTurn)?.isBot ? (
             <Timer
               deadlineMs={turnDeadline}
               durationMs={room.turnMs}
