@@ -601,12 +601,10 @@ describe('RoomManager', () => {
 });
 
 describe('RoomManager leaving a lobby', () => {
-  const identity = (accountId: string) => ({ accountId, groupId: 'g' });
-
   it('frees the seat and hands host to the next human', () => {
     const manager = new RoomManager({ challenge24 });
-    const a = manager.createRoom('challenge24', 'Ann', undefined, identity('m1'));
-    const b = manager.join(a.code, 'Ben', identity('m2'));
+    const a = manager.createRoom('challenge24', 'Ann');
+    const b = manager.join(a.code, 'Ben');
     expect(manager.leave(a.code, a.playerId)).toBe(true);
     const info = manager.lobbyInfo(a.code);
     expect(info.host).toBe(b.playerId);
@@ -629,23 +627,5 @@ describe('RoomManager leaving a lobby', () => {
     expect(manager.leave(a.code, a.playerId)).toBe(true);
     expect(manager.lobbyInfo(a.code).players[0]).toMatchObject({ name: 'Ann', connected: false });
     expect(manager.reconnect(a.seatToken).playerId).toBe(a.playerId);
-  });
-
-  it('numbers a second account with the same name instead of locking it out', () => {
-    const manager = new RoomManager({ challenge24 });
-    const name = 'x'.repeat(24);
-    const a = manager.createRoom('challenge24', name, undefined, identity('m1'));
-    manager.join(a.code, name, identity('m2'));
-    const names = manager.lobbyInfo(a.code).players.map((p) => p.name);
-    expect(names).toEqual([name, `${'x'.repeat(22)} 2`]);
-  });
-
-  it('removes a member from every room, and lets a member rejoin their own seat', () => {
-    const manager = new RoomManager({ challenge24 });
-    const a = manager.createRoom('challenge24', 'Ann', undefined, identity('m1'));
-    const b = manager.join(a.code, 'Ben', identity('m2'));
-    expect(manager.join(a.code, 'Ben', identity('m2'))).toEqual(b);
-    expect(manager.removeMember('m1')).toEqual([a.code]);
-    expect(manager.lobbyInfo(a.code).host).toBe(b.playerId);
   });
 });

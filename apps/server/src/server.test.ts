@@ -718,3 +718,25 @@ describe('Socket.IO room server', () => {
     setSpy.mockRestore();
   });
 });
+
+describe('a random tunnel address', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('connects without being listed in ALLOWED_ORIGINS', async () => {
+    vi.stubEnv('ALLOWED_ORIGINS', 'http://localhost:8080');
+    const srv = await createServer({ port: 0 });
+    const socket = createClient(
+      `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`,
+      { reconnection: false, extraHeaders: { Origin: 'https://random.trycloudflare.com' } },
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', () => resolve());
+        socket.once('connect_error', reject);
+      });
+    } finally {
+      socket.close();
+      await srv.close();
+    }
+  });
+});

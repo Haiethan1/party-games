@@ -1,11 +1,4 @@
-import {
-  AuthService,
-  SqlGameLog,
-  createPgExecutor,
-  migrate,
-  type GameLog,
-  type SqlExecutor,
-} from '@party-games/platform';
+import { SqlGameLog, createPgExecutor, migrate, type GameLog } from '@party-games/platform';
 import { createLogger } from './log.js';
 import { createServer } from './server.js';
 import { initTelemetry } from './telemetry.js';
@@ -29,7 +22,6 @@ async function main(): Promise<void> {
 
   const databaseUrl = process.env['DATABASE_URL']?.trim();
   let gameLog: GameLog | undefined;
-  let auth: AuthService | undefined;
   let closeStorage: (() => Promise<void>) | undefined;
   if (databaseUrl) {
     const executor = createPgExecutor(databaseUrl, (err) =>
@@ -37,15 +29,11 @@ async function main(): Promise<void> {
     );
     await migrate(executor);
     gameLog = new SqlGameLog(executor);
-    if (process.env['REQUIRE_AUTH'] === '1') auth = new AuthService(executor as SqlExecutor);
     closeStorage = async () => {
       await executor.close?.();
     };
     logger.info('storage.initialized', { storage: 'postgres' });
   } else {
-    if (process.env['REQUIRE_AUTH'] === '1') {
-      throw new Error('REQUIRE_AUTH=1 needs DATABASE_URL (accounts must be stored in Postgres)');
-    }
     logger.info('storage.initialized', { storage: 'memory' });
   }
 
@@ -53,7 +41,6 @@ async function main(): Promise<void> {
     port,
     telemetry: otel.telemetry,
     logger,
-    auth,
     gameLog,
   });
   const address = server.httpServer.address();
@@ -61,7 +48,6 @@ async function main(): Promise<void> {
   logger.info('server.listening', {
     port: actualPort,
     otelEnabled: otel.enabled,
-    authRequired: auth !== undefined,
   });
 
   const shutdown = async (): Promise<void> => {

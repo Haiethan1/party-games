@@ -1,20 +1,12 @@
 export {
-  InMemoryLedgerRepo,
-  SqlLedgerRepo,
   createPgExecutor,
   loadMigrations,
   migrate,
-  type AccountBalance,
-  type LedgerHistoryEntry,
-  type LedgerRepo,
-  type RecordSettlementInput,
-  type RecordSettlementResult,
   type SqlClient,
   type SqlExecutor,
   type SqlMigration,
   type SqlQueryResult,
 } from './ledger/index.js';
-export * from './auth/index.js';
 export { SqlGameLog, type GameLog } from './gameLog.js';
 export { TokenBucket, type TokenBucketOptions } from './rateLimit.js';
 export {
@@ -34,7 +26,6 @@ export {
   type ReconnectResult,
   type RoomErrorCode,
   type RoomManagerOptions,
-  type SeatIdentity,
   type SubmitResult,
   type TerminalSettlement,
   type ViewResult,

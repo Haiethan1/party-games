@@ -86,10 +86,9 @@ jobs:
         run: |
           compose="docker compose -f deploy/nas-compose.yaml"
           $compose up -d --wait postgres server web
-          $compose exec -T web wget -qO- http://server:3001/api/auth/config | grep -q '"required":false'
+          $compose exec -T web wget -qO- http://server:3001/healthz | grep -q ok
           # web has no healthcheck, so nginx may still be starting
           timeout 30 sh -c "until $compose exec -T web wget -qO- http://127.0.0.1:8080/ | grep -qi '<html'; do sleep 1; done"
-          $compose exec -T server node --import tsx src/createGroup.ts Smoke | grep -q '/join/'
           # Checks the tunnel image and its restrictions start, without opening a tunnel.
           $compose run --rm --no-deps tunnel version
       - name: Logs on failure
