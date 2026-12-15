@@ -6,7 +6,9 @@ import {
   type ValidationResult,
 } from '@party-games/game-kit';
 import {
+  RANKS,
   THREE_OF_SPADES,
+  compareCards,
   dealHands,
   parseCardId,
   sortCardIds,
@@ -31,6 +33,31 @@ import { resolveConfig, type ResolvedThirteenConfig, type ThirteenConfig } from 
 import { chooseBotAction } from './bot.js';
 
 export const THIRTEEN_PLAYERS = 4;
+
+// The owner ranked a straight above six pairs; where four 2s and the pair run sit is a placeholder.
+const INSTANT_WIN_STRENGTH: Record<InstantWinReason, number> = {
+  four_twos: 4,
+  thirteen_straight: 3,
+  five_pair_run: 2,
+  six_pairs: 1,
+};
+
+/** The card that breaks a tie: the highest paired card, or the highest card of a straight. */
+function topQualifyingCard(hand: readonly CardId[], reason: InstantWinReason): Card {
+  const cards = hand.map((id) => parseCardId(id)!);
+  const paired = cards.filter((c) => cards.filter((o) => o.rank === c.rank).length >= 2);
+  // hand is sorted ascending, so the last is the highest.
+  if (reason === 'thirteen_straight') return cards.at(-1)!;
+  if (reason !== 'five_pair_run') return paired.at(-1)!;
+  // Only the run counts: a side pair (2s can never be in it) must not decide.
+  let run = 0;
+  let top: Card['rank'] | undefined;
+  for (const rank of RANKS) {
+    run = rank !== '2' && paired.some((c) => c.rank === rank) ? run + 1 : 0;
+    if (run >= 5) top = rank;
+  }
+  return paired.filter((c) => c.rank === top).at(-1)!;
+}
 
 export interface Transfer {
   readonly from: PlayerId;
@@ -210,7 +237,15 @@ export function initThirteenFromHands(
       instantWins[player] = reason;
     }
   }
-  const winners = players.filter((p) => instantWins[p] !== undefined);
+  // Strongest first: the first winner takes first place and leads the next game.
+  const best = (p: PlayerId): Card => topQualifyingCard(hands[p] ?? [], instantWins[p]!);
+  const winners = players
+    .filter((p) => instantWins[p] !== undefined)
+    .sort(
+      (a, b) =>
+        INSTANT_WIN_STRENGTH[instantWins[b]!] - INSTANT_WIN_STRENGTH[instantWins[a]!] ||
+        compareCards(best(b), best(a), resolved.suitOrder),
+    );
   if (winners.length > 0) {
     return {
       players: [...players],
