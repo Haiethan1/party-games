@@ -518,14 +518,21 @@ export class RoomManager {
   }
 
   /** Cancels games where a human has been gone for `graceMs`; returns what was cancelled. */
-  expireDisconnected(graceMs: number): { code: string; roomId: string }[] {
+  expireDisconnected(graceMs: number): { code: string; roomId: string; closed: boolean }[] {
     const cutoff = this.now() - graceMs;
-    const cancelled: { code: string; roomId: string }[] = [];
+    const cancelled: { code: string; roomId: string; closed: boolean }[] = [];
     for (const room of this.rooms.values()) {
       if (!room.started || room.settled) continue;
       if (room.players.some((p) => !p.isBot && !p.connected && (p.disconnectedAt ?? 0) <= cutoff)) {
-        cancelled.push({ code: room.code, roomId: room.id });
+        const roomId = room.id;
         this.reopenLobby(room);
+        // Everyone left on purpose: nobody can come back, so the room goes too.
+        const closed = !room.players.some((p) => !p.isBot);
+        if (closed) {
+          for (const p of room.players) if (p.seatToken) this.seatIndex.delete(p.seatToken);
+          this.rooms.delete(room.code);
+        }
+        cancelled.push({ code: room.code, roomId, closed });
       }
     }
     return cancelled;

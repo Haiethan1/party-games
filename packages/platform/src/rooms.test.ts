@@ -740,7 +740,7 @@ describe('RoomManager play again', () => {
       expect(manager.expireDisconnected(180_000)).toEqual([]);
       advance(1);
       expect(manager.expireDisconnected(180_000)).toEqual([
-        { code: a.code, roomId: expect.any(String) },
+        { code: a.code, roomId: expect.any(String), closed: false },
       ]);
       expect(manager.lobbyInfo(a.code).started).toBe(false);
     });
@@ -768,6 +768,17 @@ describe('RoomManager play again', () => {
       manager.reconnect(b.seatToken);
       manager.expireDisconnected(180_000);
       expect(manager.lobbyInfo(a.code).host).toBe(b.playerId);
+    });
+
+    it('closes the room when every human has left the game', () => {
+      const { manager, a, b, advance } = startedRoom();
+      manager.leave(a.code, a.playerId);
+      manager.leave(a.code, b.playerId);
+      advance(180_000);
+      expect(manager.expireDisconnected(180_000)).toEqual([
+        { code: a.code, roomId: expect.any(String), closed: true },
+      ]);
+      expect(manager.roomGameId(a.code)).toBeUndefined();
     });
 
     it('refuses to cancel a finished game', () => {

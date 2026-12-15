@@ -704,9 +704,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
     for (const roomId of unremoved) void forget(roomId);
     const alive = [...loggedRooms].filter(([, code]) => manager.roomGameId(code));
-    for (const { code, roomId } of manager.expireDisconnected(disconnectGraceMs)) {
+    for (const { code, roomId, closed } of manager.expireDisconnected(disconnectGraceMs)) {
       clearBotTimer(code);
-      emitRoomUpdate(code);
+      if (!closed) emitRoomUpdate(code);
       void persist(roomId, code, () => forget(roomId));
       logger.info('room.cancelled', { code, reason: 'disconnected' });
     }
