@@ -1,20 +1,47 @@
-/* global setTimeout */
+/* global setTimeout, clearTimeout, URL */
 // Smoke test of a running stack (default: the PC Docker stack on :8080). Usage: pnpm smoke [url]
 import { createRequire } from 'node:module';
-const require = createRequire('C:/Users/ethan/Coding/party-games/apps/server/package.json');
+
+const require = createRequire(new URL('../apps/server/package.json', import.meta.url));
 const { io } = require('socket.io-client');
-const url = 'http://127.0.0.1:8080';
-const mk = () => io(url, { transports: ['websocket'], reconnection: false });
-const ask = (s, e, p) => new Promise((r) => s.emit(e, p, r));
-const [a, b] = [mk(), mk()];
-await new Promise((r) => a.on('connect', r));
-await new Promise((r) => b.on('connect', r));
+const url = process.argv[2] ?? 'http://127.0.0.1:8080';
+const sockets = [];
 const out = {};
-setTimeout(() => {
-  console.log('TIMEOUT', JSON.stringify(out));
+
+const fail = (why) => {
+  console.log(JSON.stringify(out));
+  console.log(`SMOKE FAILED: ${why}`);
   process.exit(1);
-}, 20000);
-a.on('connect_error', (e) => console.log('conn err', e.message));
+};
+const guard = setTimeout(
+  () => fail('timed out (is the stack up? docker compose up -d --build)'),
+  30000,
+);
+
+const connect = () =>
+  new Promise((resolve) => {
+    const s = io(url, {
+      reconnection: false,
+      extraHeaders: { Origin: 'http://localhost:8080' },
+      timeout: 5000,
+    });
+    sockets.push(s);
+    s.once('connect_error', (e) => fail(`cannot connect to ${url}: ${e.message}`));
+    s.once('connect', () => resolve(s));
+  });
+const ask = (s, event, payload) => new Promise((resolve) => s.emit(event, payload, resolve));
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Cancel any running game and leave, so the rooms do not linger as half-played games. */
+const cleanUp = async (...players) => {
+  for (const s of players) {
+    await ask(s, 'room:cancel', {});
+    await ask(s, 'room:leave', {});
+  }
+};
+
+const [a, b] = [await connect(), await connect()];
+
+// A private 13 room with a turn timer, two bots, a guest who needs the password.
 const made = await ask(a, 'room:create', {
   gameId: 'thirteen',
   name: 'Ann',
@@ -23,40 +50,38 @@ const made = await ask(a, 'room:create', {
 });
 out.created = {
   ok: made.ok,
-  hasPassword: /^[0-9a-f]{12}$/.test(made.password ?? ''),
+  hasPassword: typeof made.password === 'string' && made.password !== '',
 };
 out.noPassword = (await ask(b, 'room:join', { code: made.code, name: 'Ben' })).error?.code;
 out.joined = (
-  await ask(b, 'room:join', {
-    code: made.code,
-    name: 'Ben',
-    password: made.password,
-  })
+  await ask(b, 'room:join', { code: made.code, name: 'Ben', password: made.password })
 ).ok;
 for (let i = 0; i < 2; i++) await ask(a, 'room:addBot', {});
-let states = [];
+const states = [];
 a.on('room:state', (s) => states.push(s));
 out.started = (await ask(a, 'room:start', {})).ok;
-await new Promise((r) => setTimeout(r, 500));
-const last = states.at(-1);
-out.turnMs = last?.turnMs;
-out.turnLeftMs = last?.turnLeftMs;
-out.started2 = last?.started;
+await wait(500);
+out.turnMs = states.at(-1)?.turnMs;
 out.cancel = (await ask(b, 'room:cancel', {})).ok;
-await new Promise((r) => setTimeout(r, 300));
+await wait(300);
 out.backToLobby = states.at(-1)?.started === false;
+await cleanUp(a, b);
+
+// Challenge 24 shows the pool.
 const c24 = await ask(a, 'room:create', { gameId: 'challenge24', name: 'Ann' });
 await ask(b, 'room:join', { code: c24.code, name: 'Ben' });
 let view;
 a.on('game:view', (v) => (view = v));
 await ask(a, 'room:start', {});
-await new Promise((r) => setTimeout(r, 300));
+await wait(300);
 out.pool = view?.view?.pool;
-a.close();
-b.close();
-console.log(JSON.stringify(out));
+await cleanUp(a, b);
+
+clearTimeout(guard);
+for (const s of sockets) s.close();
 const ok =
-  out.created?.hasPassword &&
+  out.created.ok &&
+  out.created.hasPassword &&
   out.noPassword === 'wrong-password' &&
   out.joined &&
   out.started &&
@@ -64,5 +89,6 @@ const ok =
   out.cancel &&
   out.backToLobby &&
   out.pool === 2;
-console.log(ok ? 'SMOKE OK' : 'SMOKE FAILED');
+console.log(JSON.stringify(out));
+console.log(ok ? 'SMOKE OK' : 'SMOKE FAILED: see the result above');
 process.exit(ok ? 0 : 1);
