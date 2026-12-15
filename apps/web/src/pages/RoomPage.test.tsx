@@ -151,6 +151,7 @@ describe('RoomPage mid-game reconnect handling', () => {
           rounds: 10,
           hand: [1, 2, 3, 4],
           wins: { p1: 0, p2: 0 },
+          pool: 2,
           over: false,
         },
       });
@@ -326,6 +327,7 @@ describe('RoomPage play again and seat controls', () => {
           rounds: 10,
           hand: [1, 2, 3, 4],
           wins: { p1: 6, p2: 4 },
+          pool: 2,
           over: true,
         },
       });
@@ -392,6 +394,7 @@ describe('RoomPage play again and seat controls', () => {
           rounds: 10,
           hand: [1, 2, 3, 4],
           wins: { p1: 0, p2: 0 },
+          pool: 2,
           over: false,
         },
       });
@@ -408,6 +411,7 @@ describe('RoomPage play again and seat controls', () => {
           rounds: 10,
           hand: [2, 3, 4, 6],
           wins: { p1: 1, p2: 0 },
+          pool: 2,
           over: false,
         },
       });
@@ -454,6 +458,7 @@ describe('RoomPage cancel bar', () => {
           rounds: 10,
           hand: [1, 2, 3, 4],
           wins: {},
+          pool: 2,
           over: false,
         },
       });
@@ -466,7 +471,7 @@ describe('RoomPage cancel bar', () => {
     expect(emitted).not.toContain('room:cancel');
 
     act(() => mockSocket.trigger('room:state', room(false)));
-    expect(screen.getByRole('status')).toHaveTextContent('Bob disconnected');
+    expect(screen.getByText(/Bob disconnected/)).toHaveAttribute('role', 'status');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Skip the wait' }));
     });

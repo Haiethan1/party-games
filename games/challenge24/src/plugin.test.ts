@@ -64,13 +64,14 @@ describe('challenge24 scenarios', () => {
     expect(state.wins).toEqual({ p1: 0, p2: 0, p3: 0 });
     expect(challenge24.isTerminal(state)).toBe(false);
 
-    // Timeout final round -> terminal with 0 total wins -> settle all 0
+    // An unsolved final pool is returned to the players
+    expect(state.pool).toBe(6);
     state = challenge24.apply(state, { type: 'system/timeout' }, 'system', ctxAt(seed, 1));
     expect(challenge24.isTerminal(state)).toBe(true);
     expect(challenge24.settle(state)).toEqual({ p1: 0, p2: 0, p3: 0 });
   });
 
-  it('computes integer zero-sum settle deltas n*wins_p - totalWins', () => {
+  it('pays each hand pool to its winner, carries an unsolved one over, and settles zero-sum', () => {
     const seed = 'settle-seed';
     let state = challenge24.init(seed, { rounds: 4, maxNumber: 9 }, ['p1', 'p2', 'p3']);
 
@@ -96,9 +97,11 @@ describe('challenge24 scenarios', () => {
     );
 
     expect(challenge24.isTerminal(state)).toBe(true);
-    // n=3, wins: p1=2, p2=1, p3=0, totalWins=3 -> deltas: p1=3, p2=0, p3=-3
+    // n=3. Hand 1: p1 takes 3. Hand 2: p2 takes 3. Hand 3 times out, so its 3 carry into
+    // hand 4, which p1 takes for 6. Net: p1 +5, p2 -1, p3 -4.
     const deltas = challenge24.settle(state);
-    expect(deltas).toEqual({ p1: 3, p2: 0, p3: -3 });
+    expect(deltas).toEqual({ p1: 5, p2: -1, p3: -4 });
+    expect(state.pool).toBe(0);
     expect(Object.values(deltas).reduce((a, b) => a + b, 0)).toBe(0);
   });
 
@@ -112,6 +115,7 @@ describe('challenge24 scenarios', () => {
       'hand',
       'over',
       'players',
+      'pool',
       'round',
       'rounds',
       'wins',

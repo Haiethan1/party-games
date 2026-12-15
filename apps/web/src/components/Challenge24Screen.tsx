@@ -1,7 +1,15 @@
 import { useEffect, useReducer, useState } from 'react';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
-import { BackspaceIcon, Badge, Button, NumberTile, Panel, PlayerChip } from '@party-games/ui-kit';
+import {
+  BackspaceIcon,
+  Badge,
+  Button,
+  NumberTile,
+  Panel,
+  PlayerChip,
+  Pool,
+} from '@party-games/ui-kit';
 import {
   buildDisplayExpression,
   buildServerExpression,
@@ -140,6 +148,8 @@ export function Challenge24Screen({
           Round {roundNumber} / {view.rounds}
         </Badge>
       </div>
+
+      <Pool points={view.pool} />
 
       {/* Scoreboard */}
       <div

@@ -30,6 +30,7 @@ const VIEW: Challenge24View = {
   rounds: 10,
   hand: [1, 2, 3, 4],
   wins: { p1: 6, p2: 4 },
+  pool: 0,
   over: true,
 };
 

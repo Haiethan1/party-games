@@ -66,6 +66,7 @@ describe('Challenge24Screen', () => {
           rounds: 10,
           hand: [6, 4, 1, 1],
           wins: { p1: 1, p2: 0 },
+          pool: 2,
           over: false,
         }}
         version={2}
@@ -75,6 +76,7 @@ describe('Challenge24Screen', () => {
     );
 
     expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 2 / 10');
+    expect(screen.getByTestId('pool-display')).toHaveTextContent('2');
 
     fireEvent.click(screen.getByTestId('number-tile-0'));
     fireEvent.click(screen.getByRole('button', { name: 'Multiply' }));
@@ -117,6 +119,7 @@ describe('Challenge24Screen', () => {
           rounds: 10,
           hand: [6, 4, 1, 1],
           wins: { p1: 1, p2: 0 },
+          pool: 2,
           over: false,
         }}
         version={2}
@@ -147,6 +150,7 @@ describe('Challenge24Screen', () => {
           rounds: 10,
           hand: [6, 4, 1, 1],
           wins: { p1: 1, p2: 0 },
+          pool: 2,
           over: false,
         }}
         version={2}
@@ -169,6 +173,7 @@ describe('Challenge24Screen', () => {
           rounds: 10,
           hand: [8, 3, 2, 1],
           wins: { p1: 1, p2: 1 },
+          pool: 2,
           over: false,
         }}
         version={3}

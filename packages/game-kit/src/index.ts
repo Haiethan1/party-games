@@ -7,4 +7,5 @@ export type {
   SystemAction,
   ValidationResult,
 } from './plugin.js';
+export { stakeAll, newPool, refundPool, takePool, type Pool } from './pool.js';
 export { recordGame, replay, type GameRecorder } from './replay.js';
