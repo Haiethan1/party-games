@@ -194,4 +194,62 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('+6');
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('-6');
   });
+
+  it('shows Play again for host or when host is disconnected, and Waiting for non-host otherwise', () => {
+    const onPlayAgain = vi.fn();
+    const { rerender } = render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          over: true,
+        })}
+        onPlayAgain={onPlayAgain}
+        playAgainError="Cannot play again right now."
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot play again right now.');
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    expect(onPlayAgain).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p3"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          over: true,
+        })}
+        onPlayAgain={onPlayAgain}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
+    expect(screen.getByText(/Waiting for the host/i)).toBeInTheDocument();
+
+    rerender(
+      <ThirteenGameOver
+        room={{
+          ...ROOM,
+          players: ROOM.players.map((p) => (p.id === 'p1' ? { ...p, connected: false } : p)),
+        }}
+        playerId="p3"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          over: true,
+        })}
+        onPlayAgain={onPlayAgain}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
+  });
 });

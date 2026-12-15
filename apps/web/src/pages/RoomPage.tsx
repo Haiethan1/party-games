@@ -66,6 +66,10 @@ export function RoomPage() {
   const [startError, setStartError] = useState<string | null>(null);
   const [botBusy, setBotBusy] = useState(false);
   const [botError, setBotError] = useState<string | null>(null);
+  const [seatBusy, setSeatBusy] = useState(false);
+  const [seatError, setSeatError] = useState<string | null>(null);
+  const [playingAgain, setPlayingAgain] = useState(false);
+  const [playAgainError, setPlayAgainError] = useState<string | null>(null);
 
   const roomStateRef = useRef<LobbyInfo | null>(null);
   roomStateRef.current = roomState;
@@ -213,10 +217,22 @@ export function RoomPage() {
     setReconnectRetryCount(0);
     setStartError(null);
     setBotError(null);
+    setSeatError(null);
+    setPlayAgainError(null);
 
     const onRoomState = (info: LobbyInfo) => {
       if (info.code !== roomCode) {
         return;
+      }
+      if (!info.started) {
+        setGameView(null);
+        prevViewRef.current = null;
+        prevThirteenViewRef.current = null;
+        lastWinnerToastRef.current = null;
+        setBumpedPlayerId(null);
+        setPlayAgainError(null);
+      } else {
+        setSeatError(null);
       }
       setRoomState(info);
     };
@@ -432,6 +448,39 @@ export function RoomPage() {
     }
   };
 
+  const handleShuffleSeats = async () => {
+    setSeatError(null);
+    setSeatBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:shuffleSeats', {});
+    setSeatBusy(false);
+    if (!ack.ok) {
+      setSeatError(formatServerError(ack.error));
+    }
+  };
+
+  const handleMoveSeat = async (targetPlayerId: string, offset: -1 | 1) => {
+    setSeatError(null);
+    setSeatBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:moveSeat', {
+      playerId: targetPlayerId,
+      offset,
+    });
+    setSeatBusy(false);
+    if (!ack.ok) {
+      setSeatError(formatServerError(ack.error));
+    }
+  };
+
+  const handlePlayAgain = async () => {
+    setPlayAgainError(null);
+    setPlayingAgain(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:playAgain', {});
+    setPlayingAgain(false);
+    if (!ack.ok) {
+      setPlayAgainError(formatServerError(ack.error));
+    }
+  };
+
   const submitGameAction = async (
     action: { type: 'answer'; expression: string } | ThirteenAction,
     expectedVersion: number,
@@ -472,6 +521,9 @@ export function RoomPage() {
           room={room}
           playerId={selfId}
           view={payload.view}
+          onPlayAgain={() => void handlePlayAgain()}
+          playingAgain={playingAgain}
+          playAgainError={playAgainError}
           onBackToHub={handleLeave}
         />
       ) : (
@@ -486,7 +538,15 @@ export function RoomPage() {
     }
 
     return payload.view.over ? (
-      <GameOverScreen room={room} playerId={selfId} view={payload.view} onBackToHub={handleLeave} />
+      <GameOverScreen
+        room={room}
+        playerId={selfId}
+        view={payload.view}
+        onPlayAgain={() => void handlePlayAgain()}
+        playingAgain={playingAgain}
+        playAgainError={playAgainError}
+        onBackToHub={handleLeave}
+      />
     ) : (
       <Challenge24Screen
         room={room}
@@ -581,6 +641,10 @@ export function RoomPage() {
             onRemoveBot={(id) => void handleRemoveBot(id)}
             botBusy={botBusy}
             botError={botError}
+            onShuffleSeats={() => void handleShuffleSeats()}
+            onMoveSeat={(id, offset) => void handleMoveSeat(id, offset)}
+            seatBusy={seatBusy}
+            seatError={seatError}
             onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
             onLeave={handleLeave}
           />

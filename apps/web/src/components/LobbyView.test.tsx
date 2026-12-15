@@ -171,3 +171,123 @@ describe('LobbyView invite link', () => {
     expect(onCopied).not.toHaveBeenCalled();
   });
 });
+
+describe('LobbyView scores and seat controls', () => {
+  it('shows running totals when score is defined and omits them otherwise', () => {
+    const { rerender } = render(
+      <LobbyView
+        room={makeLobby({
+          players: [
+            { id: 'p1', name: 'Ann', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false },
+          ],
+        })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('lobby-players')).not.toHaveTextContent(/point/);
+
+    rerender(
+      <LobbyView
+        room={makeLobby({
+          players: [
+            { id: 'p1', name: 'Ann', connected: true, isBot: false, score: 3 },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false, score: 1 },
+            { id: 'p3', name: 'Cara', connected: true, isBot: false, score: -2 },
+            { id: 'p4', name: 'Dan', connected: true, isBot: false, score: 0 },
+          ],
+        })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    const list = screen.getByTestId('lobby-players');
+    expect(list).toHaveTextContent('3 points');
+    expect(list).toHaveTextContent('1 point');
+    expect(list).toHaveTextContent('-2 points');
+    expect(list).toHaveTextContent('0 points');
+  });
+
+  it('shows Shuffle seats and per-player move buttons for host with end buttons disabled', () => {
+    const onShuffleSeats = vi.fn();
+    const onMoveSeat = vi.fn();
+
+    render(
+      <LobbyView
+        room={makeLobby({
+          players: [
+            { id: 'p1', name: 'Ann', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false },
+            { id: 'p3', name: 'Cara', connected: true, isBot: false },
+          ],
+        })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onShuffleSeats={onShuffleSeats}
+        onMoveSeat={onMoveSeat}
+        seatError="Could not reorder."
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not reorder.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shuffle seats' }));
+    expect(onShuffleSeats).toHaveBeenCalledTimes(1);
+
+    const annUp = screen.getByRole('button', { name: 'Move Ann up' });
+    const annDown = screen.getByRole('button', { name: 'Move Ann down' });
+    const bobUp = screen.getByRole('button', { name: 'Move Bob up' });
+    const caraDown = screen.getByRole('button', { name: 'Move Cara down' });
+
+    expect(annUp).toBeDisabled();
+    expect(annDown).toBeEnabled();
+    expect(bobUp).toBeEnabled();
+    expect(caraDown).toBeDisabled();
+
+    fireEvent.click(annDown);
+    expect(onMoveSeat).toHaveBeenCalledWith('p1', 1);
+
+    fireEvent.click(bobUp);
+    expect(onMoveSeat).toHaveBeenCalledWith('p2', -1);
+  });
+
+  it('hides Shuffle seats and move buttons for non-hosts', () => {
+    render(
+      <LobbyView
+        room={makeLobby({
+          players: [
+            { id: 'p1', name: 'Ann', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false },
+          ],
+        })}
+        playerId="p2"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onShuffleSeats={vi.fn()}
+        onMoveSeat={vi.fn()}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Shuffle seats' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move Ann up' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move Bob down' })).toBeNull();
+  });
+});

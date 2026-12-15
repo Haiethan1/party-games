@@ -1,16 +1,28 @@
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
-import { Badge, Button, Panel, PlayerChip, TrophyIcon } from '@party-games/ui-kit';
+import { Badge, Panel, PlayerChip, TrophyIcon } from '@party-games/ui-kit';
+import { GameOverActions } from './GameOverActions.js';
 
 export interface GameOverScreenProps {
   room: LobbyInfo;
   playerId: string;
   view: Challenge24View;
+  onPlayAgain?: (() => void) | undefined;
+  playingAgain?: boolean | undefined;
+  playAgainError?: string | null | undefined;
   onBackToHub: () => void;
 }
 
 /** Final standings screen shown after all rounds of Challenge 24 finish. */
-export function GameOverScreen({ room, playerId, view, onBackToHub }: GameOverScreenProps) {
+export function GameOverScreen({
+  room,
+  playerId,
+  view,
+  onPlayAgain,
+  playingAgain,
+  playAgainError,
+  onBackToHub,
+}: GameOverScreenProps) {
   const standings = [...room.players]
     .map((p) => ({
       ...p,
@@ -73,9 +85,14 @@ export function GameOverScreen({ room, playerId, view, onBackToHub }: GameOverSc
         </ol>
       </Panel>
 
-      <Button variant="primary" size="lg" fullWidth onClick={onBackToHub}>
-        Back to Hub
-      </Button>
+      <GameOverActions
+        room={room}
+        playerId={playerId}
+        onPlayAgain={onPlayAgain}
+        playingAgain={playingAgain}
+        playAgainError={playAgainError}
+        onBackToHub={onBackToHub}
+      />
     </div>
   );
 }

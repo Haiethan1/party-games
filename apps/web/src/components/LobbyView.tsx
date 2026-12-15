@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   CheckIcon,
+  ChevronRightIcon,
   CloseIcon,
   CopyIcon,
   Panel,
@@ -21,8 +22,16 @@ export interface LobbyViewProps {
   onRemoveBot?: (botPlayerId: string) => void;
   botBusy?: boolean;
   botError?: string | null;
+  onShuffleSeats?: () => void;
+  onMoveSeat?: (playerId: string, offset: -1 | 1) => void;
+  seatBusy?: boolean;
+  seatError?: string | null;
   onCopied: () => void;
   onLeave: () => void;
+}
+
+function formatPoints(score: number): string {
+  return `${score} ${Math.abs(score) === 1 ? 'point' : 'points'}`;
 }
 
 function getLobbyLimits(gameId: string): {
@@ -48,6 +57,10 @@ export function LobbyView({
   onRemoveBot,
   botBusy = false,
   botError = null,
+  onShuffleSeats,
+  onMoveSeat,
+  seatBusy = false,
+  seatError = null,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
@@ -127,9 +140,19 @@ export function LobbyView({
       </Panel>
 
       <Panel className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Players</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isHost && onShuffleSeats ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={seatBusy || room.players.length < 2}
+                onClick={onShuffleSeats}
+              >
+                Shuffle seats
+              </Button>
+            ) : null}
             {isHost && supportsBots && onAddBot ? (
               <Button variant="secondary" size="sm" disabled={isFull || botBusy} onClick={onAddBot}>
                 Add bot
@@ -141,38 +164,88 @@ export function LobbyView({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2.5" data-testid="lobby-players">
-          {room.players.map((player) => (
-            <div key={player.id} className="inline-flex items-center gap-1">
-              <PlayerChip
-                name={player.name}
-                isHost={player.id === room.host}
-                isBot={player.isBot}
-                connected={player.connected}
-                isSelf={player.id === playerId}
-              />
-              {isHost && player.isBot && onRemoveBot ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Remove ${player.name}`}
-                  title={`Remove ${player.name}`}
-                  disabled={botBusy}
-                  onClick={() => onRemoveBot(player.id)}
-                  className="min-w-[44px] px-2"
-                >
-                  <CloseIcon size={16} />
-                </Button>
+        <ol className="flex flex-col gap-2" data-testid="lobby-players">
+          {room.players.map((player, index) => (
+            <li
+              key={player.id}
+              className="flex items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#141726]/80 px-2.5 py-1.5"
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <PlayerChip
+                  name={player.name}
+                  isHost={player.id === room.host}
+                  isBot={player.isBot}
+                  connected={player.connected}
+                  isSelf={player.id === playerId}
+                  className="min-w-0 border-transparent bg-transparent px-0 py-1"
+                />
+                {player.score !== undefined ? (
+                  <span className="shrink-0 text-xs font-semibold tabular-nums text-[#ffcf4a]">
+                    {formatPoints(player.score)}
+                  </span>
+                ) : null}
+              </div>
+              {isHost && (onMoveSeat || (player.isBot && onRemoveBot)) ? (
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {onMoveSeat ? (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Move ${player.name} up`}
+                        title={`Move ${player.name} up`}
+                        disabled={seatBusy || index === 0}
+                        onClick={() => onMoveSeat(player.id, -1)}
+                        className="min-w-[40px] sm:min-w-[44px] px-1.5"
+                      >
+                        <ChevronRightIcon size={16} className="-rotate-90" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Move ${player.name} down`}
+                        title={`Move ${player.name} down`}
+                        disabled={seatBusy || index === room.players.length - 1}
+                        onClick={() => onMoveSeat(player.id, 1)}
+                        className="min-w-[40px] sm:min-w-[44px] px-1.5"
+                      >
+                        <ChevronRightIcon size={16} className="rotate-90" />
+                      </Button>
+                    </>
+                  ) : null}
+                  {player.isBot && onRemoveBot ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Remove ${player.name}`}
+                      title={`Remove ${player.name}`}
+                      disabled={botBusy}
+                      onClick={() => onRemoveBot(player.id)}
+                      className="min-w-[40px] sm:min-w-[44px] px-1.5"
+                    >
+                      <CloseIcon size={16} />
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
 
         {!canStart ? (
           <p className="text-sm text-[#9aa3c7]">
             {minPlayers === maxPlayers
               ? `Need ${minPlayers} players to start a match.`
               : `Need at least ${minPlayers} players to start a match.`}
+          </p>
+        ) : null}
+
+        {seatError ? (
+          <p
+            role="alert"
+            className="rounded-[14px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-4 py-3 text-sm font-medium text-[#ff9ead]"
+          >
+            {seatError}
           </p>
         ) : null}
 

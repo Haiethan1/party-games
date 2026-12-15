@@ -278,3 +278,141 @@ describe('RoomPage mid-game reconnect handling', () => {
     expect(screen.getByText('Hub page')).toBeInTheDocument();
   });
 });
+
+describe('RoomPage play again and seat controls', () => {
+  it('returns to lobby on room:state started=false, resets toast refs, and emits seat actions', async () => {
+    saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+
+    const emitted: Array<{ event: string; payload: unknown }> = [];
+    mockSocket.emit.mockImplementation((event: string, payload: unknown, ack?: unknown) => {
+      emitted.push({ event, payload });
+      if (typeof ack !== 'function') return;
+      if (event === 'room:reconnect') {
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId: 'p1' });
+        return;
+      }
+      if (event === 'room:shuffleSeats') {
+        (ack as (res: unknown) => void)({
+          ok: false,
+          error: { code: 'rate-limited', message: 'Rate limit exceeded' },
+        });
+        return;
+      }
+      (ack as (res: unknown) => void)({ ok: true });
+    });
+
+    renderRoomPage();
+    await act(async () => {});
+
+    // Game 1 finishes
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 1,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 10,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 6, p2: 4 },
+          over: true,
+        },
+      });
+    });
+
+    const playAgainBtn = screen.getByRole('button', { name: 'Play again' });
+    await act(async () => {
+      fireEvent.click(playAgainBtn);
+    });
+    expect(emitted).toContainEqual({ event: 'room:playAgain', payload: {} });
+
+    // Server broadcasts room:state with started=false and running scores
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 2,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false, score: 6 },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false, score: 4 },
+        ],
+      });
+    });
+
+    expect(screen.getByTestId('lobby-room-code')).toHaveTextContent('ABCD');
+    expect(screen.getByTestId('lobby-players')).toHaveTextContent('6 points');
+    expect(screen.getByTestId('lobby-players')).toHaveTextContent('4 points');
+
+    // Seat controls emit and format errors
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Shuffle seats' }));
+    });
+    expect(emitted).toContainEqual({ event: 'room:shuffleSeats', payload: {} });
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Move Alice down' }));
+    });
+    expect(emitted).toContainEqual({
+      event: 'room:moveSeat',
+      payload: { playerId: 'p1', offset: 1 },
+    });
+
+    // Game 2 starts: prevViewRef was reset, so wins=0 -> wins=1 fires toast cleanly
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 3,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false, score: 6 },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false, score: 4 },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 0, p2: 0 },
+          over: false,
+        },
+      });
+    });
+
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+
+    act(() => {
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: {
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [2, 3, 4, 6],
+          wins: { p1: 1, p2: 0 },
+          over: false,
+        },
+      });
+    });
+
+    expect(screen.getByText('Alice got it!')).toBeInTheDocument();
+  });
+});
