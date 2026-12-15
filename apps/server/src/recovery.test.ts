@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { solve, type Challenge24View } from '@party-games/challenge24';
-import { SqlGameLog, type GameLog } from '@party-games/platform';
+import { SqlGameLog, type GameLog, type GameSetup } from '@party-games/platform';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../../packages/platform/src/ledger/migrations.js';
@@ -104,6 +104,39 @@ describe('recovery after a restart', () => {
     // A finished game is not brought back again.
     const third = await boot();
     expect(third.manager.activeRoomCount).toBe(0);
+  });
+
+  it('restores a game logged by the old server, which also stored account fields', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    await gameLog.start({
+      roomId: 'r-old',
+      code: 'WXYZ',
+      gameId: 'challenge24',
+      config: undefined,
+      seed: 'seed',
+      hostId: 'p1',
+      groupId: 'g1',
+      players: ['p1', 'p2'].map((id) => ({
+        id,
+        name: id,
+        seatToken: `tok-${id}`,
+        accountId: `m_${id}`,
+        isBot: false,
+      })),
+    } as GameSetup);
+    const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(server);
+    const views: ViewEvent[] = [];
+    const ann = await connect(server, views);
+    expect((await emit<Seat>(ann, 'room:reconnect', { seatToken: 'tok-p1' })).ok).toBe(true);
+    await waitFor(() => views.length === 1);
+    const ack = await emit<{ ok: boolean }>(ann, 'game:action', {
+      action: { type: 'answer', expression: solve(views[0]!.view.hand) },
+      expectedVersion: views[0]!.version,
+    });
+    expect(ack.ok).toBe(true);
   });
 
   it('drops a saved game with a missing move instead of guessing', async () => {
