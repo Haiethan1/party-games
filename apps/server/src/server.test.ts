@@ -865,3 +865,54 @@ describe('private rooms', () => {
     }
   });
 });
+
+describe('turn timer', () => {
+  it('passes a stalled turn on its own and puts the next player on the clock', async () => {
+    type S = { n: number };
+    const timed = {
+      id: 'challenge24',
+      turnTimeout: true,
+      minPlayers: 2,
+      maxPlayers: 2,
+      init: (): S => ({ n: 0 }),
+      validate: () => ({ ok: true as const }),
+      apply: (state: S): S => ({ n: state.n + 1 }),
+      legalActions: (state: S, actor: string) =>
+        (state.n === 0 && actor === 'p1') || (state.n === 1 && actor === 'p2')
+          ? [{ type: 'move' }]
+          : [],
+      isTerminal: (state: S) => state.n >= 2,
+      viewFor: (state: S) => state,
+      settle: () => ({ p1: 0, p2: 0 }),
+      secretsOf: () => [],
+    };
+    const srv = await createServer({ port: 0, registry: { challenge24: timed as never } });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const tooShort = await ask<{ ok: boolean }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        turnSeconds: 1,
+      });
+      expect(tooShort.ok).toBe(false);
+      const { code } = await ask<{ code: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        turnSeconds: 5,
+      });
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      await ask(ann, 'room:start', {});
+      expect(srv.manager.lobbyInfo(code).turnLeftMs).toBeGreaterThan(4000);
+      expect(srv.manager.turnTimer(code)?.playerId).toBe('p1');
+      await waitForCondition(() => srv.manager.lobbyInfo(code).version === 1, 8000);
+      expect(srv.manager.turnTimer(code)?.playerId).toBe('p2');
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  }, 15_000);
+});
