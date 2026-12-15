@@ -25,6 +25,8 @@ export interface BasePayoutsConfig {
 }
 
 export interface ThirteenConfig {
+  /** Winner of the previous game in this lobby; without one the 3S holder starts. */
+  leader?: string;
   suitOrder?: readonly [Suit, Suit, Suit, Suit];
   breakerRules?: Partial<BreakerRulesConfig>;
   instantWinPerOpponent?: number;
@@ -36,6 +38,7 @@ export interface ThirteenConfig {
 }
 
 export interface ResolvedThirteenConfig {
+  readonly leader?: string;
   readonly suitOrder: readonly [Suit, Suit, Suit, Suit];
   readonly breakerRules: BreakerRulesConfig;
   readonly instantWinPerOpponent: number;
@@ -129,6 +132,7 @@ export function resolveConfig(config?: ThirteenConfig): ResolvedThirteenConfig {
   }
 
   return {
+    ...(config?.leader !== undefined ? { leader: config.leader } : {}),
     suitOrder,
     breakerRules: {
       ladder: [...rawLadder],

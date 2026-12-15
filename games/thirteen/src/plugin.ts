@@ -270,7 +270,8 @@ export function initThirteenFromHands(
     };
   }
 
-  const starter = players.find((p) => (hands[p] ?? []).includes(THREE_OF_SPADES));
+  const leader = players.find((p) => p === resolved.leader);
+  const starter = leader ?? players.find((p) => (hands[p] ?? []).includes(THREE_OF_SPADES));
   if (!starter) {
     throw new Error(`No player holds ${THREE_OF_SPADES}`);
   }
@@ -288,7 +289,8 @@ export function initThirteenFromHands(
     finishedOrder: [],
     knockedOut: [],
     hasPlayed,
-    isFirstPlayOfGame: true,
+    // The 3S opening rule only applies when nobody carried the lead over.
+    isFirstPlayOfGame: leader === undefined,
     instantWins: {},
     rankings: null,
     transfers: [],
@@ -855,6 +857,7 @@ export const thirteen: GamePlugin<
     };
   },
 
+  winnerOf: (state: ThirteenState) => state.rankings?.[0],
   settle(state) {
     return settleThirteenState(state);
   },

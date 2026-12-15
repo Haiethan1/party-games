@@ -701,3 +701,19 @@ describe('settle zero-sum property across random full games', () => {
     }
   });
 });
+
+describe('leader carried over from the previous game', () => {
+  const players = ['p1', 'p2', 'p3', 'p4'];
+
+  it('lets the given player lead any combo, with no 3S rule', () => {
+    const state = thirteen.init('rematch', { leader: 'p3' }, players);
+    expect(state.currentTurn).toBe('p3');
+    expect(state.isFirstPlayOfGame).toBe(false);
+  });
+
+  it('falls back to the 3S holder when the leader is not seated', () => {
+    const state = thirteen.init('rematch', { leader: 'p9' }, players);
+    expect(state.hands[state.currentTurn!]).toContain('3S');
+    expect(state.isFirstPlayOfGame).toBe(true);
+  });
+});

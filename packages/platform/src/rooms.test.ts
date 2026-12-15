@@ -629,3 +629,59 @@ describe('RoomManager leaving a lobby', () => {
     expect(manager.reconnect(a.seatToken).playerId).toBe(a.playerId);
   });
 });
+
+describe('RoomManager play again', () => {
+  function finished() {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    const b = manager.join(a.code, 'Ben');
+    manager.start(a.code, a.playerId);
+    const { hand } = manager.viewFor(a.code, a.playerId).view as { hand: number[] };
+    manager.submit(a.code, a.playerId, { type: 'answer', expression: solve(hand as never) }, 0);
+    manager.settleIfTerminal(a.code);
+    return { manager, code: a.code, a, b };
+  }
+  const scores = (m: RoomManager, code: string) => m.lobbyInfo(code).players.map((p) => p.score);
+
+  it('returns to the lobby, keeps the scores and adds the next game to them', () => {
+    const { manager, code, a } = finished();
+    const firstId = manager.gameSetup(code).roomId;
+    manager.playAgain(code, a.playerId);
+    expect(manager.lobbyInfo(code).started).toBe(false);
+    expect(scores(manager, code)).toEqual([1, -1]);
+    manager.start(code, a.playerId);
+    expect(manager.gameSetup(code).roomId).not.toBe(firstId);
+    expect(manager.gameSetup(code).scores).toEqual({ p1: 1, p2: -1 });
+  });
+
+  it('refuses while the game is still running', () => {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann');
+    manager.join(a.code, 'Ben');
+    manager.start(a.code, a.playerId);
+    expect(() => manager.playAgain(a.code, a.playerId)).toThrow(RoomError);
+  });
+
+  it('lets another player continue when the host left, and frees the seat of who left', () => {
+    const { manager, code, a, b } = finished();
+    expect(() => manager.playAgain(code, b.playerId)).toThrow(RoomError);
+    manager.leave(code, a.playerId);
+    manager.playAgain(code, b.playerId);
+    const info = manager.lobbyInfo(code);
+    expect(info.players.map((p) => p.name)).toEqual(['Ben']);
+    expect(info.host).toBe(b.playerId);
+    expect(manager.join(code, 'Cat').playerId).toBe('p3');
+  });
+
+  it('lets only the host reorder seats, in the lobby', () => {
+    const manager = new RoomManager({ challenge24 });
+    const a = manager.createRoom('challenge24', 'Ann');
+    const b = manager.join(a.code, 'Ben');
+    const names = () => manager.lobbyInfo(a.code).players.map((p) => p.name);
+    expect(() => manager.moveSeat(a.code, b.playerId, b.playerId, -1)).toThrow(RoomError);
+    manager.moveSeat(a.code, a.playerId, b.playerId, -1);
+    expect(names()).toEqual(['Ben', 'Ann']);
+    manager.shuffleSeats(a.code, a.playerId);
+    expect(names().sort()).toEqual(['Ann', 'Ben']);
+  });
+});

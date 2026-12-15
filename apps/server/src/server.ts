@@ -535,6 +535,45 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    /** Lobby changes that only need the room, the caller's seat and a broadcast. */
+    const onSeatEvent = (
+      event: 'room:playAgain' | 'room:shuffleSeats' | 'room:moveSeat',
+      change: (code: string, playerId: string, body: Record<string, unknown>) => void,
+    ): void => {
+      socket.on(event, (payload: unknown, ack?: unknown) => {
+        try {
+          if (!botBucket.consume() || !consumeIp(socket)) {
+            throw new RoomError('rate-limited', 'Rate limit exceeded');
+          }
+          const binding = bindings.get(socket.id);
+          if (!binding) {
+            throw new RoomError('not-in-room', 'Socket is not in a room');
+          }
+          change(binding.code, binding.playerId, assertPlainObject(payload));
+          clearBotTimer(binding.code);
+          emitRoomUpdate(binding.code);
+          logger.info(event.replace(':', '.'), {
+            code: binding.code,
+            playerId: binding.playerId,
+          });
+          sendAck(ack, { ok: true });
+        } catch (err) {
+          const errorAck = toErrorAck(err);
+          logger.warn('room.error', { event, reason: errorAck.error.code });
+          sendAck(ack, errorAck);
+        }
+      });
+    };
+    onSeatEvent('room:playAgain', (code, playerId) => manager.playAgain(code, playerId));
+    onSeatEvent('room:shuffleSeats', (code, playerId) => manager.shuffleSeats(code, playerId));
+    onSeatEvent('room:moveSeat', (code, playerId, body) => {
+      const { playerId: target, offset } = body;
+      if (typeof target !== 'string' || (offset !== 1 && offset !== -1)) {
+        throw new RoomError('invalid-payload', 'playerId and an offset of 1 or -1 are required');
+      }
+      manager.moveSeat(code, playerId, target, offset);
+    });
+
     socket.on('room:start', async (payload: unknown, ack?: unknown) => {
       const actualAck = typeof payload === 'function' && ack === undefined ? payload : ack;
       try {

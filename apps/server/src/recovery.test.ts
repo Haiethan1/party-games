@@ -139,6 +139,39 @@ describe('recovery after a restart', () => {
     expect(ack.ok).toBe(true);
   });
 
+  it('keeps lobby scores and seats when restarted during a second game', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    const boot = async () => {
+      const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+      servers.push(server);
+      return server;
+    };
+    const first = await boot();
+    const views: ViewEvent[] = [];
+    const ann = await connect(first, views);
+    const ben = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      config: { rounds: 1 },
+    });
+    await emit(ben, 'room:join', { code: host.code, name: 'Ben' });
+    await emit(ann, 'room:start', {});
+    await waitFor(() => views.length === 1);
+    await emit(ann, 'game:action', {
+      action: { type: 'answer', expression: solve(views[0]!.view.hand) },
+      expectedVersion: 0,
+    });
+    expect((await emit<{ ok: boolean }>(ann, 'room:playAgain', {})).ok).toBe(true);
+    expect((await emit<{ ok: boolean }>(ann, 'room:start', {})).ok).toBe(true);
+    await servers.splice(0)[0]!.close();
+
+    const second = await boot();
+    expect(second.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([1, -1]);
+  });
+
   it('drops a saved game with a missing move instead of guessing', async () => {
     const db = createPgliteExecutor();
     await migrate(db);
