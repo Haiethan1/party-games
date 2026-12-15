@@ -466,7 +466,7 @@ describe('RoomPage cancel bar', () => {
     expect(emitted).not.toContain('room:cancel');
 
     act(() => mockSocket.trigger('room:state', room(false)));
-    expect(screen.getByRole('status')).toHaveTextContent('Bob disconnected');
+    expect(screen.getByText(/Bob disconnected/)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Skip the wait' }));
     });

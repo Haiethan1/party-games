@@ -1,5 +1,9 @@
 import {
+  anteUp,
+  newPool,
+  refundPool,
   rngFor,
+  takePool,
   type GamePlugin,
   type PlayerId,
   type SystemAction,
@@ -22,6 +26,10 @@ export interface Challenge24State {
   maxNumber: number;
   hand: number[];
   wins: Record<PlayerId, number>;
+  /** Everyone puts 1 point in per hand; an unsolved hand's pool carries to the next. */
+  pool: number;
+  /** Net points per player so far, with the pool on the table counted as already paid in. */
+  balance: Record<PlayerId, number>;
   over: boolean;
 }
 
@@ -36,6 +44,8 @@ export interface Challenge24View {
   rounds: number;
   hand: number[];
   wins: Record<PlayerId, number>;
+  /** Points in the pool for the current hand. */
+  pool: number;
   over: boolean;
 }
 
@@ -124,6 +134,7 @@ export const challenge24: GamePlugin<
       maxNumber,
       hand: dealHand(rngFor(seed, 0), maxNumber),
       wins,
+      ...anteUp(newPool(players)),
       over: false,
     };
   },
@@ -143,9 +154,12 @@ export const challenge24: GamePlugin<
       nextWins[actor] = (nextWins[actor] ?? 0) + 1;
     }
 
+    // The first correct answer takes the pool; a timeout leaves it to carry over.
+    const settled = actor === 'system' ? state : takePool(state, actor);
     const nextRound = state.round + 1;
     const over = nextRound >= state.rounds;
     const nextHand = over ? [] : dealHand(rngFor(state.seed, nextRound), state.maxNumber);
+    const next = over ? settled : anteUp(settled);
 
     return {
       players: [...state.players],
@@ -155,6 +169,8 @@ export const challenge24: GamePlugin<
       maxNumber: state.maxNumber,
       hand: nextHand,
       wins: nextWins,
+      pool: next.pool,
+      balance: next.balance,
       over,
     };
   },
@@ -181,6 +197,7 @@ export const challenge24: GamePlugin<
       rounds: state.rounds,
       hand: [...state.hand],
       wins: { ...state.wins },
+      pool: state.pool,
       over: state.over,
     };
   },
@@ -189,16 +206,8 @@ export const challenge24: GamePlugin<
     if (!state.over) {
       throw new Error('Cannot settle before terminal state');
     }
-    const n = state.players.length;
-    let totalWins = 0;
-    for (const p of state.players) {
-      totalWins += state.wins[p] ?? 0;
-    }
-    const deltas: Record<PlayerId, number> = {};
-    for (const p of state.players) {
-      deltas[p] = n * (state.wins[p] ?? 0) - totalWins;
-    }
-    return deltas;
+    // Whatever nobody won on the last hands goes back to the players.
+    return refundPool(state).balance;
   },
 
   secretsOf() {
