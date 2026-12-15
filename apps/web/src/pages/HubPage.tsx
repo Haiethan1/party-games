@@ -8,7 +8,6 @@ import {
   Panel,
   SpinnerIcon,
   TextField,
-  TrophyIcon,
 } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
@@ -19,14 +18,12 @@ import {
   clearSession,
   createInvite,
   fetchAuthConfig,
-  fetchLeaderboard,
   fetchMe,
   formatAuthError,
   loadSession,
   logout,
   saveSession,
   type AuthSession,
-  type LeaderboardEntry,
 } from '../lib/auth.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
@@ -37,10 +34,6 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 type SelectableGameId = 'challenge24' | 'thirteen';
 type AuthStatus = 'loading' | 'open' | 'invite-needed' | 'authenticated' | 'unreachable';
-
-function formatPoints(points: number): string {
-  return `${points} ${Math.abs(points) === 1 ? 'point' : 'points'}`;
-}
 
 /** Landing hub for picking a game, creating a room, or joining with a 4-letter code. */
 export function HubPage() {
@@ -54,10 +47,6 @@ export function HubPage() {
   const [inviteCopied, setInviteCopied] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [creatingInvite, setCreatingInvite] = useState(false);
-
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
-  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -89,34 +78,7 @@ export function HubPage() {
     setInviteLink(null);
     setInviteCopied(false);
     setInviteError(null);
-    setLeaderboard([]);
-    setLeaderboardError(null);
     setAuthStatus('invite-needed');
-  };
-
-  const loadLeaderboard = async (token: string, isActive: () => boolean = () => true) => {
-    setLeaderboardLoading(true);
-    setLeaderboardError(null);
-    try {
-      const rows = await fetchLeaderboard(token);
-      if (!isActive()) {
-        return;
-      }
-      setLeaderboard(rows);
-    } catch (err) {
-      if (!isActive()) {
-        return;
-      }
-      if (err instanceof AuthApiError && err.status === 401) {
-        endSession();
-        return;
-      }
-      setLeaderboardError('Could not load leaderboard right now.');
-    } finally {
-      if (isActive()) {
-        setLeaderboardLoading(false);
-      }
-    }
   };
 
   useEffect(() => {
@@ -172,7 +134,6 @@ export function HubPage() {
 
       setSession(activeSession);
       setAuthStatus('authenticated');
-      await loadLeaderboard(activeSession.token, () => active);
     }
 
     void initAuth();
@@ -260,7 +221,6 @@ export function HubPage() {
     setSession(nextSession);
     setAuthStatus('authenticated');
     refreshSocketAuth();
-    void loadLeaderboard(nextSession.token);
   };
 
   const handleChangePassword = async (e: FormEvent) => {
@@ -680,70 +640,6 @@ export function HubPage() {
               </form>
             </div>
           </Panel>
-
-          {/* Group Leaderboard when authenticated */}
-          {authStatus === 'authenticated' && session ? (
-            <section aria-labelledby="leaderboard-heading">
-              <Panel className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <TrophyIcon size={18} className="text-[#ffcf4a]" />
-                    <h2
-                      id="leaderboard-heading"
-                      className="font-display text-lg font-semibold text-[#eef0ff]"
-                    >
-                      Leaderboard
-                    </h2>
-                  </div>
-                  <Badge variant="default">{session.member.groupName}</Badge>
-                </div>
-
-                {leaderboardLoading ? (
-                  <div className="flex items-center gap-2 py-2 text-sm text-[#9aa3c7]">
-                    <SpinnerIcon size={16} className="text-[#7c5cff]" />
-                    <span>Loading points...</span>
-                  </div>
-                ) : leaderboardError ? (
-                  <p role="alert" className="text-sm text-[#ff8fa0]">
-                    {leaderboardError}
-                  </p>
-                ) : leaderboard.length === 0 ? (
-                  <p className="text-sm text-[#9aa3c7]">
-                    No points recorded yet. Finish a game to see group standings.
-                  </p>
-                ) : (
-                  <ol className="flex flex-col gap-2" data-testid="group-leaderboard">
-                    {leaderboard.map((entry, idx) => {
-                      const isSelf = entry.id === session.member.id;
-                      return (
-                        <li
-                          key={entry.id ?? `${entry.name}-${idx}`}
-                          className={[
-                            'flex items-center justify-between gap-3 rounded-[12px] border px-3.5 py-2.5 text-sm',
-                            isSelf
-                              ? 'border-[#7c5cff]/55 bg-[#7c5cff]/12'
-                              : 'border-white/10 bg-[#141726]/65',
-                          ].join(' ')}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="w-5 shrink-0 text-xs font-semibold text-[#9aa3c7]">
-                              {idx + 1}.
-                            </span>
-                            <span className="truncate font-medium text-[#eef0ff]">
-                              {entry.name}
-                            </span>
-                          </div>
-                          <span className="shrink-0 font-semibold text-[#ffcf4a]">
-                            {formatPoints(entry.points)}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                )}
-              </Panel>
-            </section>
-          ) : null}
         </>
       )}
     </main>

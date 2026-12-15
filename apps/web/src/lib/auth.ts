@@ -16,13 +16,6 @@ export interface AuthConfig {
   required: boolean;
 }
 
-export interface LeaderboardEntry {
-  /** Member id; absent for points recorded without an account. */
-  id?: string;
-  name: string;
-  points: number;
-}
-
 export class AuthApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -230,17 +223,6 @@ export async function logout(token: string): Promise<void> {
   if (!res.ok && res.status !== 401) {
     throw await parseErrorResponse(res);
   }
-}
-
-/** Fetch the group leaderboard entries sorted as returned by the server. */
-export async function fetchLeaderboard(token: string): Promise<LeaderboardEntry[]> {
-  const res = await fetch(apiUrl('/api/leaderboard'), {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    throw await parseErrorResponse(res);
-  }
-  return (await res.json()) as LeaderboardEntry[];
 }
 
 /** Map auth API error codes to player-friendly messages. */

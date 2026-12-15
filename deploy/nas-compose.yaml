@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
     environment:
       TRUST_PROXY: '1'
-      REQUIRE_AUTH: '1'
+      REQUIRE_AUTH: '0'
       DATABASE_URL: postgresql://partygames:CHANGE-ME@postgres:5432/partygames
     depends_on:
       postgres:

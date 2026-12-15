@@ -14,23 +14,11 @@ Start the project. All four containers should be running; `postgres` and `server
 
 Open the logs of the `tunnel` container and find the `https://….trycloudflare.com` line. Stop that container to stop publishing.
 
-**The address changes whenever the tunnel restarts**, including a NAS reboot. Send friends the new link; they log in with the same username and password and keep their points. An invite link made with the old address still works if you swap in the new address.
+**The address changes whenever the tunnel restarts**, including a NAS reboot. Send friends the new link.
 
 ## 4. Invite people
 
-Open a terminal in the `server` container and run:
-
-```sh
-node --import tsx src/createGroup.ts "Friends"
-```
-
-Open `<your address>/join/<token>`, pick a username and password, then invite the others from inside the app. Run the same command, with the same group name, to get a new invite later.
-
-If someone forgets their password, this prints a temporary one for them to change in the app:
-
-```sh
-node --import tsx src/resetPassword.ts "Username"
-```
+Send them the address. They type a display name and create a room, or open a room's invite link to join it. There are no accounts, and anyone who has the address can play.
 
 ## 5. Check it from a phone
 
@@ -42,7 +30,7 @@ To update, pull the new images in the Docker app (or `sudo docker compose -p par
 
 The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to `latest`.
 
-Points and accounts live in the `party-games_postgres_data` volume; deleting it deletes them. To back up over SSH:
+Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH:
 
 ```sh
 sudo docker exec party-games-postgres-1 pg_dump -U partygames partygames > backup-$(date +%F).sql

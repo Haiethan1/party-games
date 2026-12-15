@@ -7,7 +7,6 @@ import {
   clearSession,
   createInvite,
   fetchAuthConfig,
-  fetchLeaderboard,
   fetchMe,
   formatAuthError,
   loadSession,
@@ -181,18 +180,6 @@ describe('auth API client', () => {
     expect(await createInvite('tok-abc')).toBe('inv-xyz');
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/invites', {
       method: 'POST',
-      headers: { Authorization: 'Bearer tok-abc' },
-    });
-  });
-
-  it('fetchLeaderboard requests /api/leaderboard with Bearer header', async () => {
-    const rows = [
-      { name: 'Alice', points: 12 },
-      { name: 'Bob', points: -12 },
-    ];
-    fetchMock.mockResolvedValueOnce(jsonResponse(rows));
-    expect(await fetchLeaderboard('tok-abc')).toEqual(rows);
-    expect(fetchMock).toHaveBeenCalledWith('/api/leaderboard', {
       headers: { Authorization: 'Bearer tok-abc' },
     });
   });
