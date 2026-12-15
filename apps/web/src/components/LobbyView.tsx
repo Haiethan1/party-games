@@ -20,6 +20,7 @@ export interface LobbyViewProps {
   startError: string | null;
   onAddBot?: () => void;
   onRemoveBot?: (botPlayerId: string) => void;
+  onKick?: (playerId: string) => void;
   botBusy?: boolean;
   botError?: string | null;
   onShuffleSeats?: () => void;
@@ -55,6 +56,7 @@ export function LobbyView({
   startError,
   onAddBot,
   onRemoveBot,
+  onKick,
   botBusy = false,
   botError = null,
   onShuffleSeats,
@@ -185,7 +187,7 @@ export function LobbyView({
                   </span>
                 ) : null}
               </div>
-              {isHost && (onMoveSeat || (player.isBot && onRemoveBot)) ? (
+              {isHost && (onMoveSeat || (player.isBot ? onRemoveBot : onKick)) ? (
                 <div className="flex shrink-0 items-center gap-0.5">
                   {onMoveSeat ? (
                     <>
@@ -213,14 +215,14 @@ export function LobbyView({
                       </Button>
                     </>
                   ) : null}
-                  {player.isBot && onRemoveBot ? (
+                  {(player.isBot ? onRemoveBot : player.id !== playerId ? onKick : undefined) ? (
                     <Button
                       variant="ghost"
                       size="sm"
                       aria-label={`Remove ${player.name}`}
                       title={`Remove ${player.name}`}
                       disabled={botBusy}
-                      onClick={() => onRemoveBot(player.id)}
+                      onClick={() => (player.isBot ? onRemoveBot : onKick)?.(player.id)}
                       className="min-w-[40px] sm:min-w-[44px] px-1.5"
                     >
                       <CloseIcon size={16} />

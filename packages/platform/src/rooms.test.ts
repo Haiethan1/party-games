@@ -801,4 +801,28 @@ describe('RoomManager play again', () => {
       expect(manager.expireDisconnected(180_000)).toEqual([]);
     });
   });
+
+  describe('kicking a player', () => {
+    it('lets the host remove a human, whose seat token then stops working', () => {
+      const manager = new RoomManager({ challenge24 });
+      const a = manager.createRoom('challenge24', 'Alice');
+      const b = manager.join(a.code, 'Bob');
+      manager.kick(a.code, a.playerId, b.playerId);
+      expect(manager.lobbyInfo(a.code).players.map((p) => p.name)).toEqual(['Alice']);
+      expect(() => manager.reconnect(b.seatToken)).toThrow(RoomError);
+    });
+
+    it('refuses non-hosts, bots, yourself and started games', () => {
+      const withBots = { ...challenge24, bot: (_view: unknown, legal: unknown[]) => legal[0] };
+      const manager = new RoomManager({ challenge24: withBots as never });
+      const a = manager.createRoom('challenge24', 'Alice');
+      const b = manager.join(a.code, 'Bob');
+      const bot = manager.addBot(a.code, a.playerId);
+      expect(() => manager.kick(a.code, b.playerId, a.playerId)).toThrow(RoomError);
+      expect(() => manager.kick(a.code, a.playerId, bot.id)).toThrow(RoomError);
+      expect(() => manager.kick(a.code, a.playerId, a.playerId)).toThrow(RoomError);
+      manager.start(a.code, a.playerId);
+      expect(() => manager.kick(a.code, a.playerId, b.playerId)).toThrow(RoomError);
+    });
+  });
 });

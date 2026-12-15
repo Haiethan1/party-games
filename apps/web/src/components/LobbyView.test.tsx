@@ -291,3 +291,36 @@ describe('LobbyView scores and seat controls', () => {
     expect(screen.queryByRole('button', { name: 'Move Bob down' })).toBeNull();
   });
 });
+
+describe('LobbyView kick', () => {
+  const players = [
+    { id: 'p1', name: 'Alice', connected: true, isBot: false },
+    { id: 'p2', name: 'Bob', connected: true, isBot: false },
+  ];
+  const renderAs = (playerId: string, onKick: () => void) =>
+    render(
+      <LobbyView
+        room={makeLobby({ players })}
+        playerId={playerId}
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onKick={onKick}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+  it('lets the host remove another human but not themselves', () => {
+    const onKick = vi.fn();
+    renderAs('p1', onKick);
+    expect(screen.queryByRole('button', { name: 'Remove Alice' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Bob' }));
+    expect(onKick).toHaveBeenCalledWith('p2');
+  });
+
+  it('shows no remove buttons to a guest', () => {
+    renderAs('p2', vi.fn());
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+  });
+});

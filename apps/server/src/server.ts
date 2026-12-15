@@ -539,6 +539,32 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    socket.on('room:kick', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!botBucket.consume() || !consumeIp(socket)) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const target = assertPlainObject(payload)['playerId'];
+        if (typeof target !== 'string' || target.trim().length === 0) {
+          throw new RoomError('invalid-payload', 'playerId must be a non-empty string');
+        }
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        manager.kick(binding.code, binding.playerId, target);
+        unbindSeat(binding.code, target); // sends every tab of the kicked seat home
+        emitRoomUpdate(binding.code);
+        syncConnectedPlayers();
+        logger.info('room.kicked', { code: binding.code, playerId: binding.playerId, target });
+        sendAck(ack, { ok: true });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:kick', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
     /** Lobby changes that only need the room, the caller's seat and a broadcast. */
     const onSeatEvent = (
       event: 'room:playAgain' | 'room:cancel' | 'room:shuffleSeats' | 'room:moveSeat',

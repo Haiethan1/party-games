@@ -456,6 +456,24 @@ export class RoomManager {
     room.lastActiveAt = this.now();
   }
 
+  /** The host removes a human from the lobby; their seat token stops working. */
+  kick(code: string, requesterId: PlayerId, targetId: PlayerId): void {
+    const room = this.getRoom(code);
+    this.assertHostLobbyRequester(room, requesterId, 'remove players');
+    const idx = room.players.findIndex((p) => p.id === targetId);
+    const target = room.players[idx];
+    if (!target) {
+      throw new RoomError('not-in-room', `Player '${targetId}' is not in room '${room.code}'`);
+    }
+    if (target.isBot || targetId === requesterId) {
+      throw new RoomError('invalid', 'Only other human players can be kicked');
+    }
+    room.players.splice(idx, 1);
+    if (target.seatToken) this.seatIndex.delete(target.seatToken);
+    delete room.leader;
+    room.lastActiveAt = this.now();
+  }
+
   /** Any change of who sits where goes back to the game's opening rule. */
   moveSeat(code: string, requesterId: PlayerId, playerId: PlayerId, offset: -1 | 1): void {
     const room = this.getRoom(code);
