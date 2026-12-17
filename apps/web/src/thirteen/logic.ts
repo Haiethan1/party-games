@@ -76,6 +76,40 @@ export function reconcileHandOrder(
   return [...kept, ...missingCards];
 }
 
+export type TableSeatPosition = 'left' | 'top' | 'right';
+
+export interface TableOpponentSlot {
+  readonly playerId: string;
+  readonly position: TableSeatPosition;
+}
+
+/**
+ * Maps clockwise opponent IDs (from getOpponentSeats) to top-down table positions:
+ * - 1 opponent (2p): top
+ * - 2 opponents (3p): left, right
+ * - 3 opponents (4p): left, top, right
+ */
+export function mapOpponentsToTablePositions(opponentIds: readonly string[]): TableOpponentSlot[] {
+  if (opponentIds.length === 0) {
+    return [];
+  }
+  if (opponentIds.length === 1) {
+    return [{ playerId: opponentIds[0]!, position: 'top' }];
+  }
+  if (opponentIds.length === 2) {
+    return [
+      { playerId: opponentIds[0]!, position: 'left' },
+      { playerId: opponentIds[1]!, position: 'right' },
+    ];
+  }
+  return opponentIds.map((playerId, index) => {
+    if (index === 0) return { playerId, position: 'left' };
+    if (index === 1) return { playerId, position: 'top' };
+    if (index === 2) return { playerId, position: 'right' };
+    return { playerId, position: 'top' };
+  });
+}
+
 /** Returns opponent player IDs in clockwise seating order starting right after `selfId`. */
 export function getOpponentSeats(players: readonly string[], selfId: string): string[] {
   const selfIdx = players.indexOf(selfId);

@@ -8,6 +8,7 @@ import {
   formatInstantWinReason,
   getOpponentSeats,
   getPlayerRank,
+  mapOpponentsToTablePositions,
   reconcileHandOrder,
 } from './logic.js';
 
@@ -37,6 +38,27 @@ describe('thirteen logic', () => {
   it('orders opponents clockwise starting after selfId', () => {
     expect(getOpponentSeats(['p1', 'p2', 'p3', 'p4'], 'p1')).toEqual(['p2', 'p3', 'p4']);
     expect(getOpponentSeats(['p1', 'p2', 'p3', 'p4'], 'p3')).toEqual(['p4', 'p1', 'p2']);
+  });
+
+  it('maps 1, 2, and 3 opponents to deterministic top-down table positions', () => {
+    expect(mapOpponentsToTablePositions([])).toEqual([]);
+    expect(mapOpponentsToTablePositions(['p2'])).toEqual([{ playerId: 'p2', position: 'top' }]);
+    expect(mapOpponentsToTablePositions(['p2', 'p3'])).toEqual([
+      { playerId: 'p2', position: 'left' },
+      { playerId: 'p3', position: 'right' },
+    ]);
+    expect(mapOpponentsToTablePositions(['p2', 'p3', 'p4'])).toEqual([
+      { playerId: 'p2', position: 'left' },
+      { playerId: 'p3', position: 'top' },
+      { playerId: 'p4', position: 'right' },
+    ]);
+
+    const clockwiseFromP3 = getOpponentSeats(['p1', 'p2', 'p3', 'p4'], 'p3');
+    expect(mapOpponentsToTablePositions(clockwiseFromP3)).toEqual([
+      { playerId: 'p4', position: 'left' },
+      { playerId: 'p1', position: 'top' },
+      { playerId: 'p2', position: 'right' },
+    ]);
   });
 
   it('preserves user hand ordering when reconciling server hand updates', () => {

@@ -7,8 +7,32 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThirteenGameOver } from './ThirteenGameOver.js';
 import { ThirteenScreen } from './ThirteenScreen.js';
 
+const originalMatchMedia = window.matchMedia;
+
+function setDesktopMatchMedia(matches: boolean): void {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
 afterEach(() => {
   cleanup();
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: originalMatchMedia,
+  });
 });
 
 const ROOM: LobbyInfo = {
@@ -68,11 +92,15 @@ describe('ThirteenScreen', () => {
     const seats = screen.getAllByTestId('player-seat');
     expect(seats).toHaveLength(3);
     expect(seats[0]).toHaveTextContent('Bob');
-    expect(seats[0]).toHaveTextContent('Bot');
-    expect(seats[0]).toHaveTextContent('Passed');
+    expect(seats[0]).toHaveAttribute('data-passed', 'true');
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
+    expect(seats[0]!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(10);
     expect(seats[1]).toHaveTextContent('Cara');
-    expect(seats[1]).toHaveTextContent('1st');
+    expect(seats[1]).toHaveAttribute('data-finished-rank', '1');
+    expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('finished 1st'));
+    expect(seats[1]!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(0);
     expect(seats[2]).toHaveTextContent('Dan');
+    expect(seats[2]!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(8);
 
     expect(screen.getByTestId('thirteen-last-play')).toHaveTextContent('Lead any combo');
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
@@ -276,5 +304,256 @@ describe('ThirteenScreen turn timer', () => {
     cleanup();
     show('p1', ROOM);
     expect(screen.queryByTestId('thirteen-turn-timer')).toBeNull();
+  });
+});
+
+describe('ThirteenScreen top-down table and opponent hands', () => {
+  it('places 2p, 3p, and 4p opponents around CardTable without enclosing center or local hand', () => {
+    const twoPlayerRoom: LobbyInfo = {
+      ...ROOM,
+      players: ROOM.players.slice(0, 2),
+    };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={twoPlayerRoom}
+        playerId="p1"
+        view={makeView({
+          players: ['p1', 'p2'],
+          handCounts: { p1: 13, p2: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByTestId('card-table');
+    const opponents = screen.getByTestId('thirteen-opponents');
+    expect(table).toContainElement(opponents);
+    expect(table).toContainElement(screen.getByTestId('thirteen-table'));
+    expect(table).toContainElement(screen.getByTestId('card-hand'));
+    expect(opponents).not.toContainElement(screen.getByTestId('thirteen-table'));
+    expect(opponents).not.toContainElement(screen.getByTestId('card-hand'));
+
+    let seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(1);
+    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
+    expect(seats[0]).toHaveAttribute('data-seat-position', 'top');
+
+    // 3-player layout -> left, right
+    const threePlayerRoom: LobbyInfo = {
+      ...ROOM,
+      players: ROOM.players.slice(0, 3),
+    };
+    rerender(
+      <ThirteenScreen
+        room={threePlayerRoom}
+        playerId="p1"
+        view={makeView({
+          players: ['p1', 'p2', 'p3'],
+          handCounts: { p1: 13, p2: 13, p3: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(2);
+    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
+    expect(seats[0]).toHaveAttribute('data-seat-position', 'left');
+    expect(seats[1]).toHaveAttribute('data-player-id', 'p3');
+    expect(seats[1]).toHaveAttribute('data-seat-position', 'right');
+
+    // 4-player layout -> left, top, right
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(3);
+    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
+    expect(seats[0]).toHaveAttribute('data-seat-position', 'left');
+    expect(seats[1]).toHaveAttribute('data-player-id', 'p3');
+    expect(seats[1]).toHaveAttribute('data-seat-position', 'top');
+    expect(seats[2]).toHaveAttribute('data-player-id', 'p4');
+    expect(seats[2]).toHaveAttribute('data-seat-position', 'right');
+  });
+
+  it('renders exact face-down card-back counts across 13/8/1/0, name-only without numeric badges, and zero hidden-info leaks', () => {
+    const { container, rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 1 },
+          finishedOrder: [],
+        })}
+        version={2}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const expectedCounts: Array<[string, string, number]> = [
+      ['p2', 'Bob', 13],
+      ['p3', 'Cara', 8],
+      ['p4', 'Dan', 1],
+    ];
+
+    for (const [id, name, count] of expectedCounts) {
+      const seat = container.querySelector(`[data-testid="player-seat"][data-player-id="${id}"]`);
+      expect(seat).not.toBeNull();
+      expect(seat!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(count);
+      const nameEl = seat!.querySelector('[data-testid="opponent-name"]');
+      expect(nameEl).toHaveTextContent(name);
+      // Nameplate + seat text must show only the player's name and no numeric count badge
+      expect(seat!.textContent?.trim()).toBe(name);
+      expect(seat!.textContent).not.toMatch(/\d/);
+    }
+
+    // Hidden-info DOM guarantees inside opponent seats
+    const opponentsRegion = screen.getByTestId('thirteen-opponents');
+    expect(opponentsRegion.querySelectorAll('[data-card-id]')).toHaveLength(0);
+    expect(opponentsRegion.querySelectorAll('[data-suit]')).toHaveLength(0);
+    expect(opponentsRegion.querySelectorAll('[data-rank]')).toHaveLength(0);
+
+    const allOppBacks = opponentsRegion.querySelectorAll('[data-testid="opponent-card-back"]');
+    expect(allOppBacks).toHaveLength(22);
+    for (const back of allOppBacks) {
+      expect(back).toHaveAttribute('data-face-down', 'true');
+      expect(back).toHaveAttribute('aria-label', 'Face-down card');
+    }
+
+    // Transition p4 down to 0 cards -> 0 card backs and no '0' or 'Empty' text
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 0 },
+          finishedOrder: ['p4'],
+        })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+    const danSeat = container.querySelector('[data-testid="player-seat"][data-player-id="p4"]');
+    expect(danSeat!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(0);
+    expect(danSeat!.textContent?.trim()).toBe('Dan');
+  });
+
+  it('exposes accessible turn, passed, knocked-out, finished, and disconnected states while keeping visible text name-only', () => {
+    const roomWithDisconnect: LobbyInfo = {
+      ...ROOM,
+      players: ROOM.players.map((p) => (p.id === 'p4' ? { ...p, connected: false } : p)),
+    };
+
+    render(
+      <ThirteenScreen
+        room={roomWithDisconnect}
+        playerId="p1"
+        view={makeView({
+          currentTurn: 'p2',
+          passed: ['p2'],
+          knockedOut: ['p3'],
+          finishedOrder: [],
+          handCounts: { p1: 6, p2: 5, p3: 13, p4: 7 },
+        })}
+        version={4}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const seats = screen.getAllByTestId('player-seat');
+    expect(seats[0]).toHaveAttribute('data-active-turn', 'true');
+    expect(seats[0]).toHaveAttribute('aria-current', 'step');
+    expect(seats[0]).toHaveAttribute('data-passed', 'true');
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('current turn'));
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
+    expect(seats[0]!.textContent?.trim()).toBe('Bob');
+
+    expect(seats[1]).toHaveAttribute('data-knocked-out', 'true');
+    expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('knocked out'));
+    expect(seats[1]!.textContent?.trim()).toBe('Cara');
+
+    expect(seats[2]).toHaveAttribute('data-connected', 'false');
+    expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('disconnected'));
+    expect(seats[2]!.textContent?.trim()).toBe('Dan');
+  });
+
+  it('switches left/right OpponentHand orientation on desktop matchMedia without duplicating DOM card backs', () => {
+    setDesktopMatchMedia(true);
+    const { container } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 4 },
+          finishedOrder: [],
+        })}
+        version={2}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const leftHand = container.querySelector(
+      '[data-seat-position="left"] [data-testid="opponent-hand"]',
+    );
+    const topHand = container.querySelector(
+      '[data-seat-position="top"] [data-testid="opponent-hand"]',
+    );
+    const rightHand = container.querySelector(
+      '[data-seat-position="right"] [data-testid="opponent-hand"]',
+    );
+    expect(leftHand).toHaveAttribute('data-orientation', 'vertical');
+    expect(topHand).toHaveAttribute('data-orientation', 'horizontal');
+    expect(rightHand).toHaveAttribute('data-orientation', 'vertical');
+    expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(25);
+
+    setDesktopMatchMedia(false);
+    cleanup();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 4 },
+          finishedOrder: [],
+        })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+    for (const hand of screen.getAllByTestId('opponent-hand')) {
+      expect(hand).toHaveAttribute('data-orientation', 'horizontal');
+    }
+    expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(25);
+  });
+
+  it('renders a 12-card run in lastPlay inside thirteen-last-play', () => {
+    const twelveRun = ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH'];
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          lastPlay: { player: 'p2', cards: twelveRun, comboKind: 'run', length: 12 },
+          finishedOrder: [],
+        })}
+        version={5}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const lastPlay = screen.getByTestId('thirteen-last-play');
+    expect(lastPlay.querySelectorAll('[data-card-id]')).toHaveLength(12);
   });
 });

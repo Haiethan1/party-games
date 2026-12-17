@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Card } from './Card.js';
 import { Hand } from './Hand.js';
 import { compareThirteenByRank, createDeck, makeCard, type PlayingCard } from './model.js';
+import { OpponentHand } from './OpponentHand.js';
 import { StagingTray } from './StagingTray.js';
 
 afterEach(() => {
@@ -48,6 +49,111 @@ describe('Card', () => {
     const hidden = screen.getByRole('img', { name: 'Face-down card' });
     expect(hidden).toHaveAttribute('data-face-down', 'true');
     expect(hidden.textContent).toBe('');
+  });
+
+  it('supports faceDown without a card prop, omits card identity attributes, and generates unique SVG pattern IDs', () => {
+    const { container } = render(
+      <div>
+        <Card faceDown interactive={false} />
+        <Card faceDown interactive={false} />
+        <Card faceDown interactive={false} />
+      </div>,
+    );
+
+    const hiddenCards = screen.getAllByRole('img', { name: 'Face-down card' });
+    expect(hiddenCards).toHaveLength(3);
+    for (const el of hiddenCards) {
+      expect(el).toHaveAttribute('data-face-down', 'true');
+      expect(el).not.toHaveAttribute('data-card-id');
+      expect(el).not.toHaveAttribute('data-suit');
+      expect(el).not.toHaveAttribute('data-rank');
+      expect(el.textContent).toBe('');
+    }
+
+    const patternIds = Array.from(container.querySelectorAll('svg pattern')).map((p) => p.id);
+    expect(patternIds).toHaveLength(3);
+    expect(new Set(patternIds).size).toBe(3);
+  });
+});
+
+describe('OpponentHand', () => {
+  it('renders exact face-down card-back count across 13, 8, 1, 0, and clamped edge values', () => {
+    const { rerender } = render(<OpponentHand count={13} label="Bob hand" />);
+
+    const hand = screen.getByTestId('opponent-hand');
+    expect(hand).toHaveAttribute('role', 'region');
+    expect(hand).toHaveAttribute('aria-label', 'Bob hand');
+    expect(hand).toHaveAttribute('data-orientation', 'horizontal');
+    expect(hand).toHaveAttribute('data-card-count', '13');
+    expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(13);
+    expect(hand.textContent).toBe('');
+
+    for (const count of [8, 1]) {
+      rerender(<OpponentHand count={count} />);
+      expect(screen.getByTestId('opponent-hand')).toHaveAttribute('data-card-count', String(count));
+      expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(count);
+    }
+
+    rerender(<OpponentHand count={0} />);
+    const emptyHand = screen.getByTestId('opponent-hand');
+    expect(emptyHand).toHaveAttribute('data-card-count', '0');
+    expect(screen.queryAllByTestId('opponent-card-back')).toHaveLength(0);
+    expect(emptyHand.textContent).toBe('');
+
+    rerender(<OpponentHand count={-4} />);
+    expect(screen.getByTestId('opponent-hand')).toHaveAttribute('data-card-count', '0');
+    expect(screen.queryAllByTestId('opponent-card-back')).toHaveLength(0);
+
+    rerender(<OpponentHand count={3.9} />);
+    expect(screen.getByTestId('opponent-hand')).toHaveAttribute('data-card-count', '3');
+    expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(3);
+  });
+
+  it('supports horizontal xs/sm and rotated vertical xs/sm orientations without exposing card identities or duplicate SVG IDs', () => {
+    const { container, rerender } = render(
+      <div>
+        <OpponentHand count={13} orientation="horizontal" size="xs" />
+        <OpponentHand count={13} orientation="vertical" size="sm" />
+        <OpponentHand count={13} orientation="vertical" size="xs" />
+      </div>,
+    );
+
+    const hands = screen.getAllByTestId('opponent-hand');
+    expect(hands).toHaveLength(3);
+    expect(hands[0]).toHaveAttribute('data-orientation', 'horizontal');
+    expect(hands[1]).toHaveAttribute('data-orientation', 'vertical');
+    expect(hands[2]).toHaveAttribute('data-orientation', 'vertical');
+
+    const backs = screen.getAllByTestId('opponent-card-back');
+    expect(backs).toHaveLength(39);
+    for (const back of backs) {
+      expect(back).toHaveAttribute('role', 'img');
+      expect(back).toHaveAttribute('aria-label', 'Face-down card');
+      expect(back).toHaveAttribute('data-face-down', 'true');
+      expect(back).not.toHaveAttribute('data-card-id');
+      expect(back).not.toHaveAttribute('data-suit');
+      expect(back).not.toHaveAttribute('data-rank');
+    }
+
+    // Vertical orientation uses rotated 90-degree landscape viewBox (88x60)
+    const verticalSvgs = hands[1]!.querySelectorAll('svg');
+    expect(verticalSvgs).toHaveLength(13);
+    expect(verticalSvgs[0]).toHaveAttribute('viewBox', '0 0 88 60');
+
+    // All 39 SVG pattern IDs must be unique in the DOM
+    const patternIds = Array.from(container.querySelectorAll('svg pattern')).map((p) => p.id);
+    expect(patternIds).toHaveLength(39);
+    expect(new Set(patternIds).size).toBe(39);
+
+    // Compact horizontal xs fallback keeps track width bounded for narrow mobile seats
+    const horizontalTrack = hands[0]!.firstElementChild as HTMLElement;
+    expect(parseFloat(horizontalTrack.style.width)).toBeLessThanOrEqual(76);
+
+    // Vertical empty state renders placeholder with zero card backs and no text
+    rerender(<OpponentHand count={0} orientation="vertical" size="sm" />);
+    expect(screen.getByTestId('opponent-hand')).toHaveAttribute('data-orientation', 'vertical');
+    expect(screen.queryAllByTestId('opponent-card-back')).toHaveLength(0);
+    expect(screen.getByTestId('opponent-hand').textContent).toBe('');
   });
 });
 
