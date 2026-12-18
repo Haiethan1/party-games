@@ -117,8 +117,7 @@ export function buildShortReviewerArg(relativePromptPath: string): string {
 }
 
 export function runReviewer(prompt: string, repoRoot: string, prNumber: string): string {
-  // The reviewer only reads; Antigravity's Stop hook must not send it off to fix a red tree.
-  const env = { ...process.env, SKIP_STOP_VERIFY: '1' };
+  const env = process.env;
   const reviewerCmd = process.env.REVIEWER_CMD?.trim();
 
   if (reviewerCmd) {

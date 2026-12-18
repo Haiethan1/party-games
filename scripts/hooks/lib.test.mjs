@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agyEditedRepo,
   buildBlockOutput,
   buildPnpmSpawnSpec,
   editedFilePath,
@@ -186,11 +187,19 @@ describe('Antigravity input', () => {
     expect(lastAssistantText(jsonl)).toBe('NEEDS-OWNER: x');
   });
 
-  it('verifies only a normal finish, a limited number of times, unless switched off', () => {
-    expect(shouldRunStop({}, {})).toBe(true);
-    expect(shouldRunStop(stop, {})).toBe(true);
-    expect(shouldRunStop({ ...stop, terminationReason: 'USER_CANCELED' }, {})).toBe(false);
-    expect(shouldRunStop({ ...stop, executionNum: 8 }, {})).toBe(false);
-    expect(shouldRunStop(stop, { SKIP_STOP_VERIFY: '1' })).toBe(false);
+  it('verifies only a normal finish, a limited number of times', () => {
+    expect(shouldRunStop({})).toBe(true);
+    expect(shouldRunStop(stop)).toBe(true);
+    expect(shouldRunStop({ ...stop, terminationReason: 'USER_CANCELED' })).toBe(false);
+    expect(shouldRunStop({ ...stop, executionNum: 8 })).toBe(false);
+  });
+
+  it('counts only file edits inside the repo', () => {
+    const call = (name, path) => JSON.stringify({ tool_calls: [{ name, args: { Path: path } }] });
+    const edited = (line) => agyEditedRepo(line, 'C:\\repo');
+    expect(edited(call('edit_file', 'C:\\repo\\a.ts'))).toBe(true);
+    expect(edited(call('write_file', 'C:/Repo/b.ts'))).toBe(true);
+    expect(edited(call('write_file', 'C:\\Users\\x\\.gemini\\plan.md'))).toBe(false);
+    expect(edited(call('read_file', 'C:\\repo\\a.ts'))).toBe(false);
   });
 });

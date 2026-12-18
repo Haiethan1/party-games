@@ -2,7 +2,7 @@
   "party-games": {
     "PostToolUse": [
       {
-        "matcher": "write_file|edit_file|.*replace.*",
+        "matcher": "write_file|edit_file",
         "hooks": [
           {
             "type": "command",

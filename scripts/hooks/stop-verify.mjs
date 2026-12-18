@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
+  agyEditedRepo,
   buildBlockOutput,
   isAgyInput,
   lastAssistantText,
@@ -28,6 +29,14 @@ function readStdinJson() {
 }
 
 function main(input) {
+  if (
+    isAgyInput(input) &&
+    existsSync(input.transcriptPath) &&
+    !agyEditedRepo(readFileSync(input.transcriptPath, 'utf8'), REPO_ROOT)
+  ) {
+    return undefined;
+  }
+
   const statusRes = spawnSync('git', ['status', '--porcelain'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',

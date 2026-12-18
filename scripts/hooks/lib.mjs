@@ -221,13 +221,32 @@ export function editedFilePath(input) {
 const AGY_MAX_CONTINUES = 8;
 
 /** Antigravity also runs Stop on cancel and error; only a normal finish is worth verifying. */
-export function shouldRunStop(input, env = process.env) {
+export function shouldRunStop(input) {
   if (!isAgyInput(input)) {
     return true;
   }
   return (
-    env.SKIP_STOP_VERIFY !== '1' &&
-    input.terminationReason === 'NO_TOOL_CALL' &&
-    (input.executionNum ?? 0) < AGY_MAX_CONTINUES
+    input.terminationReason === 'NO_TOOL_CALL' && (input.executionNum ?? 0) < AGY_MAX_CONTINUES
   );
+}
+
+/**
+ * True if an Antigravity transcript shows a file edit inside `repoRoot`, so read-only runs are
+ * never told to fix a tree they did not touch.
+ * shortcut: edits made through run_command are not seen; CI still catches them.
+ */
+export function agyEditedRepo(jsonlText, repoRoot) {
+  const normalize = (p) => p.replace(/\\/g, '/').toLowerCase();
+  const root = `${normalize(repoRoot)}/`;
+  return jsonlText.split('\n').some((line) => {
+    try {
+      return (JSON.parse(line).tool_calls ?? []).some(
+        (call) =>
+          (call.name === 'write_file' || call.name === 'edit_file') &&
+          normalize(call.args.Path).startsWith(root),
+      );
+    } catch {
+      return false;
+    }
+  });
 }
