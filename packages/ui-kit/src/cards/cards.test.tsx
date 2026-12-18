@@ -149,6 +149,31 @@ describe('OpponentHand', () => {
     const horizontalTrack = hands[0]!.firstElementChild as HTMLElement;
     expect(parseFloat(horizontalTrack.style.width)).toBeLessThanOrEqual(76);
 
+    const xsHorizontalBack = hands[0]!.querySelector(
+      '[data-testid="opponent-card-back"]',
+    ) as HTMLElement;
+    expect(xsHorizontalBack.style.width).toBe('30px');
+    expect(xsHorizontalBack.style.height).toBe('42px');
+
+    const smVerticalBack = hands[1]!.querySelector(
+      '[data-testid="opponent-card-back"]',
+    ) as HTMLElement;
+    expect(smVerticalBack.style.width).toBe('64px');
+    expect(smVerticalBack.style.height).toBe('46px');
+
+    const xsVerticalBack = hands[2]!.querySelector(
+      '[data-testid="opponent-card-back"]',
+    ) as HTMLElement;
+    expect(xsVerticalBack.style.width).toBe('42px');
+    expect(xsVerticalBack.style.height).toBe('30px');
+
+    rerender(<OpponentHand count={13} orientation="horizontal" size="sm" />);
+    const smHorizontalBack = screen
+      .getByTestId('opponent-hand')
+      .querySelector('[data-testid="opponent-card-back"]') as HTMLElement;
+    expect(smHorizontalBack.style.width).toBe('46px');
+    expect(smHorizontalBack.style.height).toBe('64px');
+
     // Vertical empty state renders placeholder with zero card backs and no text
     rerender(<OpponentHand count={0} orientation="vertical" size="sm" />);
     expect(screen.getByTestId('opponent-hand')).toHaveAttribute('data-orientation', 'vertical');

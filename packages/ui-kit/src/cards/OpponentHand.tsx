@@ -17,14 +17,14 @@ export interface OpponentHandProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const PORTRAIT_DIMS: Record<OpponentHandSize, { width: number; height: number; radius: string }> = {
-  xs: { width: 24, height: 34, radius: 'rounded-[5px]' },
-  sm: { width: 38, height: 54, radius: 'rounded-[7px]' },
+  xs: { width: 30, height: 42, radius: 'rounded-[6px]' },
+  sm: { width: 46, height: 64, radius: 'rounded-[8px]' },
 };
 
 const LANDSCAPE_DIMS: Record<OpponentHandSize, { width: number; height: number; radius: string }> =
   {
-    xs: { width: 34, height: 24, radius: 'rounded-[5px]' },
-    sm: { width: 54, height: 38, radius: 'rounded-[7px]' },
+    xs: { width: 42, height: 30, radius: 'rounded-[6px]' },
+    sm: { width: 64, height: 46, radius: 'rounded-[8px]' },
   };
 
 function clamp(value: number, min: number, max: number): number {
@@ -154,11 +154,11 @@ export function OpponentHand({
     const emptyClass =
       orientation === 'vertical'
         ? size === 'sm'
-          ? 'w-[62px] min-h-[46px]'
-          : 'w-[42px] min-h-[32px]'
+          ? 'w-[72px] min-h-[54px]'
+          : 'w-[50px] min-h-[38px]'
         : size === 'sm'
-          ? 'w-full min-h-[54px]'
-          : 'w-full min-h-[34px]';
+          ? 'w-full min-h-[64px]'
+          : 'w-full min-h-[42px]';
 
     return (
       <div
@@ -194,8 +194,8 @@ export function OpponentHand({
     const dims = LANDSCAPE_DIMS[size];
     const cardW = dims.width;
     const cardH = dims.height;
-    const maxHeight = 230;
-    const maxStep = size === 'sm' ? 14 : 10;
+    const maxHeight = 260;
+    const maxStep = size === 'sm' ? 16 : 11;
     const step =
       normalizedCount === 1
         ? cardH
@@ -259,7 +259,7 @@ export function OpponentHand({
   const dims = PORTRAIT_DIMS[size];
   const cardW = dims.width;
   const cardH = dims.height;
-  const fallbackWidth = size === 'xs' ? 76 : 220;
+  const fallbackWidth = size === 'xs' ? 76 : 280;
   const effectiveWidth = measuredWidth ?? fallbackWidth;
   const usableWidth = Math.max(cardW, effectiveWidth);
   const maxStep = Math.round(cardW * 0.45);

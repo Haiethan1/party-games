@@ -265,7 +265,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
           ? 'flex-col items-center gap-1 md:gap-1.5 lg:flex-row-reverse lg:gap-2'
           : 'flex-col items-center gap-1 md:gap-1.5';
 
-    const seatWidthClass = position === 'top' ? 'w-full md:max-w-[300px]' : 'w-full md:w-auto';
+    const seatWidthClass = position === 'top' ? 'w-full md:max-w-[360px]' : 'w-full md:w-auto';
     const nameplateWidthClass =
       position === 'top'
         ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[120px]'
