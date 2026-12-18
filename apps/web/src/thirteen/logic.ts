@@ -76,6 +76,8 @@ export function reconcileHandOrder(
   return [...kept, ...missingCards];
 }
 
+export const THIRTEEN_PLAYER_COUNT = 4;
+
 export type TableSeatPosition = 'left' | 'top' | 'right';
 
 export interface TableOpponentSlot {
@@ -84,30 +86,21 @@ export interface TableOpponentSlot {
 }
 
 /**
- * Maps clockwise opponent IDs (from getOpponentSeats) to top-down table positions:
- * - 1 opponent (2p): top
- * - 2 opponents (3p): left, right
- * - 3 opponents (4p): left, top, right
+ * Maps the 3 clockwise opponent IDs (from getOpponentSeats) in a 4-player Thirteen game
+ * to top-down table positions (`left`, `top`, `right`).
+ * Returns `null` when `opponentIds.length !== 3` so non-4p states are treated as invalid.
  */
-export function mapOpponentsToTablePositions(opponentIds: readonly string[]): TableOpponentSlot[] {
-  if (opponentIds.length === 0) {
-    return [];
+export function mapOpponentsToTablePositions(
+  opponentIds: readonly string[],
+): TableOpponentSlot[] | null {
+  if (opponentIds.length !== THIRTEEN_PLAYER_COUNT - 1) {
+    return null;
   }
-  if (opponentIds.length === 1) {
-    return [{ playerId: opponentIds[0]!, position: 'top' }];
-  }
-  if (opponentIds.length === 2) {
-    return [
-      { playerId: opponentIds[0]!, position: 'left' },
-      { playerId: opponentIds[1]!, position: 'right' },
-    ];
-  }
-  return opponentIds.map((playerId, index) => {
-    if (index === 0) return { playerId, position: 'left' };
-    if (index === 1) return { playerId, position: 'top' };
-    if (index === 2) return { playerId, position: 'right' };
-    return { playerId, position: 'top' };
-  });
+  return [
+    { playerId: opponentIds[0]!, position: 'left' },
+    { playerId: opponentIds[1]!, position: 'top' },
+    { playerId: opponentIds[2]!, position: 'right' },
+  ];
 }
 
 /** Returns opponent player IDs in clockwise seating order starting right after `selfId`. */

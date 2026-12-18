@@ -308,7 +308,39 @@ describe('ThirteenScreen turn timer', () => {
 });
 
 describe('ThirteenScreen top-down table and opponent hands', () => {
-  it('places 2p, 3p, and 4p opponents around CardTable without enclosing center or local hand', () => {
+  it('places 4p opponents around CardTable without enclosing center or local hand', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByTestId('card-table');
+    const opponents = screen.getByTestId('thirteen-opponents');
+    expect(table).toContainElement(opponents);
+    expect(table).toContainElement(screen.getByTestId('thirteen-table'));
+    expect(table).toContainElement(screen.getByTestId('card-hand'));
+    expect(opponents).not.toContainElement(screen.getByTestId('thirteen-table'));
+    expect(opponents).not.toContainElement(screen.getByTestId('card-hand'));
+
+    const seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(3);
+    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
+    expect(seats[0]).toHaveAttribute('data-seat-position', 'left');
+    expect(seats[1]).toHaveAttribute('data-player-id', 'p3');
+    expect(seats[1]).toHaveAttribute('data-seat-position', 'top');
+    expect(seats[2]).toHaveAttribute('data-player-id', 'p4');
+    expect(seats[2]).toHaveAttribute('data-seat-position', 'right');
+  });
+
+  it('renders an invalid-state fallback when Thirteen receives a non-4-player state', () => {
     const twoPlayerRoom: LobbyInfo = {
       ...ROOM,
       players: ROOM.players.slice(0, 2),
@@ -327,20 +359,11 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       />,
     );
 
-    const table = screen.getByTestId('card-table');
-    const opponents = screen.getByTestId('thirteen-opponents');
-    expect(table).toContainElement(opponents);
-    expect(table).toContainElement(screen.getByTestId('thirteen-table'));
-    expect(table).toContainElement(screen.getByTestId('card-hand'));
-    expect(opponents).not.toContainElement(screen.getByTestId('thirteen-table'));
-    expect(opponents).not.toContainElement(screen.getByTestId('card-hand'));
+    expect(screen.getByTestId('thirteen-invalid-state')).toHaveTextContent(
+      'Game 13 requires 4 seated players (received 2).',
+    );
+    expect(screen.queryByTestId('card-table')).toBeNull();
 
-    let seats = screen.getAllByTestId('player-seat');
-    expect(seats).toHaveLength(1);
-    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
-    expect(seats[0]).toHaveAttribute('data-seat-position', 'top');
-
-    // 3-player layout -> left, right
     const threePlayerRoom: LobbyInfo = {
       ...ROOM,
       players: ROOM.players.slice(0, 3),
@@ -358,34 +381,11 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
         onAction={vi.fn()}
       />,
     );
-    seats = screen.getAllByTestId('player-seat');
-    expect(seats).toHaveLength(2);
-    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
-    expect(seats[0]).toHaveAttribute('data-seat-position', 'left');
-    expect(seats[1]).toHaveAttribute('data-player-id', 'p3');
-    expect(seats[1]).toHaveAttribute('data-seat-position', 'right');
 
-    // 4-player layout -> left, top, right
-    rerender(
-      <ThirteenScreen
-        room={ROOM}
-        playerId="p1"
-        view={makeView({
-          handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
-          finishedOrder: [],
-        })}
-        version={1}
-        onAction={vi.fn()}
-      />,
+    expect(screen.getByTestId('thirteen-invalid-state')).toHaveTextContent(
+      'Game 13 requires 4 seated players (received 3).',
     );
-    seats = screen.getAllByTestId('player-seat');
-    expect(seats).toHaveLength(3);
-    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
-    expect(seats[0]).toHaveAttribute('data-seat-position', 'left');
-    expect(seats[1]).toHaveAttribute('data-player-id', 'p3');
-    expect(seats[1]).toHaveAttribute('data-seat-position', 'top');
-    expect(seats[2]).toHaveAttribute('data-player-id', 'p4');
-    expect(seats[2]).toHaveAttribute('data-seat-position', 'right');
+    expect(screen.queryByTestId('card-table')).toBeNull();
   });
 
   it('renders exact face-down card-back counts across 13/8/1/0, name-only without numeric badges, and zero hidden-info leaks', () => {

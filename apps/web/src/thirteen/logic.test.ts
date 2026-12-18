@@ -40,13 +40,11 @@ describe('thirteen logic', () => {
     expect(getOpponentSeats(['p1', 'p2', 'p3', 'p4'], 'p3')).toEqual(['p4', 'p1', 'p2']);
   });
 
-  it('maps 1, 2, and 3 opponents to deterministic top-down table positions', () => {
-    expect(mapOpponentsToTablePositions([])).toEqual([]);
-    expect(mapOpponentsToTablePositions(['p2'])).toEqual([{ playerId: 'p2', position: 'top' }]);
-    expect(mapOpponentsToTablePositions(['p2', 'p3'])).toEqual([
-      { playerId: 'p2', position: 'left' },
-      { playerId: 'p3', position: 'right' },
-    ]);
+  it('maps 3 opponents to deterministic top-down table positions and rejects non-4p counts', () => {
+    expect(mapOpponentsToTablePositions([])).toBeNull();
+    expect(mapOpponentsToTablePositions(['p2'])).toBeNull();
+    expect(mapOpponentsToTablePositions(['p2', 'p3'])).toBeNull();
+    expect(mapOpponentsToTablePositions(['p2', 'p3', 'p4', 'p5'])).toBeNull();
     expect(mapOpponentsToTablePositions(['p2', 'p3', 'p4'])).toEqual([
       { playerId: 'p2', position: 'left' },
       { playerId: 'p3', position: 'top' },

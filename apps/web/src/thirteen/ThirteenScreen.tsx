@@ -16,6 +16,7 @@ import {
   type PlayingCard,
 } from '@party-games/ui-kit';
 import {
+  THIRTEEN_PLAYER_COUNT,
   evaluatePass,
   evaluatePlaySelection,
   formatComboName,
@@ -181,7 +182,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
       return { x: '0px', y: '44px' };
     }
     if (isDesktop) {
-      const seatPos = opponentSlots.find((s) => s.playerId === view.lastPlay?.player)?.position;
+      const seatPos = opponentSlots?.find((s) => s.playerId === view.lastPlay?.player)?.position;
       if (seatPos === 'left') return { x: '-56px', y: '0px' };
       if (seatPos === 'right') return { x: '56px', y: '0px' };
     }
@@ -245,6 +246,31 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     }
     void submitAction(stagingEval.action, true);
   };
+
+  const isValidFourPlayerState =
+    view.players.length === THIRTEEN_PLAYER_COUNT &&
+    view.players.includes(playerId) &&
+    opponentSlots !== null;
+
+  if (!isValidFourPlayerState) {
+    return (
+      <div
+        data-testid="thirteen-invalid-state"
+        role="alert"
+        className="flex flex-col gap-3 pg-animate-fade-in"
+      >
+        <div className="rounded-[14px] border border-[#ff6b81]/45 bg-[#2a121b]/65 p-4 text-center">
+          <p className="font-display text-sm font-semibold text-[#ffd6dc]">
+            Invalid Thirteen game state
+          </p>
+          <p className="mt-1 text-xs text-[#9aa3c7]">
+            Game 13 requires {THIRTEEN_PLAYER_COUNT} seated players (received {view.players.length}
+            ).
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const latestTransfer = view.transfers[view.transfers.length - 1];
 
