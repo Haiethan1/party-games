@@ -2,6 +2,7 @@ Rulesets as code. Apply once the repo is public or on GitHub Pro (private repos 
 
 ```
 gh api -X POST repos/Haiethan1/party-games/rulesets --input .github/rulesets/develop.json
+gh api -X POST repos/Haiethan1/party-games/rulesets --input .github/rulesets/develop-review.json
 gh api -X POST repos/Haiethan1/party-games/rulesets --input .github/rulesets/main.json
 gh api -X POST repos/Haiethan1/party-games/rulesets --input .github/rulesets/release-tags.json
 ```

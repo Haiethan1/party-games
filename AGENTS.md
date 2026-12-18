@@ -46,6 +46,6 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - Protected path globs live in `.github/protected-paths.txt` (mirrored in `.github/CODEOWNERS`).
 - Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
 - Agents must never apply a `human-approved` label.
-- Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (where the rules above allow), and never merge or approve a contributor's PR.
+- Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (only with all checks green, and where the rules above allow), and never merge or approve a contributor's PR.
 - Before merging any PR, run `pnpm review-pr <n>` and fix all findings until it outputs `VERDICT: ok`.
 - Never merge a PR whose reviewer verdict is `changes needed` or `unknown`.
