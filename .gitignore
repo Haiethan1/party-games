@@ -13,3 +13,5 @@ test-results
 reports/
 .stryker-tmp/
 stryker-setup-*.js
+*.local.md
+.claude/settings.local.json

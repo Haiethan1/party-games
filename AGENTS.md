@@ -39,7 +39,7 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - No hardcoded stand-ins for missing plumbing. If the right fix needs something that doesn't exist yet, say so and stop.
 - Blocked on the owner? Say so in one line and end with `NEEDS-OWNER: <what you need>`.
 - Turn corrections into checks: propose a rule, a test, or a CI check (prefer the check).
-- Definition of done: `pnpm verify` green (once #3 lands) and its verdict in the PR description.
+- Definition of done: `pnpm verify` green and its verdict in the PR description.
 
 ## Protected paths and review
 
@@ -47,5 +47,6 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
 - Agents must never apply a `human-approved` label.
 - Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (only with all checks green, and where the rules above allow), and never merge or approve a contributor's PR.
-- Before merging any PR, run `pnpm review-pr <n>` and fix all findings until it outputs `VERDICT: ok`.
+- Owner-side, before merging any PR: run `pnpm review-pr <n>` and fix all findings until it outputs `VERDICT: ok`. It needs `REVIEWER_CMD` (a command that reads the prompt on stdin and prints the review). Contributors skip it: run `pnpm verify` and open the PR for the owner to review.
+- Never commit personal setup (tool names you alone use, home-folder paths, tokens). Put it in `CLAUDE.local.md` or another `*.local.*` file.
 - Never merge a PR whose reviewer verdict is `changes needed` or `unknown`.

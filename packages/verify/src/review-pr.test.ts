@@ -1,11 +1,12 @@
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildPrompt,
   buildShortReviewerArg,
   getPromptFilePaths,
   MAX_DIFF_CHARS,
   parseVerdict,
+  runReviewer,
 } from './review-pr.js';
 
 describe('buildPrompt', () => {
@@ -79,5 +80,17 @@ describe('buildShortReviewerArg', () => {
     expect(buildShortReviewerArg(relativePath)).toBe(
       'Read the file .review-tmp/prompt-7.md (relative to the current directory) and follow the instructions in it exactly. Output only the review.',
     );
+  });
+});
+
+describe('runReviewer', () => {
+  it('refuses to guess a reviewer when none is configured', () => {
+    vi.stubEnv('REVIEWER_CMD', '');
+    vi.stubEnv('AGY_RUN', '');
+    try {
+      expect(() => runReviewer('prompt', '/nonexistent', '1')).toThrow(/REVIEWER_CMD/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
