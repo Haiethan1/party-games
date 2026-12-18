@@ -228,6 +228,6 @@ export function shouldRunStop(input, env = process.env) {
   return (
     env.SKIP_STOP_VERIFY !== '1' &&
     input.terminationReason === 'NO_TOOL_CALL' &&
-    input.executionNum < AGY_MAX_CONTINUES
+    (input.executionNum ?? 0) < AGY_MAX_CONTINUES
   );
 }

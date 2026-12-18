@@ -38,7 +38,7 @@ function main(input) {
       ? statusRes.error.message
       : (statusRes.stderr ?? '').trim() || `exit ${statusRes.status}`;
     process.stderr.write(`stop-verify: skipping because git status failed: ${msg}\n`);
-    return 0;
+    return undefined;
   }
 
   let verifyNeeded = shouldVerify(statusRes.stdout ?? '');
@@ -63,12 +63,12 @@ function main(input) {
   }
 
   if (!verifyNeeded) {
-    return 0;
+    return undefined;
   }
 
   if (!existsSync(join(REPO_ROOT, 'node_modules'))) {
     process.stderr.write('stop-verify: warning: node_modules missing; skipping verify:fast.\n');
-    return 0;
+    return undefined;
   }
 
   const pnpmCheck = runPnpm(['--version'], {
@@ -78,7 +78,7 @@ function main(input) {
   });
   if (pnpmCheck.error || pnpmCheck.status !== 0) {
     process.stderr.write('stop-verify: warning: pnpm not available; skipping verify:fast.\n');
-    return 0;
+    return undefined;
   }
 
   const result = runPnpm(['-s', 'verify:fast'], {
@@ -89,7 +89,7 @@ function main(input) {
   });
 
   if (result.status === 0 && !result.error) {
-    return 0;
+    return undefined;
   }
 
   // Claude Code passes the last message directly; the transcript is only a fallback for older versions.
@@ -106,12 +106,12 @@ function main(input) {
 
   if (needsOwner(assistantMsg)) {
     const warning = 'Change is NOT verified (verify:fast failed).';
+    // Antigravity rejects unknown keys such as systemMessage.
     if (isAgyInput(input)) {
       process.stderr.write(`stop-verify: ${warning}\n`);
-    } else {
-      process.stdout.write(`${JSON.stringify({ systemMessage: warning })}\n`);
+      return undefined;
     }
-    return 0;
+    return { systemMessage: warning };
   }
 
   const combined = [result.stdout ?? '', result.stderr ?? '', result.error?.message ?? '']
@@ -119,10 +119,12 @@ function main(input) {
     .join('\n');
   const block = buildBlockOutput(combined, 60);
   // Antigravity's word for "do not stop yet" is "continue".
-  const output = isAgyInput(input) ? { ...block, decision: 'continue' } : block;
-  process.stdout.write(`${JSON.stringify(output)}\n`);
-  return 0;
+  return isAgyInput(input) ? { ...block, decision: 'continue' } : block;
 }
 
 const input = readStdinJson();
-process.exitCode = shouldRunStop(input) ? main(input) : 0;
+const output = shouldRunStop(input) ? main(input) : undefined;
+// Antigravity expects a JSON object back even when there is nothing to say.
+if (output || isAgyInput(input)) {
+  process.stdout.write(`${JSON.stringify(output ?? {})}\n`);
+}
