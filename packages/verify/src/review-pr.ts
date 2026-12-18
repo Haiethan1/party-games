@@ -116,11 +116,8 @@ export function buildShortReviewerArg(relativePromptPath: string): string {
   return `Read the file ${relativePromptPath} (relative to the current directory) and follow the instructions in it exactly. Output only the review.`;
 }
 
-function runReviewer(prompt: string, repoRoot: string, prNumber: string): string {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    AGY_MODEL: process.env.AGY_MODEL || 'gemini-4-hydrogen-high',
-  };
+export function runReviewer(prompt: string, repoRoot: string, prNumber: string): string {
+  const env = process.env;
   const reviewerCmd = process.env.REVIEWER_CMD?.trim();
 
   if (reviewerCmd) {
@@ -138,11 +135,12 @@ function runReviewer(prompt: string, repoRoot: string, prNumber: string): string
     });
   }
 
-  const defaultScript = path.posix.join(
-    os.homedir().replace(/\\/g, '/'),
-    '.claude/skills/antigravity/scripts/agy-run.sh',
-  );
-  const script = process.env.AGY_RUN || defaultScript;
+  const script = process.env.AGY_RUN;
+  if (!script) {
+    throw new Error(
+      'No reviewer configured. Set REVIEWER_CMD to a command that reads the prompt on stdin and prints the review.',
+    );
+  }
   const { absolutePath, relativePath } = getPromptFilePaths(repoRoot, prNumber);
   const shortArg = buildShortReviewerArg(relativePath);
 
@@ -164,7 +162,7 @@ function postPrComment(prNumber: string, responseText: string): void {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'review-pr-'));
   const bodyFile = path.join(tmpDir, 'comment.md');
   try {
-    const body = `## Automated review (Gemini)\n\n${responseText.trim()}\n`;
+    const body = `## Automated review\n\n${responseText.trim()}\n`;
     writeFileSync(bodyFile, body, 'utf8');
     execFileSync('gh', ['pr', 'comment', prNumber, '--body-file', bodyFile], {
       encoding: 'utf8',

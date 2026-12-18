@@ -7,7 +7,7 @@ Online versions of real-life party games (Challenge 24, 13, more later) for frie
 - One monorepo, one platform, many games as plugins.
 - Frontend: React + Vite + Tailwind + Motion. **Mobile-first** (most friends join from phones). UI quality is first-class: design tokens + minimal ui-kit exist before any game screen (phase 1); use ui-ux-pro-max / ui-styling skills.
 - Backend: Node + TypeScript, WebSocket (Socket.IO), server-authoritative. Hand-rolled rooms (not Colyseus) for learning.
-- Hosting: dev on the PC; production on the user's Ugreen NAS (Docker installed; model/RAM/CPU arch unchecked) or a Raspberry Pi, undecided. Images multi-arch (amd64 + arm64). Publishing is by Cloudflare quick tunnel; play is guest-only (display name, no accounts, decided 2026-12-14).
+- Hosting: dev on the PC; production on the owner's NAS or a Raspberry Pi, undecided. Images multi-arch (amd64 + arm64). Publishing is by Cloudflare quick tunnel; play is guest-only (display name, no accounts, decided 2026-12-14).
 - **Points, not gambling.** Per lobby, zero-sum, gone when the lobby closes; no group leaderboard. The platform never handles money: no deposits, cashouts, payment integration, rake, or in-app dollar conversion. Friends may treat points as money off-site; the platform does not facilitate it. Adults, no public discovery. UI wording avoids casino/finance language (say "pool", not "ante/pot"; no "$"; no debt list, "who owes whom", or settle-up export). Short terms: points have no cash value. Not legal advice; see a lawyer before ever going public.
 
 ## Workflow
@@ -76,11 +76,6 @@ Goal: trust AI-written code without reading every line. `pnpm verify` is the gat
 
 - Full Prometheus/Loki/Tempo/Grafana + k3s + Postgres + Redis wants roughly 3 GB+: comfortable on an 8 GB Pi 5 or a NAS, tight on 4 GB. Use an SSD, not an SD card. Fallbacks: Grafana on the PC, or Grafana Cloud free tier.
 - Verify that Tailscale Funnel carries WebSockets before relying on it.
-
-## Delegation
-
-- agy (Gemini): Dockerfiles, compose stack, Grafana dashboard JSON, k6 scripts, lobby UI scaffolding, card-face SVGs / visual directions, first drafts of scenario-table tests from human-approved specs.
-- Claude: plugin interface, room-affinity routing, reconnect logic, hidden-hand filtering, ledger + settlement, k8s manifest review, final UI review.
 
 ## Open questions
 
