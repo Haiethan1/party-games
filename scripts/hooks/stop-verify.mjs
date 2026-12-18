@@ -3,10 +3,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   buildBlockOutput,
+  isAgyInput,
   lastAssistantText,
   needsOwner,
   runPnpm,
   shouldVerify,
+  shouldRunStop,
   shouldVerifyPaths,
 } from './lib.mjs';
 
@@ -25,9 +27,7 @@ function readStdinJson() {
   }
 }
 
-function main() {
-  const input = readStdinJson();
-
+function main(input) {
   const statusRes = spawnSync('git', ['status', '--porcelain'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
@@ -93,32 +93,36 @@ function main() {
   }
 
   // Claude Code passes the last message directly; the transcript is only a fallback for older versions.
+  const transcriptPath = input.transcript_path ?? input.transcriptPath;
   let assistantMsg =
     typeof input.last_assistant_message === 'string' ? input.last_assistant_message : '';
-  if (
-    !assistantMsg &&
-    typeof input.transcript_path === 'string' &&
-    existsSync(input.transcript_path)
-  ) {
+  if (!assistantMsg && typeof transcriptPath === 'string' && existsSync(transcriptPath)) {
     try {
-      assistantMsg = lastAssistantText(readFileSync(input.transcript_path, 'utf8'));
+      assistantMsg = lastAssistantText(readFileSync(transcriptPath, 'utf8'));
     } catch {
       // No message available: treat as not blocked on the owner.
     }
   }
 
   if (needsOwner(assistantMsg)) {
-    process.stdout.write(
-      `${JSON.stringify({ systemMessage: 'Change is NOT verified (verify:fast failed).' })}\n`,
-    );
+    const warning = 'Change is NOT verified (verify:fast failed).';
+    if (isAgyInput(input)) {
+      process.stderr.write(`stop-verify: ${warning}\n`);
+    } else {
+      process.stdout.write(`${JSON.stringify({ systemMessage: warning })}\n`);
+    }
     return 0;
   }
 
   const combined = [result.stdout ?? '', result.stderr ?? '', result.error?.message ?? '']
     .filter(Boolean)
     .join('\n');
-  process.stdout.write(`${JSON.stringify(buildBlockOutput(combined, 60))}\n`);
+  const block = buildBlockOutput(combined, 60);
+  // Antigravity's word for "do not stop yet" is "continue".
+  const output = isAgyInput(input) ? { ...block, decision: 'continue' } : block;
+  process.stdout.write(`${JSON.stringify(output)}\n`);
   return 0;
 }
 
-process.exitCode = main();
+const input = readStdinJson();
+process.exitCode = shouldRunStop(input) ? main(input) : 0;

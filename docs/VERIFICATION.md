@@ -16,7 +16,7 @@ LEARNING (after any fail)   failure -> regression test | new invariant | written
 ### Inner loop: the agent checks itself
 
 - `pnpm verify:fast` (types, lint, unit, contract suite, a few hundred fuzz games): target under 60 seconds.
-- A Claude Code **Stop hook** runs it and refuses to let the agent finish while it is red (Claude Code stops blocking after 8 consecutive blocks, so an impossible check can't loop forever). A PostToolUse hook does format + typecheck after edits.
+- A Claude Code **Stop hook** runs it and refuses to let the agent finish while it is red (Claude Code stops blocking after 8 consecutive blocks, so an impossible check can't loop forever). A PostToolUse hook does format + typecheck after edits. Antigravity runs the same two scripts from `.agents/hooks.json`.
 - Rule for agents (in the repo's CLAUDE.md): write the failing test or invariant first; never weaken, skip or delete a test to get green; stuck after 3 attempts means stop and report.
 - Long tasks use a progress file and a feature list (JSON, agent may flip only `passes`), so a fresh session can pick up cold.
 

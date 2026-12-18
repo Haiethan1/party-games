@@ -118,6 +118,7 @@ export function lastAssistantText(jsonlText) {
       continue;
     }
     const isAssistant =
+      (obj.source === 'MODEL' && obj.type === 'PLANNER_RESPONSE') || // Antigravity
       obj.role === 'assistant' ||
       obj.type === 'assistant' ||
       (obj.message && typeof obj.message === 'object' && obj.message.role === 'assistant');
@@ -205,4 +206,28 @@ export function buildBlockOutput(outputText, maxLines = 60) {
     decision: 'block',
     reason: `${BLOCK_PREFIX}\n\n${tail}`,
   };
+}
+
+// Antigravity sends camelCase keys (hookEventName); Claude Code sends hook_event_name.
+export function isAgyInput(input) {
+  return typeof input?.hookEventName === 'string';
+}
+
+export function editedFilePath(input) {
+  return isAgyInput(input) ? input.toolCall?.args?.Path : input?.tool_input?.file_path;
+}
+
+// Claude Code stops honoring blocks after 8 in a row; hold Antigravity to the same.
+const AGY_MAX_CONTINUES = 8;
+
+/** Antigravity also runs Stop on cancel and error; only a normal finish is worth verifying. */
+export function shouldRunStop(input, env = process.env) {
+  if (!isAgyInput(input)) {
+    return true;
+  }
+  return (
+    env.SKIP_STOP_VERIFY !== '1' &&
+    input.terminationReason === 'NO_TOOL_CALL' &&
+    input.executionNum < AGY_MAX_CONTINUES
+  );
 }

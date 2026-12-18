@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildBlockOutput,
   buildPnpmSpawnSpec,
+  editedFilePath,
   lastAssistantText,
   needsOwner,
+  shouldRunStop,
   shouldVerify,
   shouldVerifyPaths,
 } from './lib.mjs';
@@ -163,5 +165,32 @@ describe('buildBlockOutput', () => {
       reason:
         'verify:fast failed. Fix it, do not weaken tests. If you are blocked on the owner, end your message with NEEDS-OWNER: <what you need>.',
     });
+  });
+});
+
+describe('Antigravity input', () => {
+  const stop = { hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', executionNum: 0 };
+
+  it('reads the edited path from either agent', () => {
+    expect(editedFilePath({ tool_input: { file_path: 'a.ts' } })).toBe('a.ts');
+    expect(
+      editedFilePath({ hookEventName: 'PostToolUse', toolCall: { args: { Path: 'b.ts' } } }),
+    ).toBe('b.ts');
+  });
+
+  it('reads the last reply from an Antigravity transcript', () => {
+    const jsonl = [
+      JSON.stringify({ source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'NEEDS-OWNER: x' }),
+      JSON.stringify({ source: 'MODEL', type: 'GENERIC', content: 'tool output' }),
+    ].join('\n');
+    expect(lastAssistantText(jsonl)).toBe('NEEDS-OWNER: x');
+  });
+
+  it('verifies only a normal finish, a limited number of times, unless switched off', () => {
+    expect(shouldRunStop({}, {})).toBe(true);
+    expect(shouldRunStop(stop, {})).toBe(true);
+    expect(shouldRunStop({ ...stop, terminationReason: 'USER_CANCELED' }, {})).toBe(false);
+    expect(shouldRunStop({ ...stop, executionNum: 8 }, {})).toBe(false);
+    expect(shouldRunStop(stop, { SKIP_STOP_VERIFY: '1' })).toBe(false);
   });
 });

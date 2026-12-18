@@ -6,6 +6,7 @@
 scripts/check-naming*
 scripts/hooks/**
 .claude/settings.json
+.agents/hooks.json
 
 # Verification guards and review rubric
 packages/verify/src/analyze.ts

@@ -6,6 +6,7 @@
 scripts/check-naming* @Haiethan1
 scripts/hooks/** @Haiethan1
 .claude/settings.json @Haiethan1
+.agents/hooks.json @Haiethan1
 packages/verify/src/analyze.ts @Haiethan1
 packages/verify/src/test-weakening.ts @Haiethan1
 packages/verify/src/protected-paths.ts @Haiethan1
