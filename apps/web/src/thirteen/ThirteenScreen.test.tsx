@@ -278,3 +278,31 @@ describe('ThirteenScreen turn timer', () => {
     expect(screen.queryByTestId('thirteen-turn-timer')).toBeNull();
   });
 });
+
+describe('ThirteenScreen screen-reader announcements', () => {
+  const announcer = () => screen.getByTestId('thirteen-announcer');
+  const show = (view: ThirteenView, version: number) => (
+    <ThirteenScreen room={ROOM} playerId="p1" view={view} version={version} onAction={vi.fn()} />
+  );
+
+  it('announces whose turn it is and the last play in a polite live region', () => {
+    const { rerender } = render(show(makeView({ currentTurn: 'p1' }), 1));
+
+    expect(announcer()).toHaveAttribute('role', 'status');
+    expect(announcer()).toHaveAttribute('aria-live', 'polite');
+    expect(announcer()).toHaveAttribute('aria-atomic', 'true');
+    expect(announcer()).toHaveTextContent(/^Your turn\.$/);
+
+    rerender(
+      show(
+        makeView({
+          currentTurn: 'p4',
+          lastPlay: { player: 'p1', cards: ['3S', '3C'], comboKind: 'pair', length: 2 },
+        }),
+        2,
+      ),
+    );
+    expect(announcer().textContent).toMatch(/^Alice played Pair: .+\. Dan's turn\.$/);
+    expect(announcer().textContent).toContain('3');
+  });
+});

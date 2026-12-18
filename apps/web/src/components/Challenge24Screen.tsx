@@ -135,9 +135,23 @@ export function Challenge24Screen({
   });
 
   const roundNumber = Math.min(view.round + 1, view.rounds);
+  // Announce each new hand to screen readers. The hand winner is already announced by the
+  // "… got it!" toast (a polite live region), so it is not repeated here.
+  const announcement = view.over
+    ? ''
+    : `Round ${roundNumber} of ${view.rounds}. Numbers: ${view.hand.join(', ')}.`;
 
   return (
     <div className="flex flex-col gap-3.5 sm:gap-4 pg-animate-fade-in">
+      <p
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="challenge24-announcer"
+      >
+        {announcement}
+      </p>
       {/* Header & Round */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">

@@ -187,3 +187,61 @@ describe('Challenge24Screen', () => {
     expect(screen.getByTestId('number-tile-0')).toBeEnabled();
   });
 });
+
+describe('Challenge24Screen screen-reader announcements', () => {
+  const room = {
+    code: 'ABCD',
+    gameId: 'challenge24',
+    host: 'p1',
+    started: true,
+    version: 2,
+    players: [
+      { id: 'p1', name: 'Alice', connected: true, isBot: false },
+      { id: 'p2', name: 'Bob', connected: true, isBot: false },
+    ],
+  };
+  const view = (round: number, hand: number[], over = false) => ({
+    players: ['p1', 'p2'],
+    round,
+    rounds: 10,
+    hand,
+    wins: { p1: 0, p2: 0 },
+    pool: 2,
+    over,
+  });
+  const show = (v: ReturnType<typeof view>, bumpedPlayerId: string | null = null) => (
+    <Challenge24Screen
+      room={room}
+      playerId="p1"
+      view={v}
+      version={2}
+      bumpedPlayerId={bumpedPlayerId}
+      onSubmitAnswer={vi.fn(async () => ({ ok: true }))}
+    />
+  );
+
+  it('announces each new hand in a polite live region', () => {
+    const { rerender } = render(show(view(0, [6, 4, 1, 1])));
+    const announcer = screen.getByTestId('challenge24-announcer');
+
+    expect(announcer).toHaveAttribute('role', 'status');
+    expect(announcer).toHaveAttribute('aria-live', 'polite');
+    expect(announcer).toHaveAttribute('aria-atomic', 'true');
+    expect(announcer).toHaveTextContent('Round 1 of 10. Numbers: 6, 4, 1, 1.');
+
+    rerender(show(view(1, [8, 3, 8, 3])));
+    expect(announcer).toHaveTextContent('Round 2 of 10. Numbers: 8, 3, 8, 3.');
+  });
+
+  it('keeps the message unchanged while the score-bump animation runs and clears it at game over', () => {
+    const { rerender } = render(show(view(1, [8, 3, 8, 3])));
+    const announcer = screen.getByTestId('challenge24-announcer');
+    const before = announcer.textContent;
+
+    rerender(show(view(1, [8, 3, 8, 3]), 'p2'));
+    expect(announcer.textContent).toBe(before);
+
+    rerender(show(view(9, [8, 3, 8, 3], true)));
+    expect(announcer).toBeEmptyDOMElement();
+  });
+});
