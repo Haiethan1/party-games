@@ -12,6 +12,7 @@ import {
   Timer,
   compareThirteenByRank,
   compareThirteenBySuit,
+  formatCardLabel,
   type HandSortOption,
   type PlayingCard,
 } from '@party-games/ui-kit';
@@ -120,6 +121,21 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     ? (playerMap.get(view.lastPlay.player)?.name ?? view.lastPlay.player)
     : null;
 
+  const turnText = isMyTurn
+    ? 'Your turn'
+    : currentTurnName
+      ? `${currentTurnName}'s turn`
+      : 'Round ending';
+  // One polite message for screen readers, rebuilt only from game state (not the timer).
+  const announcement = [
+    view.lastPlay
+      ? `${lastPlayPlayerName} played ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}: ${lastPlayCards.map(formatCardLabel).join(', ')}.`
+      : null,
+    `${turnText}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   const submitAction = async (action: ThirteenAction, clearStagedOnSuccess: boolean) => {
     if (submitting) {
       return;
@@ -181,6 +197,15 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
       data-version={version}
       className="flex flex-col gap-3 pg-animate-fade-in"
     >
+      <p
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="thirteen-announcer"
+      >
+        {announcement}
+      </p>
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -201,11 +226,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
             />
           ) : null}
           <Badge variant={isMyTurn ? 'accent' : 'default'} data-testid="thirteen-turn-indicator">
-            {isMyTurn
-              ? 'Your turn'
-              : currentTurnName
-                ? `${currentTurnName}'s turn`
-                : 'Round ending'}
+            {turnText}
           </Badge>
         </div>
       </div>
