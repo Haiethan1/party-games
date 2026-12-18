@@ -296,15 +296,17 @@ test('desktop & mobile top-down Thirteen table layout, live bot card-back counts
         expect(item.count).toBe(matchingView!.view.handCounts[item.playerId]);
       }
 
-      // 2. Mobile 390x844 layout & no-overlap / no-overflow checks
+      // 2. Mobile 390x844 layout & no-overlap / no-overflow checks (allow ResizeObserver + React layout to settle)
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForTimeout(150);
-      await assertLayoutBoundsAndNoOverlap(page, 'mobile');
+      await expect(async () => {
+        await assertLayoutBoundsAndNoOverlap(page, 'mobile');
+      }).toPass({ timeout: 3000 });
 
       // 3. Narrow Mobile 360x640 layout & no-overlap / no-overflow checks
       await page.setViewportSize({ width: 360, height: 640 });
-      await page.waitForTimeout(150);
-      await assertLayoutBoundsAndNoOverlap(page, 'mobile');
+      await expect(async () => {
+        await assertLayoutBoundsAndNoOverlap(page, 'mobile');
+      }).toPass({ timeout: 3000 });
     }
 
     // 4. Hidden-info Socket.IO payload verification across every captured game:view frame
