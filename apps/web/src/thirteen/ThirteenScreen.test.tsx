@@ -473,18 +473,24 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     );
 
     const seats = screen.getAllByTestId('player-seat');
+    expect(seats[0]).toHaveAttribute('role', 'group');
     expect(seats[0]).toHaveAttribute('data-active-turn', 'true');
     expect(seats[0]).toHaveAttribute('aria-current', 'step');
     expect(seats[0]).toHaveAttribute('data-passed', 'true');
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('5 cards'));
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('current turn'));
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
     expect(seats[0]!.textContent?.trim()).toBe('Bob');
 
+    expect(seats[1]).toHaveAttribute('role', 'group');
     expect(seats[1]).toHaveAttribute('data-knocked-out', 'true');
+    expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('13 cards'));
     expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('knocked out'));
     expect(seats[1]!.textContent?.trim()).toBe('Cara');
 
+    expect(seats[2]).toHaveAttribute('role', 'group');
     expect(seats[2]).toHaveAttribute('data-connected', 'false');
+    expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('7 cards'));
     expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('disconnected'));
     expect(seats[2]!.textContent?.trim()).toBe('Dan');
   });
@@ -609,5 +615,62 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-y')).toBe('0px');
     expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
     expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');
+  });
+
+  it('announces singular card count in player-seat aria-label and attaches ResizeObserver after invalid-to-valid transition', () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const threePlayerRoom: LobbyInfo = {
+        ...ROOM,
+        players: ROOM.players.slice(0, 3),
+      };
+
+      const { rerender } = render(
+        <ThirteenScreen
+          room={threePlayerRoom}
+          playerId="p1"
+          view={makeView({
+            players: ['p1', 'p2', 'p3'],
+            handCounts: { p1: 13, p2: 13, p3: 13 },
+            finishedOrder: [],
+          })}
+          version={1}
+          onAction={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('thirteen-invalid-state')).toBeInTheDocument();
+      expect(observe).not.toHaveBeenCalled();
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({
+            handCounts: { p1: 6, p2: 1, p3: 8, p4: 4 },
+            finishedOrder: [],
+          })}
+          version={2}
+          onAction={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('thirteen-screen')).toBeInTheDocument();
+      expect(observe).toHaveBeenCalledWith(screen.getByTestId('thirteen-table'));
+
+      const seats = screen.getAllByTestId('player-seat');
+      expect(seats[0]).toHaveAttribute('role', 'group');
+      expect(seats[0]).toHaveAttribute('aria-label', 'Bob, 1 card');
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
   });
 });

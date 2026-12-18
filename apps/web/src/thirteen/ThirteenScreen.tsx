@@ -102,22 +102,6 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
 
-  useEffect(() => {
-    const el = tableRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const updateWidth = () => {
-      if (el.clientWidth > 0) {
-        setTableWidth(el.clientWidth);
-      }
-    };
-    updateWidth();
-    const observer = new ResizeObserver(() => updateWidth());
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   const handKey = view.hand.join(',');
   // The server sends time left; counting from when it arrived avoids clock differences.
   const turnDeadline = useMemo(
@@ -149,6 +133,27 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
   );
 
   const opponentSlots = useMemo(() => mapOpponentsToTablePositions(opponentIds), [opponentIds]);
+
+  const isValidFourPlayerState =
+    view.players.length === THIRTEEN_PLAYER_COUNT &&
+    view.players.includes(playerId) &&
+    opponentSlots !== null;
+
+  useEffect(() => {
+    const el = tableRef.current;
+    if (!isValidFourPlayerState || !el || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const updateWidth = () => {
+      if (el.clientWidth > 0) {
+        setTableWidth(el.clientWidth);
+      }
+    };
+    updateWidth();
+    const observer = new ResizeObserver(() => updateWidth());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isValidFourPlayerState]);
 
   const isMyTurn = !view.over && view.currentTurn === playerId;
   const selfPassed = view.passed.includes(playerId);
@@ -247,11 +252,6 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     void submitAction(stagingEval.action, true);
   };
 
-  const isValidFourPlayerState =
-    view.players.length === THIRTEEN_PLAYER_COUNT &&
-    view.players.includes(playerId) &&
-    opponentSlots !== null;
-
   if (!isValidFourPlayerState) {
     return (
       <div
@@ -290,7 +290,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     const rank = getPlayerRank(view, oppId);
     const cardCount = view.handCounts[oppId] ?? 0;
 
-    const statusParts = [name];
+    const statusParts = [name, `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`];
     if (isActiveTurn) statusParts.push('current turn');
     if (passed) statusParts.push('passed');
     if (knockedOut) statusParts.push('knocked out');
@@ -331,6 +331,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     const seatNode = (
       <div
         key={oppId}
+        role="group"
         data-testid="player-seat"
         data-player-id={oppId}
         data-seat-position={position}
