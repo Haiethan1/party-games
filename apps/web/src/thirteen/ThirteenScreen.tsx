@@ -516,9 +516,9 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
         }
         bottom={
           <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2.5 sm:p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="font-display text-sm sm:text-base font-semibold text-[#eef0ff]">
+            <div className="flex min-h-[44px] items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
                   Your hand ({view.hand.length})
                 </h2>
                 {selfPassed ? <Badge variant="default">Passed</Badge> : null}
@@ -526,7 +526,12 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
                 {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
               </div>
               {selectedIds.length > 0 ? (
-                <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedIds([])}
+                  className="shrink-0 whitespace-nowrap"
+                >
                   Clear ({selectedIds.length})
                 </Button>
               ) : null}
