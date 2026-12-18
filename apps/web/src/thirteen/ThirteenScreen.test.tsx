@@ -556,4 +556,58 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     const lastPlay = screen.getByTestId('thirteen-last-play');
     expect(lastPlay.querySelectorAll('[data-card-id]')).toHaveLength(12);
   });
+
+  it('animates newly played cards into center from the playing seat direction without re-triggering on hand selection', () => {
+    setDesktopMatchMedia(true);
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          lastPlay: { player: 'p1', cards: ['3S'], comboKind: 'single', length: 1 },
+          finishedOrder: [],
+        })}
+        version={2}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const firstCardEl = screen
+      .getByTestId('thirteen-last-play')
+      .querySelector('[data-card-id="3S"]') as HTMLElement;
+    expect(firstCardEl).toHaveClass('pg-animate-play-to-center');
+    expect(firstCardEl.style.getPropertyValue('--pg-play-from-x')).toBe('0px');
+    expect(firstCardEl.style.getPropertyValue('--pg-play-from-y')).toBe('44px');
+
+    // Selecting a card in hand must not remount the center card element
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    const sameCardEl = screen
+      .getByTestId('thirteen-last-play')
+      .querySelector('[data-card-id="3S"]') as HTMLElement;
+    expect(sameCardEl).toBe(firstCardEl);
+
+    // Left opponent (p2) plays -> animates from left (-56px, 0px) and mounts new element
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          lastPlay: { player: 'p2', cards: ['4S', '4C'], comboKind: 'pair', length: 2 },
+          finishedOrder: [],
+        })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const leftPlayCards = screen
+      .getByTestId('thirteen-last-play')
+      .querySelectorAll<HTMLElement>('[data-card-id]');
+    expect(leftPlayCards).toHaveLength(2);
+    expect(leftPlayCards[0]).toHaveClass('pg-animate-play-to-center');
+    expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-x')).toBe('-56px');
+    expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-y')).toBe('0px');
+    expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
+    expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');
+  });
 });

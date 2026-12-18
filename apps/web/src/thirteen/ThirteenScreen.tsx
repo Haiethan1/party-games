@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import {
@@ -170,6 +170,23 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     () => (view.lastPlay ? toPlayingCards(view.lastPlay.cards) : []),
     [view.lastPlay],
   );
+  const lastPlayKey = view.lastPlay
+    ? `${view.lastPlay.player}:${view.lastPlay.cards.join(',')}`
+    : 'empty';
+  const lastPlayOrigin = useMemo(() => {
+    if (!view.lastPlay) {
+      return { x: '0px', y: '0px' };
+    }
+    if (view.lastPlay.player === playerId) {
+      return { x: '0px', y: '44px' };
+    }
+    if (isDesktop) {
+      const seatPos = opponentSlots.find((s) => s.playerId === view.lastPlay?.player)?.position;
+      if (seatPos === 'left') return { x: '-56px', y: '0px' };
+      if (seatPos === 'right') return { x: '56px', y: '0px' };
+    }
+    return { x: '0px', y: '-44px' };
+  }, [isDesktop, opponentSlots, playerId, view.lastPlay]);
   const stagedCards = useMemo(() => toPlayingCards(staging.cardIds), [staging.cardIds]);
 
   const currentTurnName = view.currentTurn
@@ -438,17 +455,23 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
                 >
                   {lastPlayCards.map((card, index) => (
                     <Card
-                      key={card.id}
+                      key={`${lastPlayKey}-${card.id}`}
                       card={card}
                       size="sm"
                       interactive={false}
-                      style={{
-                        zIndex: index + 1,
-                        marginLeft:
-                          shouldWrapLastPlay || index === 0
-                            ? undefined
-                            : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
-                      }}
+                      className="pg-animate-play-to-center"
+                      style={
+                        {
+                          zIndex: index + 1,
+                          marginLeft:
+                            shouldWrapLastPlay || index === 0
+                              ? undefined
+                              : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
+                          animationDelay: `${Math.min(index, 6) * 24}ms`,
+                          '--pg-play-from-x': lastPlayOrigin.x,
+                          '--pg-play-from-y': lastPlayOrigin.y,
+                        } as CSSProperties
+                      }
                     />
                   ))}
                 </div>

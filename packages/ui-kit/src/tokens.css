@@ -138,6 +138,20 @@
   }
 }
 
+@keyframes pg-play-to-center {
+  0% {
+    opacity: 0;
+    transform: translate(var(--pg-play-from-x, 0px), var(--pg-play-from-y, 36px)) scale(0.86);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
 .pg-animate-pop-in {
   animation: pg-pop-in var(--pg-duration-normal) var(--pg-ease) both;
 }
@@ -152,6 +166,10 @@
 
 .pg-animate-fade-in {
   animation: pg-fade-in var(--pg-duration-fast) var(--pg-ease) both;
+}
+
+.pg-animate-play-to-center {
+  animation: pg-play-to-center 260ms var(--pg-ease) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
