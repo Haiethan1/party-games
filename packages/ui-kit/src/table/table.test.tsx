@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CardTable } from './CardTable.js';
 import { Pool } from './Pool.js';
 import { Scoreboard } from './Scoreboard.js';
 import { Seat } from './Seat.js';
@@ -128,5 +129,62 @@ describe('Scoreboard', () => {
 
     // Ensure no interactive warning when clicking scoreboard rows
     fireEvent.click(board);
+  });
+});
+
+describe('CardTable', () => {
+  it('renders 2-, 3-, and 4-player seat configurations with opponentsTestId isolated from center and bottom', () => {
+    const { rerender } = render(
+      <CardTable
+        opponentsTestId="table-opponents"
+        leftSeat={<div data-testid="seat-left">Bob</div>}
+        topSeat={<div data-testid="seat-top">Cara</div>}
+        rightSeat={<div data-testid="seat-right">Dan</div>}
+        center={<div data-testid="table-center">Center Play</div>}
+        bottom={<div data-testid="table-bottom">Local Hand</div>}
+      />,
+    );
+
+    const table = screen.getByTestId('card-table');
+    const opponents = screen.getByTestId('table-opponents');
+    expect(opponents).toHaveAttribute('role', 'region');
+    expect(opponents).toHaveAttribute('aria-label', 'Opponents');
+    expect(table).toContainElement(opponents);
+    expect(opponents).toContainElement(screen.getByTestId('seat-left'));
+    expect(opponents).toContainElement(screen.getByTestId('seat-top'));
+    expect(opponents).toContainElement(screen.getByTestId('seat-right'));
+
+    // Center and bottom must be inside CardTable but NOT nested inside opponentsTestId
+    expect(table).toContainElement(screen.getByTestId('table-center'));
+    expect(table).toContainElement(screen.getByTestId('table-bottom'));
+    expect(opponents).not.toContainElement(screen.getByTestId('table-center'));
+    expect(opponents).not.toContainElement(screen.getByTestId('table-bottom'));
+
+    // 3-player layout: left + right only
+    rerender(
+      <CardTable
+        opponentsTestId="table-opponents"
+        leftSeat={<div data-testid="seat-left">Bob</div>}
+        rightSeat={<div data-testid="seat-right">Cara</div>}
+        center={<div data-testid="table-center">Center Play</div>}
+        bottom={<div data-testid="table-bottom">Local Hand</div>}
+      />,
+    );
+    expect(screen.getByTestId('seat-left')).toBeInTheDocument();
+    expect(screen.queryByTestId('seat-top')).toBeNull();
+    expect(screen.getByTestId('seat-right')).toBeInTheDocument();
+
+    // 2-player layout: top only
+    rerender(
+      <CardTable
+        opponentsTestId="table-opponents"
+        topSeat={<div data-testid="seat-top">Bob</div>}
+        center={<div data-testid="table-center">Center Play</div>}
+        bottom={<div data-testid="table-bottom">Local Hand</div>}
+      />,
+    );
+    expect(screen.queryByTestId('seat-left')).toBeNull();
+    expect(screen.getByTestId('seat-top')).toBeInTheDocument();
+    expect(screen.queryByTestId('seat-right')).toBeNull();
   });
 });

@@ -609,9 +609,17 @@ export function RoomPage() {
   const showReconnectRetryBanner =
     !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
   const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
+  const isThirteenActive = Boolean(
+    roomState?.started && gameView && isThirteenView(gameView.view) && !gameView.view.over,
+  );
 
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-col gap-3.5 px-3 py-4 sm:px-6 sm:py-6">
+    <main
+      className={[
+        'mx-auto flex w-full flex-col gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
+        isThirteenActive ? 'max-w-5xl' : 'max-w-xl',
+      ].join(' ')}
+    >
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <ConnectionBanner visible={showDisconnectBanner} />
       <ConnectionBanner

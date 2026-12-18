@@ -1,7 +1,13 @@
 export { Badge, type BadgeProps, type BadgeVariant } from './Badge.js';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button.js';
-export { Card, type CardProps, type CardSize } from './cards/Card.js';
+export { Card, type CardBaseProps, type CardProps, type CardSize } from './cards/Card.js';
 export { Hand, type HandProps, type HandSortOption } from './cards/Hand.js';
+export {
+  OpponentHand,
+  type OpponentHandOrientation,
+  type OpponentHandProps,
+  type OpponentHandSize,
+} from './cards/OpponentHand.js';
 export {
   ACE_HIGH_RANK_ORDER,
   RANKS,
@@ -62,6 +68,7 @@ export { NumberTile, type NumberTileProps, type NumberTileState } from './Number
 export { Panel, type PanelProps, type PanelVariant } from './Panel.js';
 export { PlayerChip, type PlayerChipProps } from './PlayerChip.js';
 export { computeTimerProgress, formatPointsDelta, type TimerProgress } from './table/logic.js';
+export { CardTable, type CardTableProps } from './table/CardTable.js';
 export { Pool, type PoolProps } from './table/Pool.js';
 export { Scoreboard, type ScoreboardEntry, type ScoreboardProps } from './table/Scoreboard.js';
 export { Seat, type SeatProps } from './table/Seat.js';

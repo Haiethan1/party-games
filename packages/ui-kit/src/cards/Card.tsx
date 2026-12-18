@@ -1,18 +1,20 @@
-import { forwardRef, type ButtonHTMLAttributes } from 'react';
+import { forwardRef, useId, type ButtonHTMLAttributes } from 'react';
 import { formatCardLabel, isRedSuit, type PlayingCard } from './model.js';
 import { SuitIcon } from './SuitIcon.js';
 
 export type CardSize = 'sm' | 'md' | 'lg';
 
-export interface CardProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
-  card: PlayingCard;
-  faceDown?: boolean;
+export interface CardBaseProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   selected?: boolean;
   disabled?: boolean;
   size?: CardSize;
   /** Explicitly control whether the card renders as an interactive button (defaults to true when onClick is provided). */
   interactive?: boolean;
 }
+
+export type CardProps =
+  | (CardBaseProps & { faceDown: true; card?: PlayingCard })
+  | (CardBaseProps & { faceDown?: boolean; card: PlayingCard });
 
 const SIZE_CLASSES: Record<
   CardSize,
@@ -74,6 +76,9 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
 }
 
 function CardBack() {
+  const uid = useId();
+  const patternId = `pg-card-back-${uid}`;
+
   return (
     <span
       aria-hidden="true"
@@ -85,11 +90,11 @@ function CardBack() {
         preserveAspectRatio="none"
       >
         <defs>
-          <pattern id="pg-card-back-lattice" width="12" height="12" patternUnits="userSpaceOnUse">
+          <pattern id={patternId} width="12" height="12" patternUnits="userSpaceOnUse">
             <path d="M6 0 12 6 6 12 0 6Z" fill="none" stroke="currentColor" strokeWidth="1.2" />
           </pattern>
         </defs>
-        <rect width="60" height="88" fill="url(#pg-card-back-lattice)" />
+        <rect width="60" height="88" fill={`url(#${patternId})`} />
         <circle
           cx="30"
           cy="44"
@@ -124,12 +129,14 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
 ) {
   const isInteractive = interactive ?? Boolean(onClick);
   const spec = SIZE_CLASSES[size];
-  const accessibleLabel = ariaLabelProp ?? (faceDown ? 'Face-down card' : formatCardLabel(card));
+  const isFaceDown = Boolean(faceDown || !card);
+  const accessibleLabel =
+    ariaLabelProp ?? (isFaceDown || !card ? 'Face-down card' : formatCardLabel(card));
 
   const sharedClasses = [
     'relative inline-flex shrink-0 select-none text-left transition-all duration-150 ease-out',
     spec.box,
-    faceDown
+    isFaceDown
       ? 'border border-[#ffcf4a]/35 bg-gradient-to-br from-[#342a73] to-[#1e1848] shadow-[0_6px_14px_rgba(5,7,15,0.5)]'
       : 'border border-[#d5daeb] bg-gradient-to-b from-[#ffffff] to-[#eef1f9] shadow-[0_6px_16px_rgba(5,7,15,0.45)]',
     selected
@@ -142,10 +149,10 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
     .join(' ');
 
   const dataAttrs = {
-    'data-card-id': faceDown ? undefined : card.id,
-    'data-suit': faceDown ? undefined : card.suit,
-    'data-rank': faceDown ? undefined : card.rank,
-    'data-face-down': faceDown ? 'true' : undefined,
+    'data-card-id': isFaceDown || !card ? undefined : card.id,
+    'data-suit': isFaceDown || !card ? undefined : card.suit,
+    'data-rank': isFaceDown || !card ? undefined : card.rank,
+    'data-face-down': isFaceDown ? 'true' : undefined,
     'data-selected': selected ? 'true' : undefined,
     'data-disabled': disabled ? 'true' : undefined,
   };
@@ -160,7 +167,7 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
         style={style}
         {...dataAttrs}
       >
-        {faceDown ? <CardBack /> : <CardFace card={card} size={size} />}
+        {isFaceDown || !card ? <CardBack /> : <CardFace card={card} size={size} />}
       </div>
     );
   }
@@ -183,7 +190,7 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
       {...dataAttrs}
       {...rest}
     >
-      {faceDown ? <CardBack /> : <CardFace card={card} size={size} />}
+      {isFaceDown || !card ? <CardBack /> : <CardFace card={card} size={size} />}
     </button>
   );
 });
