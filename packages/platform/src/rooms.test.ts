@@ -362,12 +362,33 @@ describe('RoomManager', () => {
     }
   });
 
+  it('keeps a quiet room until the last human disconnects and the idle period elapses', () => {
+    let nowMs = 0;
+    const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const guest = manager.join(host.code, 'Bob');
+    manager.setConnected(host.code, host.playerId, false);
+
+    nowMs = 30_000;
+    expect(manager.sweepIdle()).toBe(0);
+    expect(manager.lobbyInfo(host.code).players).toHaveLength(2);
+
+    manager.setConnected(host.code, guest.playerId, false);
+    nowMs = 39_999;
+    expect(manager.sweepIdle()).toBe(0);
+    nowMs = 40_000;
+    expect(manager.sweepIdle()).toBe(1);
+    expect(() => manager.reconnect(guest.seatToken)).toThrow(RoomError);
+  });
+
   it('sweeps idle rooms and invalidates their seat tokens', () => {
     let nowMs = 1_000;
     const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
     const r1 = manager.createRoom('challenge24', 'Alice');
+    manager.setConnected(r1.code, r1.playerId, false);
     nowMs = 6_000;
     const r2 = manager.createRoom('challenge24', 'Bob');
+    manager.setConnected(r2.code, r2.playerId, false);
 
     // At 11_000, r1 (lastActiveAt=1_000) is idle (10_000ms), r2 (lastActiveAt=6_000) is active (5_000ms)
     nowMs = 11_000;
@@ -383,8 +404,10 @@ describe('RoomManager', () => {
       { challenge24 },
       { now: () => nowMs, idleMs: 5_000, maxRooms: 2 },
     );
-    capped.createRoom('challenge24', 'Alice');
-    capped.createRoom('challenge24', 'Bob');
+    const alice = capped.createRoom('challenge24', 'Alice');
+    const bob = capped.createRoom('challenge24', 'Bob');
+    capped.setConnected(alice.code, alice.playerId, false);
+    capped.setConnected(bob.code, bob.playerId, false);
 
     try {
       capped.createRoom('challenge24', 'Charlie');
@@ -526,6 +549,9 @@ describe('RoomManager', () => {
     }
 
     // Bots do not keep room alive past idleMs
+    manager.setConnected(c24.code, c24.playerId, false);
+    manager.setConnected(r.code, r.playerId, false);
+    manager.setConnected(r.code, guest.playerId, false);
     nowMs = 15_000;
     expect(manager.sweepIdle()).toBe(2);
     expect(manager.activeRoomCount).toBe(0);
@@ -558,7 +584,7 @@ describe('RoomManager', () => {
     );
 
     const r1 = manager.createRoom('spy-settle', 'Alice');
-    manager.join(r1.code, 'Bob');
+    const guest = manager.join(r1.code, 'Bob');
     expect(manager.settleIfTerminal(r1.code)).toBeNull();
 
     manager.start(r1.code, r1.playerId);
@@ -580,6 +606,8 @@ describe('RoomManager', () => {
     expect(settleCalls).toBe(1);
 
     // Sweeping and creating a new room with the same code produces a distinct settlementId
+    manager.setConnected(r1.code, r1.playerId, false);
+    manager.setConnected(r1.code, guest.playerId, false);
     nowMs += 2_000;
     expect(manager.sweepIdle()).toBe(1);
     const r2 = manager.createRoom('spy-settle', 'Alice');

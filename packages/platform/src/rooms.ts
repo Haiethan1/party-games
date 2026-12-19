@@ -1035,6 +1035,7 @@ export class RoomManager {
     let swept = 0;
     for (const [code, room] of this.rooms) {
       if (room.lastActiveAt <= cutoff) {
+        if (room.players.some((p) => !p.isBot && p.connected)) continue;
         for (const player of room.players) {
           if (player.seatToken !== null) {
             this.seatIndex.delete(player.seatToken);

@@ -687,13 +687,17 @@ describe('Socket.IO room server', () => {
     await startPlayable(aliceViews);
     await playOpeningIfOurTurn(aliceViews, created.playerId);
 
-    // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
+    // Once Alice disconnects, the pending bot turn must not keep her room alive.
     await waitForCondition(() => botTimers.length > 0);
+    alice.disconnect();
+    await waitForCondition(() => srv.manager.connectedPlayerCount === 0);
     nowMs += 200;
     await waitForCondition(() => srv.manager.activeRoomCount === 0);
     for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
 
     // Second room: close() must cancel its pending bot timer too.
+    alice.connect();
+    await waitForCondition(() => alice.connected);
     botTimers.length = 0;
     nowMs += 5_000;
     const created2 = await emitAck<{ ok: true; code: string; playerId: string }>(

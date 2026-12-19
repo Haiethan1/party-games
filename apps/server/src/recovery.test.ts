@@ -243,6 +243,8 @@ describe('recovery after a restart', () => {
     servers.push(server);
     await startGame(server);
     expect(await gameLog.load(60_000)).toHaveLength(1);
+    for (const socket of sockets) socket.disconnect();
+    await waitFor(() => server.manager.connectedPlayerCount === 0);
     clock += 120_000;
     await waitFor(() => server.manager.activeRoomCount === 0);
     await servers.splice(0)[0]!.close();
