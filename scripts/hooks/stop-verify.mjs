@@ -2,11 +2,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
+  agyEditedRepo,
   buildBlockOutput,
+  isAgyInput,
   lastAssistantText,
   needsOwner,
   runPnpm,
   shouldVerify,
+  shouldRunStop,
   shouldVerifyPaths,
 } from './lib.mjs';
 
@@ -25,8 +28,14 @@ function readStdinJson() {
   }
 }
 
-function main() {
-  const input = readStdinJson();
+function main(input) {
+  if (
+    isAgyInput(input) &&
+    existsSync(input.transcriptPath) &&
+    !agyEditedRepo(readFileSync(input.transcriptPath, 'utf8'), REPO_ROOT)
+  ) {
+    return undefined;
+  }
 
   const statusRes = spawnSync('git', ['status', '--porcelain'], {
     cwd: REPO_ROOT,
@@ -38,7 +47,7 @@ function main() {
       ? statusRes.error.message
       : (statusRes.stderr ?? '').trim() || `exit ${statusRes.status}`;
     process.stderr.write(`stop-verify: skipping because git status failed: ${msg}\n`);
-    return 0;
+    return undefined;
   }
 
   let verifyNeeded = shouldVerify(statusRes.stdout ?? '');
@@ -63,12 +72,12 @@ function main() {
   }
 
   if (!verifyNeeded) {
-    return 0;
+    return undefined;
   }
 
   if (!existsSync(join(REPO_ROOT, 'node_modules'))) {
     process.stderr.write('stop-verify: warning: node_modules missing; skipping verify:fast.\n');
-    return 0;
+    return undefined;
   }
 
   const pnpmCheck = runPnpm(['--version'], {
@@ -78,7 +87,7 @@ function main() {
   });
   if (pnpmCheck.error || pnpmCheck.status !== 0) {
     process.stderr.write('stop-verify: warning: pnpm not available; skipping verify:fast.\n');
-    return 0;
+    return undefined;
   }
 
   const result = runPnpm(['-s', 'verify:fast'], {
@@ -89,36 +98,42 @@ function main() {
   });
 
   if (result.status === 0 && !result.error) {
-    return 0;
+    return undefined;
   }
 
   // Claude Code passes the last message directly; the transcript is only a fallback for older versions.
+  const transcriptPath = input.transcript_path ?? input.transcriptPath;
   let assistantMsg =
     typeof input.last_assistant_message === 'string' ? input.last_assistant_message : '';
-  if (
-    !assistantMsg &&
-    typeof input.transcript_path === 'string' &&
-    existsSync(input.transcript_path)
-  ) {
+  if (!assistantMsg && typeof transcriptPath === 'string' && existsSync(transcriptPath)) {
     try {
-      assistantMsg = lastAssistantText(readFileSync(input.transcript_path, 'utf8'));
+      assistantMsg = lastAssistantText(readFileSync(transcriptPath, 'utf8'));
     } catch {
       // No message available: treat as not blocked on the owner.
     }
   }
 
   if (needsOwner(assistantMsg)) {
-    process.stdout.write(
-      `${JSON.stringify({ systemMessage: 'Change is NOT verified (verify:fast failed).' })}\n`,
-    );
-    return 0;
+    const warning = 'Change is NOT verified (verify:fast failed).';
+    // Antigravity rejects unknown keys such as systemMessage.
+    if (isAgyInput(input)) {
+      process.stderr.write(`stop-verify: ${warning}\n`);
+      return undefined;
+    }
+    return { systemMessage: warning };
   }
 
   const combined = [result.stdout ?? '', result.stderr ?? '', result.error?.message ?? '']
     .filter(Boolean)
     .join('\n');
-  process.stdout.write(`${JSON.stringify(buildBlockOutput(combined, 60))}\n`);
-  return 0;
+  const block = buildBlockOutput(combined, 60);
+  // Antigravity's word for "do not stop yet" is "continue".
+  return isAgyInput(input) ? { ...block, decision: 'continue' } : block;
 }
 
-process.exitCode = main();
+const input = readStdinJson();
+const output = shouldRunStop(input) ? main(input) : undefined;
+// Antigravity expects a JSON object back even when there is nothing to say.
+if (output || isAgyInput(input)) {
+  process.stdout.write(`${JSON.stringify(output ?? {})}\n`);
+}

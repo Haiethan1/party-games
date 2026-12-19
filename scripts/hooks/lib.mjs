@@ -118,6 +118,7 @@ export function lastAssistantText(jsonlText) {
       continue;
     }
     const isAssistant =
+      (obj.source === 'MODEL' && obj.type === 'PLANNER_RESPONSE') || // Antigravity
       obj.role === 'assistant' ||
       obj.type === 'assistant' ||
       (obj.message && typeof obj.message === 'object' && obj.message.role === 'assistant');
@@ -205,4 +206,47 @@ export function buildBlockOutput(outputText, maxLines = 60) {
     decision: 'block',
     reason: `${BLOCK_PREFIX}\n\n${tail}`,
   };
+}
+
+// Antigravity sends camelCase keys (hookEventName); Claude Code sends hook_event_name.
+export function isAgyInput(input) {
+  return typeof input?.hookEventName === 'string';
+}
+
+export function editedFilePath(input) {
+  return isAgyInput(input) ? input.toolCall?.args?.Path : input?.tool_input?.file_path;
+}
+
+// Claude Code stops honoring blocks after 8 in a row; hold Antigravity to the same.
+const AGY_MAX_CONTINUES = 8;
+
+/** Antigravity also runs Stop on cancel and error; only a normal finish is worth verifying. */
+export function shouldRunStop(input) {
+  if (!isAgyInput(input)) {
+    return true;
+  }
+  return (
+    input.terminationReason === 'NO_TOOL_CALL' && (input.executionNum ?? 0) < AGY_MAX_CONTINUES
+  );
+}
+
+/**
+ * True if an Antigravity transcript shows a file edit inside `repoRoot`, so read-only runs are
+ * never told to fix a tree they did not touch.
+ * shortcut: edits made through run_command are not seen; CI still catches them.
+ */
+export function agyEditedRepo(jsonlText, repoRoot) {
+  const normalize = (p) => p.replace(/\\/g, '/').toLowerCase();
+  const root = `${normalize(repoRoot)}/`;
+  return jsonlText.split('\n').some((line) => {
+    try {
+      return (JSON.parse(line).tool_calls ?? []).some(
+        (call) =>
+          (call.name === 'write_file' || call.name === 'edit_file') &&
+          normalize(call.args.Path).startsWith(root),
+      );
+    } catch {
+      return false;
+    }
+  });
 }

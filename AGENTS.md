@@ -25,7 +25,7 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - `pnpm verify`: run the full verification gate (currently aliases `pnpm verify:fast`; heavier tiers are added later).
 - `pnpm smoke`: smoke-test the running Docker stack (`docker compose up -d --build` first). Required, together with the owner's manual QA, before any NAS update; agents never update the NAS themselves.
 - `pnpm guard`: inspect the git diff against `origin/develop` for potential test-weakening changes.
-- Claude Code's Stop hook (`.claude/settings.json`) runs `pnpm verify:fast` automatically before allowing an agent to finish code changes.
+- A Stop hook runs `pnpm verify:fast` automatically before allowing an agent to finish code changes (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`).
 
 ## Money rule
 
