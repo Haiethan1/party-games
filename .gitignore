@@ -11,6 +11,7 @@ apps/web/playwright-report
 apps/web/test-results
 test-results
 reports/
+coverage/
 .stryker-tmp/
 stryker-setup-*.js
 *.local.md

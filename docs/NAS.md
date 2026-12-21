@@ -4,17 +4,55 @@ The NAS pulls ready-made images and publishes the game with a [Cloudflare quick 
 
 ## 1. Create the project
 
-In the NAS Docker app, create a project (compose) named `party-games` and paste [deploy/nas-compose.yaml](../deploy/nas-compose.yaml). Replace `CHANGE-ME` in **both** places with the same long random password of letters and digits. It cannot be changed this way after the first start.
+Both `CHANGE-ME` placeholders in [deploy/nas-compose.yaml](../deploy/nas-compose.yaml) need the same random password of letters and digits only (it is embedded in `DATABASE_URL`). Put the password only into your copied file (or in the Docker app), never into the repo file. Postgres reads it only on first start, so it cannot be changed this way afterwards.
+
+**Over SSH:**
+
+Connect with `ssh <user>@<nas>`. The SSH user has no home folder and Docker needs `sudo`, so pick a full (absolute) path for `<project-folder>`, create it, and make it writable for `<user>`:
+
+```sh
+sudo mkdir -p <project-folder>
+sudo chown <user> <project-folder>
+```
+
+On your PC (from the repo root), for a **first install only** (running this again makes a new password Postgres will not accept), generate the password, save it in a password manager, replace both `CHANGE-ME` settings, and copy the file over with `scp -O`:
+
+```sh
+PASS=$(openssl rand -hex 32)
+echo "$PASS"
+sed "s/: CHANGE-ME$/: $PASS/; s/:CHANGE-ME@/:$PASS@/" deploy/nas-compose.yaml > /tmp/nas-compose.yaml
+scp -O /tmp/nas-compose.yaml <user>@<nas>:<project-folder>/nas-compose.yaml
+rm /tmp/nas-compose.yaml
+```
+
+**In the Docker app:**
+
+Create a project (compose) named `party-games`, paste [deploy/nas-compose.yaml](../deploy/nas-compose.yaml), generate a password on your PC with `openssl rand -hex 32`, and replace `CHANGE-ME` in both places.
 
 ## 2. Start it
 
-Start the project. All four containers should be running; `postgres` and `server` should show healthy.
+- **Over SSH**, from `<project-folder>`:
+  ```sh
+  sudo docker compose -f nas-compose.yaml up -d
+  sudo docker compose -f nas-compose.yaml ps
+  ```
+- **In the Docker app:** start the project.
+
+All four containers should be running; `postgres` and `server` should show healthy.
 
 ## 3. Get the address
 
-Open the logs of the `tunnel` container and find the `https://….trycloudflare.com` line. Stop that container to stop publishing.
+- **Over SSH**, from `<project-folder>`:
+  ```sh
+  sudo docker compose -f nas-compose.yaml logs tunnel
+  ```
+  To stop publishing, stop that container:
+  ```sh
+  sudo docker compose -f nas-compose.yaml stop tunnel
+  ```
+- **In the Docker app:** open the logs of the `tunnel` container. Stop that container to stop publishing.
 
-**The address changes whenever the tunnel restarts**, including a NAS reboot. Send friends the new link.
+Find the `https://….trycloudflare.com` line in the logs. **The address changes whenever the tunnel restarts**, including a NAS reboot. Send friends the new link.
 
 ## 4. Invite people
 
@@ -22,15 +60,60 @@ Send them the address. They type a display name and create a room, or open a roo
 
 ## 5. Check it from a phone
 
-Turn Wi-Fi off so you come in from outside, open the link, and start a game. Then look at the last lines of the `web` container's logs. The first column should be your phone's public address, not `172.x`. If it is `172.x`, everyone shares one rate limit: stop and report it.
+Turn Wi-Fi off so you come in from outside, open the link, and start a game. Then look at the last lines of the `web` container's logs (in the Docker app, or `sudo docker compose -f nas-compose.yaml logs --tail 20 web` from `<project-folder>`). The first column should be your phone's public address, not `172.x`. If it is `172.x`, everyone shares one rate limit: stop and report it.
 
-## Updating and backups
+## Updating
 
-To update, pull the new images in the Docker app (or `sudo docker compose -p party-games pull`) and recreate `server` and `web`. Leave `tunnel` running to keep the address. Games in progress come back after a restart; lobbies that have not started do not.
+Only update after the PC smoke test passes and the owner has done manual QA (see [RELEASING.md](RELEASING.md)).
 
-The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to `latest`.
+**Over SSH**, from `<project-folder>`:
 
-Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH:
+```sh
+sudo docker compose -f nas-compose.yaml pull
+sudo docker compose -f nas-compose.yaml up -d
+```
+
+This leaves `tunnel` running, so the address stays.
+
+**In the Docker app:** pull the new images and recreate `server` and `web`, leaving `tunnel` running to keep the address.
+
+Games in progress come back after a restart; lobbies that have not started do not. The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to the version tag (see [RELEASING.md](RELEASING.md)).
+
+## Updating nas-compose.yaml
+
+If `deploy/nas-compose.yaml` itself changed, keep the old password (Postgres reads it only on first start). If the `tunnel` service changed (for example, a `cloudflared` version bump), recreating it changes the public address.
+
+**Over SSH:**
+
+If `<project-folder>` is not writable by `<user>`, run the `sudo chown` command from section 1 first.
+
+1. On the NAS in `<project-folder>`, back up the current file:
+   ```sh
+   cp nas-compose.yaml nas-compose.yaml.bak
+   ```
+2. On your PC (from the repo root), copy the new file beside it:
+   ```sh
+   scp -O deploy/nas-compose.yaml <user>@<nas>:<project-folder>/nas-compose.yaml.new
+   ```
+3. On the NAS in `<project-folder>`, read your existing password, put it into the new file, and check the diff:
+   ```sh
+   grep POSTGRES_PASSWORD nas-compose.yaml
+   sed -i 's/: CHANGE-ME$/: <password>/; s/:CHANGE-ME@/:<password>@/' nas-compose.yaml.new
+   diff -u nas-compose.yaml nas-compose.yaml.new
+   ```
+   The diff should show only the repo's changes, so put back any local edit (such as `TAG`) it would drop.
+4. Move the new file into place and run the update commands from `<project-folder>`:
+   ```sh
+   mv nas-compose.yaml.new nas-compose.yaml
+   sudo docker compose -f nas-compose.yaml pull
+   sudo docker compose -f nas-compose.yaml up -d
+   ```
+
+**In the Docker app:** paste the new [deploy/nas-compose.yaml](../deploy/nas-compose.yaml), keep your existing password in both places (and any local edits such as `TAG`), and redeploy.
+
+## Backups
+
+Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH, run from `<project-folder>` (the redirect runs as `<user>`, who has no home folder):
 
 ```sh
 sudo docker exec party-games-postgres-1 pg_dump -U partygames partygames > backup-$(date +%F).sql

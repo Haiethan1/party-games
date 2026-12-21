@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import {
@@ -9,6 +9,7 @@ import {
   Panel,
   PlayerChip,
   Pool,
+  Timer,
 } from '@party-games/ui-kit';
 import {
   buildDisplayExpression,
@@ -61,6 +62,11 @@ export function Challenge24Screen({
   const [shakeCount, setShakeCount] = useState(0);
 
   const handKey = view.hand.join(',');
+  // The server sends time left; counting from when it arrived avoids clock differences.
+  const turnDeadline = useMemo(
+    () => Date.now() + (room.turnLeftMs ?? 0),
+    [room.turnLeftMs, version],
+  );
 
   // Reset input builder whenever the round or hand changes.
   useEffect(() => {
@@ -144,9 +150,19 @@ export function Challenge24Screen({
           <Badge variant="primary">Challenge 24</Badge>
           <span className="text-xs font-medium tracking-wider text-[#9aa3c7]">{room.code}</span>
         </div>
-        <Badge variant="accent" data-testid="round-indicator" className="tabular-nums">
-          Round {roundNumber} / {view.rounds}
-        </Badge>
+        <div className="flex items-center gap-2">
+          {room.turnMs && room.turnLeftMs !== undefined && !view.over ? (
+            <Timer
+              deadlineMs={turnDeadline}
+              durationMs={room.turnMs}
+              size={44}
+              data-testid="game24-turn-timer"
+            />
+          ) : null}
+          <Badge variant="accent" data-testid="round-indicator" className="tabular-nums">
+            Round {roundNumber} / {view.rounds}
+          </Badge>
+        </div>
       </div>
 
       <Pool points={view.pool} />

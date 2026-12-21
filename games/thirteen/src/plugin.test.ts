@@ -666,13 +666,24 @@ describe('system actions & view security', () => {
 });
 
 describe('settle zero-sum property across random full games', () => {
+  function assertCardConservation(state: ThirteenState, playedCards: readonly CardId[]): void {
+    const inHands = PLAYERS.flatMap((p) => state.hands[p] ?? []);
+    const allCards = [...inHands, ...playedCards];
+    expect(allCards).toHaveLength(52);
+    expect(new Set(allCards).size).toBe(52);
+  }
+
   it('terminates and settles to zero-sum integers across many seeded random games', () => {
     const numGames = 100;
     for (let g = 0; g < numGames; g++) {
       const seed = `prop-game-${g}`;
       const rng = createRng(seed);
       let state = thirteen.init(seed, undefined, [...PLAYERS]);
+      const playedCards: CardId[] = [];
       let step = 0;
+
+      // Card conservation invariant: remaining hands + played cards == 52 distinct ids
+      assertCardConservation(state, playedCards);
 
       while (!thirteen.isTerminal(state)) {
         const actor = state.currentTurn;
@@ -681,14 +692,14 @@ describe('settle zero-sum property across random full games', () => {
         expect(actions.length).toBeGreaterThan(0);
 
         const chosen = rng.pick(actions);
+        if (chosen.type === 'play') {
+          playedCards.push(...chosen.cards);
+        }
         state = thirteen.apply(state, chosen, actor as PlayerId, ctxAt(seed, step));
         step += 1;
         expect(step).toBeLessThan(1000);
 
-        // Card conservation invariant: remaining hands + played cards == 52
-        const remainingCards = PLAYERS.reduce((sum, p) => sum + (state.hands[p]?.length ?? 0), 0);
-        expect(remainingCards).toBeGreaterThanOrEqual(0);
-        expect(remainingCards).toBeLessThanOrEqual(52);
+        assertCardConservation(state, playedCards);
       }
 
       const deltas = thirteen.settle(state);

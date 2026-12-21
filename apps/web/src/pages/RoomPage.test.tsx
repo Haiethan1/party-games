@@ -177,7 +177,7 @@ describe('RoomPage mid-game reconnect handling', () => {
       await vi.advanceTimersByTimeAsync(8000);
     });
 
-    expect(loadSeat()).toEqual(seat);
+    expect(loadSeat('ABCD')).toEqual(seat);
     expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
     expect(screen.getByRole('alert')).toHaveTextContent(/timed out/i);
     const retryButton = screen.getByRole('button', { name: 'Retry' });
@@ -191,7 +191,7 @@ describe('RoomPage mid-game reconnect handling', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
-    expect(loadSeat()).toEqual(seat);
+    expect(loadSeat('ABCD')).toEqual(seat);
   });
 
   it('retries with backoff on rate-limited up to 3 automatic tries and allows manual retry', async () => {
@@ -213,7 +213,7 @@ describe('RoomPage mid-game reconnect handling', () => {
     });
 
     expect(midGameCalls).toBe(1);
-    expect(loadSeat()).toEqual(seat);
+    expect(loadSeat('ABCD')).toEqual(seat);
     expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
 
@@ -253,7 +253,7 @@ describe('RoomPage mid-game reconnect handling', () => {
       await vi.advanceTimersByTimeAsync(20000);
     });
     expect(midGameCalls).toBe(4);
-    expect(loadSeat()).toEqual(seat);
+    expect(loadSeat('ABCD')).toEqual(seat);
     expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
 
     shouldSucceed = true;
@@ -275,8 +275,38 @@ describe('RoomPage mid-game reconnect handling', () => {
       mockSocket.trigger('connect');
     });
 
-    expect(loadSeat()).toBeNull();
+    expect(loadSeat('ABCD')).toBeNull();
     expect(screen.getByText('Hub page')).toBeInTheDocument();
+  });
+
+  it('keeps other room seats intact when invalid-token or room:left happens in current room', async () => {
+    const otherSeat = { seatToken: 'tok-999', code: 'WXYZ', name: 'Bob' };
+    saveSeat(otherSeat);
+
+    await enterMidGame((_payload, ack) => {
+      ack({ ok: false, error: { code: 'invalid-token', message: 'Invalid seat token' } });
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(loadSeat('ABCD')).toBeNull();
+    expect(loadSeat('WXYZ')).toEqual(otherSeat);
+  });
+
+  it('keeps other room seats intact on room:left in current room', async () => {
+    const otherSeat = { seatToken: 'tok-999', code: 'WXYZ', name: 'Bob' };
+    saveSeat(otherSeat);
+
+    await enterMidGame(() => {});
+
+    act(() => {
+      mockSocket.trigger('room:left', { code: 'ABCD' });
+    });
+
+    expect(loadSeat('ABCD')).toBeNull();
+    expect(loadSeat('WXYZ')).toEqual(otherSeat);
   });
 });
 

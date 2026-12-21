@@ -19,7 +19,7 @@ import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
-import { clearSeat, loadSeat, saveSeat } from '../lib/storage.js';
+import { clearSeat, loadSeat, loadSeats, saveSeat } from '../lib/storage.js';
 import { useWakeLock } from '../lib/useWakeLock.js';
 import { detectBreakerToast, detectKnockoutToast } from '../thirteen/events.js';
 import { ThirteenGameOver } from '../thirteen/ThirteenGameOver.js';
@@ -55,7 +55,7 @@ export function RoomPage() {
 
   const [resolvingSeat, setResolvingSeat] = useState(true);
   const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
-  const [joinName, setJoinName] = useState<string>(() => loadSeat()?.name ?? '');
+  const [joinName, setJoinName] = useState<string>(() => loadSeats()[0]?.name ?? '');
   const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
@@ -134,8 +134,8 @@ export function RoomPage() {
         return;
       }
 
-      const stored = loadSeat();
-      if (!stored || stored.code.toUpperCase() !== roomCode) {
+      const stored = loadSeat(roomCode);
+      if (!stored) {
         setResolvingSeat(false);
         setNeedsJoinPrompt(true);
         return;
@@ -163,7 +163,7 @@ export function RoomPage() {
       }
 
       if (ack.error.code === 'invalid-token') {
-        clearSeat();
+        clearSeat(roomCode);
         setPlayerId(null);
         setRoomState(null);
         setGameView(null);
@@ -327,7 +327,7 @@ export function RoomPage() {
     // This player left from another tab.
     const onRoomLeft = (info: { code: string }) => {
       if (info.code !== roomCode) return;
-      clearSeat();
+      clearSeat(roomCode);
       void navigateRef.current('/', { replace: true });
     };
 
@@ -549,7 +549,7 @@ export function RoomPage() {
   const handleLeave = () => {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
-    clearSeat();
+    clearSeat(roomCode);
     socket.emit('room:leave', {}, () => {});
     void navigate('/');
   };

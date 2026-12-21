@@ -156,6 +156,8 @@ test('full Challenge 24 multiplayer flow with reconnect and mobile/desktop scree
     await hostPage.getByRole('button', { name: 'Start game' }).click();
     await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
     await expect(guestPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
+    await expect(hostPage.getByTestId('game24-turn-timer')).toBeVisible();
+    await expect(guestPage.getByTestId('game24-turn-timer')).toBeVisible();
 
     await captureMobileAndDesktop(hostPage, 'game');
 

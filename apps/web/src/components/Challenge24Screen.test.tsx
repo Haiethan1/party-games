@@ -186,4 +186,63 @@ describe('Challenge24Screen', () => {
     expect(screen.getByTestId('expression-bar')).not.toHaveTextContent('6 × 4');
     expect(screen.getByTestId('number-tile-0')).toBeEnabled();
   });
+
+  it('shows the countdown timer only when turnMs and turnLeftMs are present and game is active', () => {
+    const baseRoom = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      started: true,
+      version: 1,
+      players: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: false },
+      ],
+    };
+    const baseView = {
+      players: ['p1', 'p2'],
+      round: 0,
+      rounds: 10,
+      hand: [6, 4, 1, 1],
+      wins: { p1: 0, p2: 0 },
+      pool: 2,
+      over: false,
+    };
+
+    const { rerender } = render(
+      <Challenge24Screen
+        room={{ ...baseRoom, turnMs: 120_000, turnLeftMs: 90_000 }}
+        playerId="p1"
+        view={baseView}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('game24-turn-timer')).toBeInTheDocument();
+
+    rerender(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={baseView}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('game24-turn-timer')).toBeNull();
+
+    rerender(
+      <Challenge24Screen
+        room={{ ...baseRoom, turnMs: 120_000, turnLeftMs: 90_000 }}
+        playerId="p1"
+        view={{ ...baseView, over: true }}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('game24-turn-timer')).toBeNull();
+  });
 });

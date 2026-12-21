@@ -717,6 +717,76 @@ describe('Socket.IO room server', () => {
     clearSpy.mockRestore();
     setSpy.mockRestore();
   });
+
+  it('rejects invalid challenge24 config values and unknown keys with invalid-config', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    for (const config of [{ rounds: 1e9 }, { maxNumber: 14 }, { extra: 1 }]) {
+      const ack = await emitAck<AckError>(s1, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        config,
+      });
+      expect(ack.ok).toBe(false);
+      expect(ack.error.code).toBe('invalid-config');
+    }
+  });
+
+  it('rejects any thirteen config key with invalid-config and accepts empty object', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    const bad = await emitAck<AckError>(s1, 'room:create', {
+      gameId: 'thirteen',
+      name: 'Alice',
+      config: { knockoutMultiplier: 1000 },
+    });
+    expect(bad.ok).toBe(false);
+    expect(bad.error.code).toBe('invalid-config');
+
+    const empty = await emitAck<{ ok: true; code: string }>(s1, 'room:create', {
+      gameId: 'thirteen',
+      name: 'Alice',
+      config: {},
+    });
+    expect(empty.ok).toBe(true);
+  });
+
+  it('rejects non-plain-object room configs with invalid-config', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    for (const config of ['x', [], null]) {
+      const ack = await emitAck<AckError>(s1, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        config,
+      });
+      expect(ack.ok).toBe(false);
+      expect(ack.error.code).toBe('invalid-config');
+    }
+  });
+
+  it('accepts valid challenge24 room config', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    const okAck = await emitAck<{ ok: true; code: string }>(s1, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice',
+      config: { rounds: 2 },
+    });
+    expect(okAck.ok).toBe(true);
+  });
 });
 
 describe('a random tunnel address', () => {
@@ -909,6 +979,46 @@ describe('turn timer', () => {
       expect(srv.manager.turnTimer(code)?.playerId).toBe('p1');
       await waitForCondition(() => srv.manager.lobbyInfo(code).version === 1, 8000);
       expect(srv.manager.turnTimer(code)?.playerId).toBe('p2');
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  }, 15_000);
+
+  it('ends an unsolved challenge24 hand when the timer expires and carries the pool', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = serverUrl(srv);
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    const annViews: ViewEvent[] = [];
+    ann!.on('game:view', (payload: ViewEvent) => annViews.push(payload));
+
+    try {
+      const created = await ask<{
+        ok: boolean;
+        code?: string;
+        error?: { code: string; message: string };
+      }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        turnSeconds: 5,
+      });
+      expect(created).toEqual(expect.objectContaining({ ok: true }));
+      const code = created.code!;
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      await ask(ann, 'room:start', {});
+      await waitForCondition(() => annViews.some((v) => v.version === 0));
+      const initialView = annViews.find((v) => v.version === 0)!.view;
+      expect(initialView.round).toBe(0);
+      expect(initialView.pool).toBe(2);
+
+      await waitForCondition(() => annViews.some((v) => v.version === 1), 8000);
+      const nextView = annViews.find((v) => v.version === 1)!.view;
+      expect(nextView.round).toBe(initialView.round + 1);
+      expect(nextView.wins).toEqual(initialView.wins);
+      expect(nextView.pool).toBe(2 * 2);
     } finally {
       ann!.close();
       ben!.close();

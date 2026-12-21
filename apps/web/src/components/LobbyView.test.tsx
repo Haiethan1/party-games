@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import type { LobbyInfo } from '@party-games/platform';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LobbyView } from './LobbyView.js';
 
 afterEach(() => {
   cleanup();
+  Object.defineProperty(window.navigator, 'share', {
+    configurable: true,
+    value: undefined,
+  });
 });
 
 function makeLobby(overrides: Partial<LobbyInfo> = {}): LobbyInfo {
@@ -169,6 +173,108 @@ describe('LobbyView invite link', () => {
       `${window.location.origin}/r/ABCD`,
     );
     expect(onCopied).not.toHaveBeenCalled();
+  });
+
+  it('uses navigator.share when available and does not copy or trigger onCopied', async () => {
+    const share = vi.fn(async () => {});
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const onCopied = vi.fn();
+    view(onCopied);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share invite' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(share).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringMatching(/\S+/),
+        url: `${window.location.origin}/r/ABCD`,
+      }),
+    );
+    expect(writeText).not.toHaveBeenCalled();
+    expect(onCopied).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Invite link')).toBeNull();
+  });
+
+  it('ignores AbortError when the user cancels the share sheet', async () => {
+    const share = vi.fn(async () => {
+      throw new DOMException('Share canceled', 'AbortError');
+    });
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const onCopied = vi.fn();
+    view(onCopied);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share invite' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(onCopied).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Invite link')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Share invite' })).toBeInTheDocument();
+  });
+
+  it('falls back to copying when navigator.share fails with a non-abort error', async () => {
+    const share = vi.fn(async () => {
+      throw new Error('Share failed');
+    });
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'share', { configurable: true, value: share });
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const onCopied = vi.fn();
+    view(onCopied);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share invite' }));
+
+    await screen.findByRole('button', { name: 'Copied link' });
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/r/ABCD`);
+    expect(onCopied).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the room-code subtitle for public rooms and invite-only subtitle for private rooms', () => {
+    const { rerender } = render(
+      <LobbyView
+        room={makeLobby()}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Share the room code so friends can hop in.')).toBeInTheDocument();
+
+    rerender(
+      <LobbyView
+        room={makeLobby({ password: 'secret123' })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/share the room code/i)).toBeNull();
+    expect(
+      screen.getByText('Private room — friends can join by invite link only.'),
+    ).toBeInTheDocument();
   });
 });
 

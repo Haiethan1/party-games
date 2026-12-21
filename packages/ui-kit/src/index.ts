@@ -57,6 +57,7 @@ export {
   CrownIcon,
   PoolTokensIcon,
   RefreshIcon,
+  ShareIcon,
   SortIcon,
   SparklesIcon,
   SpinnerIcon,

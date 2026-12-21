@@ -20,6 +20,8 @@ export interface GamePlugin<State, Action extends { type: string }, View, Config
   id: string;
   minPlayers: number;
   maxPlayers: number;
+  /** Optional config validator called at room creation; throws on invalid config. */
+  validateConfig?(config: unknown): void;
   init(seed: string, config: Config, players: PlayerId[]): State;
   validate(
     state: State,
