@@ -235,7 +235,7 @@ export function OpponentHand({
                 data-testid="opponent-card-back"
                 data-face-down="true"
                 className={[
-                  'absolute border border-[#ffcf4a]/35 bg-gradient-to-br from-[#342a73] to-[#1e1848] p-[2px] shadow-[0_3px_8px_rgba(5,7,15,0.45)]',
+                  'absolute border border-[#ffcf4a]/35 bg-[#1e1848] bg-gradient-to-br from-[#342a73] to-[#1e1848] p-[2px] shadow-[0_3px_8px_rgba(5,7,15,0.45)]',
                   dims.radius,
                 ].join(' ')}
                 style={{
@@ -306,7 +306,7 @@ export function OpponentHand({
               data-testid="opponent-card-back"
               data-face-down="true"
               className={[
-                'absolute border border-[#ffcf4a]/35 bg-gradient-to-br from-[#342a73] to-[#1e1848] p-[2px] shadow-[0_3px_8px_rgba(5,7,15,0.45)]',
+                'absolute border border-[#ffcf4a]/35 bg-[#1e1848] bg-gradient-to-br from-[#342a73] to-[#1e1848] p-[2px] shadow-[0_3px_8px_rgba(5,7,15,0.45)]',
                 dims.radius,
               ].join(' ')}
               style={{

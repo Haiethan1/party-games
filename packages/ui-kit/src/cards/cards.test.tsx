@@ -77,6 +77,19 @@ describe('Card', () => {
 });
 
 describe('OpponentHand', () => {
+  it('paints card backs on a solid color so a dropped gradient cannot leave them transparent', () => {
+    render(
+      <div>
+        <OpponentHand count={2} />
+        <OpponentHand count={2} orientation="vertical" />
+      </div>,
+    );
+
+    for (const back of screen.getAllByTestId('opponent-card-back')) {
+      expect(back).toHaveClass('bg-[#1e1848]');
+    }
+  });
+
   it('renders exact face-down card-back count across 13, 8, 1, 0, and clamped edge values', () => {
     const { rerender } = render(<OpponentHand count={13} label="Bob hand" />);
 
