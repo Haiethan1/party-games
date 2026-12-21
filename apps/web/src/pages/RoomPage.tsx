@@ -20,6 +20,7 @@ import { LobbyView } from '../components/LobbyView.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, loadSeat, loadSeats, saveSeat } from '../lib/storage.js';
+import { useWakeLock } from '../lib/useWakeLock.js';
 import { detectBreakerToast, detectKnockoutToast } from '../thirteen/events.js';
 import { ThirteenGameOver } from '../thirteen/ThirteenGameOver.js';
 import { ThirteenScreen } from '../thirteen/ThirteenScreen.js';
@@ -612,6 +613,7 @@ export function RoomPage() {
   const isThirteenActive = Boolean(
     roomState?.started && gameView && isThirteenView(gameView.view) && !gameView.view.over,
   );
+  useWakeLock(Boolean(roomState?.started && gameView && !gameView.view.over));
 
   return (
     <main
