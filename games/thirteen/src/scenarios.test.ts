@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -19,9 +19,34 @@ import {
 
 const PLAYERS = ['p1', 'p2', 'p3', 'p4'] as const;
 const SCENARIOS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../scenarios');
+const loadedFiles = new Set<string>();
 
-function loadScenario<T>(filename: string): T {
-  return JSON.parse(readFileSync(resolve(SCENARIOS_DIR, filename), 'utf8')) as T;
+function assertAllowedKeys(obj: object, allowed: readonly string[], label: string): void {
+  const allowedSet = new Set(allowed);
+  for (const key of Object.keys(obj)) {
+    if (!allowedSet.has(key)) {
+      throw new Error(`Unknown key "${key}" in ${label}`);
+    }
+  }
+}
+
+function loadScenario<T extends object>(
+  filename: string,
+  sections: readonly (keyof T & string)[],
+): T {
+  loadedFiles.add(filename);
+  const parsed: unknown = JSON.parse(readFileSync(resolve(SCENARIOS_DIR, filename), 'utf8'));
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Scenario file ${filename} must be a JSON object`);
+  }
+  assertAllowedKeys(parsed, ['topic', ...sections], filename);
+  const record = parsed as Record<string, unknown>;
+  for (const section of sections) {
+    if (!Array.isArray(record[section])) {
+      throw new Error(`Scenario file ${filename} missing array section "${section}"`);
+    }
+  }
+  return parsed as T;
 }
 
 function toCards(ids: readonly CardId[]): Card[] {
@@ -91,26 +116,126 @@ interface DealCase {
   expectedPayouts?: [number, number, number, number];
 }
 
+const CLASSIFY_KEYS = [
+  'name',
+  'cards',
+  'expectedKind',
+  'expectedLength',
+  'expectedTopCard',
+] as const;
+const BEATS_KEYS = ['name', 'prev', 'next', 'expectedBeats'] as const;
+const PLAY_EXPECTED_KEYS = [
+  'expectedTransfers',
+  'expectedOver',
+  'expectedKnockedOut',
+  'expectedRankings',
+  'expectedPayouts',
+] as const;
+const PLAY_KEYS = ['name', 'hands', 'actions', ...PLAY_EXPECTED_KEYS] as const;
+const ACTION_KEYS = ['actor', 'type', 'cards'] as const;
+const DETECT_KEYS = ['name', 'cards', 'expectedReason'] as const;
+const DEAL_KEYS = [
+  'name',
+  'hands',
+  'expectedOver',
+  'expectedWinners',
+  'expectedCurrentTurn',
+  'expectedPayouts',
+] as const;
+
 const combosData = loadScenario<{ classify: ClassifyCase[]; beats: BeatsCase[] }>(
   'combos-and-beating.json',
+  ['classify', 'beats'],
 );
 const chopsData = loadScenario<{ beats: BeatsCase[]; play: PlayCase[] }>(
   'chops-and-chop-on-chop.json',
+  ['beats', 'play'],
 );
-const knockOutData = loadScenario<{ play: PlayCase[] }>('knock-out.json');
-const payoutsData = loadScenario<{ play: PlayCase[] }>('payouts-settlement.json');
+const knockOutData = loadScenario<{ play: PlayCase[] }>('knock-out.json', ['play']);
+const payoutsData = loadScenario<{ play: PlayCase[] }>('payouts-settlement.json', ['play']);
 const instantWinsData = loadScenario<{ detect: DetectCase[]; deal: DealCase[] }>(
   'instant-wins.json',
+  ['detect', 'deal'],
 );
+
+function runClassifyCases(cases: readonly ClassifyCase[]): void {
+  for (const c of cases) {
+    it(c.name, () => {
+      assertAllowedKeys(c, CLASSIFY_KEYS, `classify case "${c.name}"`);
+      expect('expectedKind' in c, `classify case "${c.name}" missing expectedKind`).toBe(true);
+      const combo = classifyCombo(toCards(c.cards), DEFAULT_THIRTEEN_CONFIG.suitOrder);
+      if (c.expectedKind === null) {
+        expect(combo).toBeNull();
+      } else {
+        expect(combo?.kind).toBe(c.expectedKind);
+        if (c.expectedLength !== undefined) {
+          expect(combo?.length).toBe(c.expectedLength);
+        }
+        if (c.expectedTopCard !== undefined) {
+          expect(combo?.topCard.id).toBe(c.expectedTopCard);
+        }
+      }
+    });
+  }
+}
+
+function runBeatsCases(cases: readonly BeatsCase[]): void {
+  for (const c of cases) {
+    it(c.name, () => {
+      assertAllowedKeys(c, BEATS_KEYS, `beats case "${c.name}"`);
+      expect('expectedBeats' in c, `beats case "${c.name}" missing expectedBeats`).toBe(true);
+      const prev = classifyCombo(toCards(c.prev), DEFAULT_THIRTEEN_CONFIG.suitOrder);
+      const next = classifyCombo(toCards(c.next), DEFAULT_THIRTEEN_CONFIG.suitOrder);
+      expect(prev).not.toBeNull();
+      expect(next).not.toBeNull();
+      expect(beats(next!, prev!, DEFAULT_THIRTEEN_CONFIG)).toBe(c.expectedBeats);
+    });
+  }
+}
 
 function runPlayCases(cases: readonly PlayCase[]): void {
   for (const c of cases) {
     it(c.name, () => {
+      assertAllowedKeys(c, PLAY_KEYS, `play case "${c.name}"`);
+      expect(
+        PLAY_EXPECTED_KEYS.some((k) => k in c),
+        `play case "${c.name}" must have at least one expected* key`,
+      ).toBe(true);
+
       let state = initThirteenFromHands(c.hands);
-      for (const step of c.actions) {
-        const action: ThirteenAction =
-          step.type === 'pass' ? { type: 'pass' } : { type: 'play', cards: step.cards ?? [] };
-        state = thirteen.apply(state, action, step.actor, { seed: state.seed, step: 0, at: 0 });
+      for (const [stepIndex, step] of c.actions.entries()) {
+        assertAllowedKeys(step, ACTION_KEYS, `play case "${c.name}" step ${stepIndex}`);
+        expect(
+          PLAYERS.includes(step.actor as (typeof PLAYERS)[number]),
+          `${c.name} step ${stepIndex}: invalid actor "${String(step.actor)}"`,
+        ).toBe(true);
+
+        let action: ThirteenAction;
+        if (step.type === 'pass') {
+          expect(
+            step.cards,
+            `${c.name} step ${stepIndex}: pass must not have cards`,
+          ).toBeUndefined();
+          action = { type: 'pass' };
+        } else if (step.type === 'play') {
+          expect(
+            Array.isArray(step.cards) && step.cards.length > 0,
+            `${c.name} step ${stepIndex}: play requires non-empty cards`,
+          ).toBe(true);
+          action = { type: 'play', cards: step.cards! };
+        } else {
+          throw new Error(
+            `${c.name} step ${stepIndex}: invalid action type "${String(step.type)}"`,
+          );
+        }
+
+        const ctx = { seed: state.seed, step: stepIndex, at: 0 };
+        const verdict = thirteen.validate(state, action, step.actor, ctx);
+        expect(
+          verdict,
+          `${c.name} step ${stepIndex} (${step.actor} ${step.type}) failed validation: ${verdict.ok ? '' : verdict.reason}`,
+        ).toEqual({ ok: true });
+        state = thirteen.apply(state, action, step.actor, ctx);
       }
       if (c.expectedTransfers !== undefined) {
         expect(state.transfers.map(({ from, to, amount }) => ({ from, to, amount }))).toEqual(
@@ -133,45 +258,22 @@ function runPlayCases(cases: readonly PlayCase[]): void {
   }
 }
 
-describe('Thirteen scenarios: combos-and-beating', () => {
-  for (const c of combosData.classify) {
-    it(c.name, () => {
-      const combo = classifyCombo(toCards(c.cards), DEFAULT_THIRTEEN_CONFIG.suitOrder);
-      if (c.expectedKind === null) {
-        expect(combo).toBeNull();
-      } else {
-        expect(combo?.kind).toBe(c.expectedKind);
-        if (c.expectedLength !== undefined) {
-          expect(combo?.length).toBe(c.expectedLength);
-        }
-        if (c.expectedTopCard !== undefined) {
-          expect(combo?.topCard.id).toBe(c.expectedTopCard);
-        }
-      }
-    });
-  }
+describe('Thirteen scenarios: completeness', () => {
+  it('loads every .json file in scenarios/', () => {
+    const actualFiles = readdirSync(SCENARIOS_DIR)
+      .filter((f) => f.endsWith('.json'))
+      .sort();
+    expect([...loadedFiles].sort()).toEqual(actualFiles);
+  });
+});
 
-  for (const c of combosData.beats) {
-    it(c.name, () => {
-      const prev = classifyCombo(toCards(c.prev), DEFAULT_THIRTEEN_CONFIG.suitOrder);
-      const next = classifyCombo(toCards(c.next), DEFAULT_THIRTEEN_CONFIG.suitOrder);
-      expect(prev).not.toBeNull();
-      expect(next).not.toBeNull();
-      expect(beats(next!, prev!, DEFAULT_THIRTEEN_CONFIG)).toBe(c.expectedBeats);
-    });
-  }
+describe('Thirteen scenarios: combos-and-beating', () => {
+  runClassifyCases(combosData.classify);
+  runBeatsCases(combosData.beats);
 });
 
 describe('Thirteen scenarios: chops-and-chop-on-chop', () => {
-  for (const c of chopsData.beats) {
-    it(c.name, () => {
-      const prev = classifyCombo(toCards(c.prev), DEFAULT_THIRTEEN_CONFIG.suitOrder);
-      const next = classifyCombo(toCards(c.next), DEFAULT_THIRTEEN_CONFIG.suitOrder);
-      expect(prev).not.toBeNull();
-      expect(next).not.toBeNull();
-      expect(beats(next!, prev!, DEFAULT_THIRTEEN_CONFIG)).toBe(c.expectedBeats);
-    });
-  }
+  runBeatsCases(chopsData.beats);
   runPlayCases(chopsData.play);
 });
 
@@ -186,12 +288,19 @@ describe('Thirteen scenarios: payouts-settlement', () => {
 describe('Thirteen scenarios: instant-wins', () => {
   for (const c of instantWinsData.detect) {
     it(c.name, () => {
+      assertAllowedKeys(c, DETECT_KEYS, `detect case "${c.name}"`);
+      expect('expectedReason' in c, `detect case "${c.name}" missing expectedReason`).toBe(true);
       expect(detectInstantWin(c.cards)).toBe(c.expectedReason);
     });
   }
 
   for (const c of instantWinsData.deal) {
     it(c.name, () => {
+      assertAllowedKeys(c, DEAL_KEYS, `deal case "${c.name}"`);
+      expect(
+        'expectedOver' in c && 'expectedWinners' in c,
+        `deal case "${c.name}" missing expectedOver or expectedWinners`,
+      ).toBe(true);
       const state = initThirteenFromHands(c.hands);
       expect(state.over).toBe(c.expectedOver);
       expect(state.instantWins).toEqual(c.expectedWinners);
