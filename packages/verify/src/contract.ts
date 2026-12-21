@@ -23,6 +23,8 @@ export interface ContractOptions {
   maxSteps?: number;
   config?: unknown;
   playerCounts?: number[];
+  /** legalActions does not list every valid action, so the mid-game stale check is skipped. */
+  partialLegalActions?: boolean;
 }
 
 const MAX_FAILURES = 20;
@@ -379,12 +381,6 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
         break;
       }
 
-      const prevState = state;
-      const prevActorActions =
-        chosenActor === 'system'
-          ? []
-          : (perPlayerActions.find((g) => g.player === chosenActor)?.actions ?? []);
-
       state = nextState;
       record.log.push({ actor: chosenActor, action: chosenAction, at });
 
@@ -393,29 +389,19 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
         break;
       }
 
-      if (chosenActor !== 'system') {
+      if (!opts?.partialLegalActions && chosenActor !== 'system') {
         const nextCtx: Ctx = { seed, step: step + 1, at: BASE_TIMESTAMP_MS + (step + 1) * 1000 };
         const currentActions = plugin.legalActions(state, chosenActor);
         const prevActionJson = JSON.stringify(chosenAction);
         const stillLegal = currentActions.some((a) => JSON.stringify(a) === prevActionJson);
         if (!stillLegal && plugin.validate(state, chosenAction, chosenActor, nextCtx).ok) {
-          // If legalActions omitted valid moves in prevState (e.g. challenge24 returns one solve() string per round),
-          // a repeated-round state can legitimately accept prevAction even though it differs from current solve().
-          const prevActionJsons = new Set(prevActorActions.map((a) => JSON.stringify(a)));
-          const omittedValidActionExists = currentActions.some(
-            (a) =>
-              !prevActionJsons.has(JSON.stringify(a)) &&
-              plugin.validate(prevState, a, chosenActor, ctx).ok,
+          recordFailure(
+            'stale-accepted',
+            `step ${step + 1}: validate accepted stale action ${prevActionJson} for ${chosenActor}`,
+            seed,
           );
-          if (!omittedValidActionExists) {
-            recordFailure(
-              'stale-accepted',
-              `step ${step + 1}: validate accepted stale action ${prevActionJson} for ${chosenActor}`,
-              seed,
-            );
-            abortedGame = true;
-            break;
-          }
+          abortedGame = true;
+          break;
         }
       }
     }

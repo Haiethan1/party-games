@@ -289,6 +289,68 @@ describe('contract canary bugs', () => {
     expect(failures.map((f) => f.code)).toContain('stale-accepted');
   });
 
+  it('catches stale-accepted even when the actor draws a new card after playing', () => {
+    interface DrawState extends TurnCardState {
+      deck: string[];
+    }
+    const drawPlugin: GamePlugin<DrawState, TurnCardAction, TurnCardView> = {
+      ...turnCard,
+      init(seed, config, players) {
+        const base = turnCard.init(seed, config, players);
+        const p1 = players[0] as PlayerId;
+        return { ...base, hands: { ...base.hands, [p1]: ['A1'] }, deck: ['D1'] };
+      },
+      validate(state, action, actor) {
+        if (state.over) {
+          return { ok: false, reason: 'Game already finished' };
+        }
+        if (actor === 'system' || !state.players.includes(actor)) {
+          return { ok: false, reason: 'Unknown actor' };
+        }
+        if (actor !== state.turn) {
+          return { ok: false, reason: 'Not your turn' };
+        }
+        if (action.type !== 'play' || typeof action.card !== 'string') {
+          return { ok: false, reason: `Unsupported action: ${action.type}` };
+        }
+        // Deliberately omits card-ownership check
+        return { ok: true };
+      },
+      apply(state, action, actor) {
+        const verdict = drawPlugin.validate(state, action, actor, { seed: '', step: 0, at: 0 });
+        if (!verdict.ok) {
+          throw new Error(verdict.reason);
+        }
+        const card = (action as TurnCardAction).card;
+        const drawn = state.deck[0];
+        const nextDeck = drawn ? state.deck.slice(1) : [];
+        const actorHand = (state.hands[actor] ?? []).filter((c) => c !== card);
+        if (drawn) {
+          actorHand.push(drawn);
+        }
+        const p1 = state.players[0] as PlayerId;
+        const p2 = state.players[1] as PlayerId;
+        const nextHands: Record<PlayerId, string[]> = {
+          [p1]: [...(state.hands[p1] ?? [])],
+          [p2]: [...(state.hands[p2] ?? [])],
+          [actor]: actorHand,
+        };
+        const over = (nextHands[p1]?.length ?? 0) === 0 && (nextHands[p2]?.length ?? 0) === 0;
+        const nextTurn = actorHand.length > 0 || over ? state.turn : p2;
+        return {
+          players: [...state.players],
+          hands: nextHands,
+          deck: nextDeck,
+          turn: nextTurn,
+          over,
+        };
+      },
+    };
+
+    const failures = checkPlugin(drawPlugin, { games: 3 });
+    expect(failures.map((f) => f.code)).toContain('stale-accepted');
+  });
+
   it('catches stale-accepted when validate accepts a previously legal action at terminal state', () => {
     const terminalAccepting = cloneHighcard({
       validate(state, action, actor, ctx) {
