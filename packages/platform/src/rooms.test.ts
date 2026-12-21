@@ -909,9 +909,15 @@ describe('RoomManager play again', () => {
       secretsOf: () => [],
     };
 
+    const untimed: GamePlugin<S, { type: 'move' }, { turn: number }> = {
+      ...timed,
+      id: 'untimed',
+      turnTimeout: false,
+    };
+
     const setup = (turnMs?: number) => {
       let nowMs = 1_000_000;
-      const manager = new RoomManager({ timed, challenge24 }, { now: () => nowMs });
+      const manager = new RoomManager({ timed, untimed }, { now: () => nowMs });
       const a = manager.createRoom('timed', 'Alice', undefined, false, turnMs);
       manager.join(a.code, 'Bob');
       manager.start(a.code, a.playerId);
@@ -944,7 +950,7 @@ describe('RoomManager play again', () => {
       const { manager, a } = setup(30_000);
       manager.submit(a.code, 'p1', { type: 'move' }, 0);
       expect(() => manager.submitTimeout(a.code, 'p1', 0)).toThrow(RoomError);
-      expect(() => manager.createRoom('challenge24', 'Cy', undefined, false, 30_000)).toThrow(
+      expect(() => manager.createRoom('untimed', 'Cy', undefined, false, 30_000)).toThrow(
         RoomError,
       );
       expect(() => manager.createRoom('timed', 'Cy', undefined, false, 5)).toThrow(RoomError);

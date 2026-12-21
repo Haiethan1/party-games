@@ -8,6 +8,7 @@ import { emitAck, formatServerError } from '../lib/socket.js';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 24;
+const CHALLENGE24_TURN_SECONDS = 120;
 type SelectableGameId = 'challenge24' | 'thirteen';
 
 /** Landing hub for picking a game, creating a room, or joining with a 4-letter code. */
@@ -58,7 +59,11 @@ export function HubPage() {
         gameId: selectedGame,
         name: trimmedName,
         private: isPrivate,
-        ...(selectedGame === 'thirteen' && hardMode ? { turnSeconds: Number(turnSeconds) } : {}),
+        ...(selectedGame === 'challenge24'
+          ? { turnSeconds: CHALLENGE24_TURN_SECONDS }
+          : hardMode
+            ? { turnSeconds: Number(turnSeconds) }
+            : {}),
       },
     );
     setCreating(false);
