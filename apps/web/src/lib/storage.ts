@@ -5,46 +5,78 @@ export interface StoredSeat {
 }
 
 const SEAT_STORAGE_KEY = 'party-games:seat';
+// shortcut: cap stored seats at the 5 newest instead of adding eviction or TTL plumbing
+const MAX_STORED_SEATS = 5;
 
-/** Read saved { seatToken, code, name } from localStorage if valid. */
-export function loadSeat(): StoredSeat | null {
+function normalizeCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+function isValidSeat(value: unknown): value is StoredSeat {
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  const seat = value as StoredSeat;
+  return (
+    typeof seat.seatToken === 'string' &&
+    typeof seat.code === 'string' &&
+    typeof seat.name === 'string' &&
+    seat.seatToken.length > 0 &&
+    seat.code.length > 0
+  );
+}
+
+/** Read all valid saved seats ordered newest first, honouring legacy single-seat storage. */
+export function loadSeats(): StoredSeat[] {
   try {
     const raw = window.localStorage.getItem(SEAT_STORAGE_KEY);
     if (!raw) {
-      return null;
+      return [];
     }
     const parsed: unknown = JSON.parse(raw);
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      typeof (parsed as StoredSeat).seatToken === 'string' &&
-      typeof (parsed as StoredSeat).code === 'string' &&
-      typeof (parsed as StoredSeat).name === 'string'
-    ) {
-      const seat = parsed as StoredSeat;
-      if (seat.seatToken.length > 0 && seat.code.length > 0) {
-        return seat;
-      }
+    if (Array.isArray(parsed)) {
+      return parsed.filter(isValidSeat);
     }
-    return null;
+    return isValidSeat(parsed) ? [parsed] : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-/** Persist { seatToken, code, name } to localStorage for seamless reload reconnect. */
+/** Read saved { seatToken, code, name } for a room code from localStorage if valid. */
+export function loadSeat(code: string): StoredSeat | null {
+  const target = normalizeCode(code);
+  if (!target) {
+    return null;
+  }
+  return loadSeats().find((seat) => normalizeCode(seat.code) === target) ?? null;
+}
+
+/** Persist { seatToken, code, name } for its room and mark it newest. */
 export function saveSeat(seat: StoredSeat): void {
   try {
-    window.localStorage.setItem(SEAT_STORAGE_KEY, JSON.stringify(seat));
+    const target = normalizeCode(seat.code);
+    const rest = loadSeats().filter((existing) => normalizeCode(existing.code) !== target);
+    const next = [seat, ...rest].slice(0, MAX_STORED_SEATS);
+    window.localStorage.setItem(SEAT_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage quota or private-mode errors.
   }
 }
 
-/** Clear stored seat credentials when a token becomes invalid or user leaves. */
-export function clearSeat(): void {
+/** Clear stored seat credentials for one room when a token becomes invalid or user leaves. */
+export function clearSeat(code: string): void {
   try {
-    window.localStorage.removeItem(SEAT_STORAGE_KEY);
+    const target = normalizeCode(code);
+    if (!target) {
+      return;
+    }
+    const next = loadSeats().filter((seat) => normalizeCode(seat.code) !== target);
+    if (next.length === 0) {
+      window.localStorage.removeItem(SEAT_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(SEAT_STORAGE_KEY, JSON.stringify(next));
+    }
   } catch {
     // Ignore storage errors.
   }

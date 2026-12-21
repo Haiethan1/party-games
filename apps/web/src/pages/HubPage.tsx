@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
-import { loadSeat, saveSeat } from '../lib/storage.js';
+import { loadSeats, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 24;
 type SelectableGameId = 'challenge24' | 'thirteen';
@@ -16,11 +16,11 @@ export function HubPage() {
   const { socket } = useRoomSocket();
 
   const [selectedGame, setSelectedGame] = useState<SelectableGameId>('challenge24');
-  const [name, setName] = useState<string>(() => loadSeat()?.name ?? '');
+  const [name, setName] = useState<string>(() => loadSeats()[0]?.name ?? '');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [code, setCode] = useState<string>('');
   // Read once per visit: a dead seat is cleared by the room page, which sends the player back here.
-  const [seat] = useState(() => loadSeat());
+  const [seats] = useState(() => loadSeats());
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -200,14 +200,15 @@ export function HubPage() {
           }}
         />
 
-        {seat ? (
+        {seats.map((seat) => (
           <Link
+            key={seat.code}
             to={`/r/${seat.code}`}
             className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-[#7c5cff] bg-[#7c5cff]/15 px-4 py-2.5 text-base font-semibold text-[#eef0ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]"
           >
             Back to room {seat.code}
           </Link>
-        ) : null}
+        ))}
 
         {formError ? (
           <p
