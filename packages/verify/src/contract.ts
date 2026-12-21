@@ -184,20 +184,26 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
 
     let abortedGame = false;
     const seenLegalActions = new Map<string, Action>();
+    const latest = new Map<PlayerId, { action: Action; key: string }[]>();
 
     for (let step = 0; step < maxSteps && !plugin.isTerminal(state); step++) {
       const at = BASE_TIMESTAMP_MS + step * 1000;
       const ctx: Ctx = { seed, step, at };
 
       const perPlayerActions: { player: PlayerId; actions: Action[] }[] = [];
-      const emptyActionPlayers: PlayerId[] = [];
+      const currentActionsByPlayer = new Map<PlayerId, { action: Action; key: string }[]>();
+      const currentKeysByPlayer = new Map<PlayerId, Set<string>>();
       let firstLegalAction: Action | undefined;
 
       for (const p of players) {
         const actions = plugin.legalActions(state, p);
+        const keyedActions: { action: Action; key: string }[] = [];
+        const actionKeys = new Set<string>();
         for (const action of actions) {
           firstLegalAction ??= action;
           const actionKey = JSON.stringify(action);
+          keyedActions.push({ action, key: actionKey });
+          actionKeys.add(actionKey);
           if (!seenLegalActions.has(actionKey)) {
             seenLegalActions.set(actionKey, action);
           }
@@ -237,10 +243,11 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
         if (abortedGame) {
           break;
         }
+        currentKeysByPlayer.set(p, actionKeys);
         if (actions.length > 0) {
           perPlayerActions.push({ player: p, actions });
-        } else {
-          emptyActionPlayers.push(p);
+          currentActionsByPlayer.set(p, keyedActions);
+          latest.set(p, keyedActions);
         }
       }
 
@@ -274,14 +281,25 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
         break;
       }
 
-      // Out-of-turn check: players with empty legalActions must reject other players' legal actions
-      for (const q of emptyActionPlayers) {
-        for (const { player: p, actions } of perPlayerActions) {
-          for (const a of actions) {
-            if (plugin.validate(state, a, q, ctx).ok) {
+      // Out-of-turn check: reject other players' legal actions not in p's current legalActions
+      const sourceByPlayer = opts?.partialLegalActions ? currentActionsByPlayer : latest;
+      for (const p of players) {
+        const pKeys = currentKeysByPlayer.get(p) ?? new Set<string>();
+        if (opts?.partialLegalActions && pKeys.size > 0) {
+          continue;
+        }
+        for (const [q, qActions] of sourceByPlayer) {
+          if (q === p) {
+            continue;
+          }
+          for (const { action, key } of qActions) {
+            if (pKeys.has(key)) {
+              continue;
+            }
+            if (plugin.validate(state, action, p, ctx).ok) {
               recordFailure(
                 'out-of-turn-accepted',
-                `step ${step}: validate accepted ${p}'s action ${JSON.stringify(a)} for ${q} whose legalActions is empty`,
+                `step ${step}: validate accepted ${q}'s action ${key} for ${p}`,
                 seed,
               );
               abortedGame = true;

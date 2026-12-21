@@ -260,6 +260,36 @@ describe('contract canary bugs', () => {
     expect(failures.map((f) => f.code)).toContain('out-of-turn-accepted');
   });
 
+  it('catches out-of-turn-accepted when active player validate accepts another player card', () => {
+    const anyHand: GamePlugin<TurnCardState, TurnCardAction, TurnCardView> = {
+      ...turnCard,
+      init(seed, config, players) {
+        const base = turnCard.init(seed, config, players);
+        const p1 = players[0] as PlayerId;
+        return { ...base, hands: { ...base.hands, [p1]: ['A1'] } };
+      },
+      validate(state, action, actor) {
+        if (state.over) {
+          return { ok: false, reason: 'Game already finished' };
+        }
+        if (actor === 'system' || !state.players.includes(actor)) {
+          return { ok: false, reason: 'Unknown actor' };
+        }
+        if (actor !== state.turn) {
+          return { ok: false, reason: 'Not your turn' };
+        }
+        if (action.type !== 'play' || typeof action.card !== 'string') {
+          return { ok: false, reason: `Unsupported action: ${action.type}` };
+        }
+        // Deliberately omits hand-ownership check while keeping turn check
+        return { ok: true };
+      },
+    };
+
+    const failures = checkPlugin(anyHand, { games: 3 });
+    expect(failures.map((f) => f.code)).toContain('out-of-turn-accepted');
+  });
+
   it('catches stale-accepted when validate accepts a card the player no longer holds', () => {
     const staleHand = {
       ...turnCard,
