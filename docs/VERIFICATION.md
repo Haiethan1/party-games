@@ -8,7 +8,7 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
 - `pnpm verify:fast`: runs `typecheck`, `lint`, `format:check`, and `vitest run` (unit tests, `apps/server` WebSocket/reconnect tests, game scenario tests, `packages/verify/src/canary.test.ts`, and plugin contract suites at default `FUZZ_GAMES=200`).
 - **Local hooks** only cover Claude Code (`.claude/settings.json`) and Antigravity (`.agents/hooks.json`); other tools and humans get none:
   - `PostToolUse` (`scripts/hooks/post-edit-format.mjs`): runs Prettier only (no typecheck).
-  - `Stop` (`scripts/hooks/stop-verify.mjs`): runs `pnpm -s verify:fast` and blocks up to 8 times unless the final line starts with `NEEDS-OWNER:`. Antigravity's Stop hook inspects transcript tool calls and misses edits made through shell commands.
+  - `Stop` (`scripts/hooks/stop-verify.mjs`): runs `pnpm -s verify:fast` and blocks on failure unless the final line starts with `NEEDS-OWNER:` (both tools give up after 8 blocks in a row). Antigravity's Stop hook inspects transcript tool calls and misses edits made through shell commands.
 
 ## Full local suite & manual checks
 

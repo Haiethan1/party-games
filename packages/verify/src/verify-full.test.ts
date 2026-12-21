@@ -165,14 +165,7 @@ describe('runVerifyFull', () => {
     expect(calls).toHaveLength(4);
     expect(calls[0]?.args).toEqual(['verify:fast']);
     expect(calls[1]?.env?.['FUZZ_GAMES']).toBe('5000');
-    expect(calls[1]?.args).toEqual([
-      'exec',
-      'vitest',
-      'run',
-      'games/challenge24/src/plugin.test.ts',
-      'games/thirteen/src/plugin.test.ts',
-      'packages/verify/src/reference-plugin.test.ts',
-    ]);
+    expect(calls[1]?.args).toEqual(['exec', 'vitest', 'run', ...findContractTestFiles(REPO_ROOT)]);
     expect(calls[2]?.args).toEqual(['coverage']);
     expect(calls[3]?.args).toEqual(['e2e']);
 
