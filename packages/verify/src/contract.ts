@@ -181,18 +181,24 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
     }
 
     let abortedGame = false;
+    const seenLegalActions = new Map<string, Action>();
 
     for (let step = 0; step < maxSteps && !plugin.isTerminal(state); step++) {
       const at = BASE_TIMESTAMP_MS + step * 1000;
       const ctx: Ctx = { seed, step, at };
 
       const perPlayerActions: { player: PlayerId; actions: Action[] }[] = [];
+      const emptyActionPlayers: PlayerId[] = [];
       let firstLegalAction: Action | undefined;
 
       for (const p of players) {
         const actions = plugin.legalActions(state, p);
         for (const action of actions) {
           firstLegalAction ??= action;
+          const actionKey = JSON.stringify(action);
+          if (!seenLegalActions.has(actionKey)) {
+            seenLegalActions.set(actionKey, action);
+          }
           const verdict = plugin.validate(state, action, p, ctx);
           if (!verdict.ok) {
             recordFailure(
@@ -231,6 +237,8 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
         }
         if (actions.length > 0) {
           perPlayerActions.push({ player: p, actions });
+        } else {
+          emptyActionPlayers.push(p);
         }
       }
 
@@ -261,6 +269,32 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
           seed,
         );
         abortedGame = true;
+        break;
+      }
+
+      // Out-of-turn check: players with empty legalActions must reject other players' legal actions
+      for (const q of emptyActionPlayers) {
+        for (const { player: p, actions } of perPlayerActions) {
+          for (const a of actions) {
+            if (plugin.validate(state, a, q, ctx).ok) {
+              recordFailure(
+                'out-of-turn-accepted',
+                `step ${step}: validate accepted ${p}'s action ${JSON.stringify(a)} for ${q} whose legalActions is empty`,
+                seed,
+              );
+              abortedGame = true;
+              break;
+            }
+          }
+          if (abortedGame) {
+            break;
+          }
+        }
+        if (abortedGame) {
+          break;
+        }
+      }
+      if (abortedGame) {
         break;
       }
 
@@ -345,12 +379,44 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
         break;
       }
 
+      const prevState = state;
+      const prevActorActions =
+        chosenActor === 'system'
+          ? []
+          : (perPlayerActions.find((g) => g.player === chosenActor)?.actions ?? []);
+
       state = nextState;
       record.log.push({ actor: chosenActor, action: chosenAction, at });
 
       if (checkSecrets(state, step + 1)) {
         abortedGame = true;
         break;
+      }
+
+      if (chosenActor !== 'system') {
+        const nextCtx: Ctx = { seed, step: step + 1, at: BASE_TIMESTAMP_MS + (step + 1) * 1000 };
+        const currentActions = plugin.legalActions(state, chosenActor);
+        const prevActionJson = JSON.stringify(chosenAction);
+        const stillLegal = currentActions.some((a) => JSON.stringify(a) === prevActionJson);
+        if (!stillLegal && plugin.validate(state, chosenAction, chosenActor, nextCtx).ok) {
+          // If legalActions omitted valid moves in prevState (e.g. challenge24 returns one solve() string per round),
+          // a repeated-round state can legitimately accept prevAction even though it differs from current solve().
+          const prevActionJsons = new Set(prevActorActions.map((a) => JSON.stringify(a)));
+          const omittedValidActionExists = currentActions.some(
+            (a) =>
+              !prevActionJsons.has(JSON.stringify(a)) &&
+              plugin.validate(prevState, a, chosenActor, ctx).ok,
+          );
+          if (!omittedValidActionExists) {
+            recordFailure(
+              'stale-accepted',
+              `step ${step + 1}: validate accepted stale action ${prevActionJson} for ${chosenActor}`,
+              seed,
+            );
+            abortedGame = true;
+            break;
+          }
+        }
       }
     }
 
@@ -360,6 +426,31 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
 
     if (!plugin.isTerminal(state)) {
       recordFailure('no-termination', `game did not terminate within ${maxSteps} steps`, seed);
+      continue;
+    }
+
+    const terminalCtx: Ctx = {
+      seed,
+      step: record.log.length,
+      at: BASE_TIMESTAMP_MS + record.log.length * 1000,
+    };
+    for (const action of seenLegalActions.values()) {
+      for (const p of players) {
+        if (plugin.validate(state, action, p, terminalCtx).ok) {
+          recordFailure(
+            'stale-accepted',
+            `terminal state: validate accepted previously legal action ${JSON.stringify(action)} for ${p}`,
+            seed,
+          );
+          abortedGame = true;
+          break;
+        }
+      }
+      if (abortedGame) {
+        break;
+      }
+    }
+    if (abortedGame) {
       continue;
     }
 

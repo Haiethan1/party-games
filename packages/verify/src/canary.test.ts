@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GamePlugin } from '@party-games/game-kit';
+import type { GamePlugin, PlayerId } from '@party-games/game-kit';
 import { checkPlugin } from './contract.js';
 import {
   highcard,
@@ -7,6 +7,121 @@ import {
   type HighCardState,
   type HighCardView,
 } from './reference-plugin.js';
+
+interface TurnCardState {
+  players: PlayerId[];
+  hands: Record<PlayerId, string[]>;
+  turn: PlayerId;
+  over: boolean;
+}
+
+type TurnCardAction = { type: 'play'; card: string };
+
+interface TurnCardView {
+  turn: PlayerId;
+  ownHand: string[];
+  over: boolean;
+}
+
+function validateTurnCard(
+  state: TurnCardState,
+  action: { type: string; card?: unknown },
+  actor: PlayerId | 'system',
+): { ok: true } | { ok: false; reason: string } {
+  if (state.over) {
+    return { ok: false, reason: 'Game already finished' };
+  }
+  if (actor === 'system' || !state.players.includes(actor)) {
+    return { ok: false, reason: 'Unknown actor' };
+  }
+  if (actor !== state.turn) {
+    return { ok: false, reason: 'Not your turn' };
+  }
+  if (action.type !== 'play' || typeof action.card !== 'string') {
+    return { ok: false, reason: `Unsupported action: ${action.type}` };
+  }
+  if (!(state.hands[actor] ?? []).includes(action.card)) {
+    return { ok: false, reason: 'Card not in hand' };
+  }
+  return { ok: true };
+}
+
+const turnCard: GamePlugin<TurnCardState, TurnCardAction, TurnCardView> = {
+  id: 'turn-card',
+  minPlayers: 2,
+  maxPlayers: 2,
+
+  init(_seed, _config, players) {
+    const p1 = players[0] as PlayerId;
+    const p2 = players[1] as PlayerId;
+    return {
+      players: [...players],
+      hands: { [p1]: ['A1', 'A2'], [p2]: ['B1'] },
+      turn: p1,
+      over: false,
+    };
+  },
+
+  validate(state, action, actor) {
+    return validateTurnCard(state, action, actor);
+  },
+
+  apply(state, action, actor) {
+    const verdict = validateTurnCard(state, action, actor);
+    if (!verdict.ok) {
+      throw new Error(verdict.reason);
+    }
+    const card = (action as TurnCardAction).card;
+    const actorHand = (state.hands[actor] ?? []).filter((c) => c !== card);
+    const nextHands: Record<PlayerId, string[]> = {
+      [state.players[0] as PlayerId]: [...(state.hands[state.players[0] as PlayerId] ?? [])],
+      [state.players[1] as PlayerId]: [...(state.hands[state.players[1] as PlayerId] ?? [])],
+      [actor]: actorHand,
+    };
+    const p1 = state.players[0] as PlayerId;
+    const p2 = state.players[1] as PlayerId;
+    const over = (nextHands[p1]?.length ?? 0) === 0 && (nextHands[p2]?.length ?? 0) === 0;
+    const nextTurn = actorHand.length > 0 || over ? state.turn : p2;
+
+    return {
+      players: [...state.players],
+      hands: nextHands,
+      turn: nextTurn,
+      over,
+    };
+  },
+
+  legalActions(state, actor) {
+    if (state.over || actor !== state.turn) {
+      return [];
+    }
+    return (state.hands[actor] ?? []).map((card) => ({ type: 'play', card }));
+  },
+
+  isTerminal(state) {
+    return state.over;
+  },
+
+  viewFor(state, player) {
+    return {
+      turn: state.turn,
+      ownHand: [...(state.hands[player] ?? [])],
+      over: state.over,
+    };
+  },
+
+  settle(state) {
+    const deltas: Record<PlayerId, number> = {};
+    for (const p of state.players) {
+      deltas[p] = 0;
+    }
+    return deltas;
+  },
+
+  secretsOf(state, player) {
+    return [...(state.hands[player] ?? [])];
+  },
+};
 
 function cloneHighcard(
   overrides: Partial<GamePlugin<HighCardState, HighCardAction, HighCardView>>,
@@ -117,5 +232,77 @@ describe('contract canary bugs', () => {
 
     const failures = checkPlugin(endless, { games: 2, maxSteps: 10 });
     expect(failures.map((f) => f.code)).toContain('no-termination');
+  });
+
+  it('catches out-of-turn-accepted when validate accepts another player action for empty-legal player', () => {
+    const outOfTurn = {
+      ...turnCard,
+      validate(
+        state: TurnCardState,
+        action: { type: string; card?: unknown },
+        actor: PlayerId | 'system',
+      ) {
+        if (state.over) {
+          return { ok: false as const, reason: 'Game already finished' };
+        }
+        if (actor === 'system' || !state.players.includes(actor)) {
+          return { ok: false as const, reason: 'Unknown actor' };
+        }
+        if (action.type !== 'play' || typeof action.card !== 'string') {
+          return { ok: false as const, reason: `Unsupported action: ${action.type}` };
+        }
+        // Deliberately omits actor === state.turn and hand-ownership checks
+        return { ok: true as const };
+      },
+    };
+
+    const failures = checkPlugin(outOfTurn, { games: 3 });
+    expect(failures.map((f) => f.code)).toContain('out-of-turn-accepted');
+  });
+
+  it('catches stale-accepted when validate accepts a card the player no longer holds', () => {
+    const staleHand = {
+      ...turnCard,
+      validate(
+        state: TurnCardState,
+        action: { type: string; card?: unknown },
+        actor: PlayerId | 'system',
+      ) {
+        if (state.over) {
+          return { ok: false as const, reason: 'Game already finished' };
+        }
+        if (actor === 'system' || !state.players.includes(actor)) {
+          return { ok: false as const, reason: 'Unknown actor' };
+        }
+        if (actor !== state.turn) {
+          return { ok: false as const, reason: 'Not your turn' };
+        }
+        if (action.type !== 'play' || typeof action.card !== 'string') {
+          return { ok: false as const, reason: `Unsupported action: ${action.type}` };
+        }
+        // Deliberately omits card-ownership check so previously played cards stay accepted
+        return { ok: true as const };
+      },
+    };
+
+    const failures = checkPlugin(staleHand, { games: 3 });
+    expect(failures.map((f) => f.code)).toContain('stale-accepted');
+  });
+
+  it('catches stale-accepted when validate accepts a previously legal action at terminal state', () => {
+    const terminalAccepting = cloneHighcard({
+      validate(state, action, actor, ctx) {
+        if (state.revealed && actor === state.players[0] && action.type === 'ready') {
+          return { ok: true };
+        }
+        return highcard.validate(state, action, actor, ctx);
+      },
+    });
+
+    const failures = checkPlugin(terminalAccepting, { games: 3 });
+    // The mid-game check raises the same code, so pin the terminal one by its message.
+    expect(failures.map((f) => `${f.code} ${f.message}`)).toContainEqual(
+      expect.stringContaining('stale-accepted terminal state'),
+    );
   });
 });
