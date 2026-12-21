@@ -21,11 +21,13 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - `pnpm dev:web`: run the Vite web app locally on port 5173.
 - `docker compose up --build`: run Postgres, server, and web behind nginx on `127.0.0.1:8080` (see [docs/RUNNING.md](docs/RUNNING.md)).
 - `pnpm verify:fast`: run typecheck, lint, format check, and unit tests in sequence (fail fast).
-- `pnpm e2e`: run Playwright end-to-end tests for `@party-games/web` (starts server + web app).
-- `pnpm verify`: run the full verification gate (currently aliases `pnpm verify:fast`; heavier tiers are added later).
+- `pnpm coverage`: run `vitest run --coverage` (`text-summary` reporter, no thresholds).
+- `pnpm e2e`: run Playwright end-to-end tests for `@party-games/web` (starts server + web app on ports 3101 and 4173).
+- `pnpm verify:full`: run `verify:fast`, contract suites with `FUZZ_GAMES=5000`, `coverage`, and `e2e` in order (prints per-tier status and `verify:full: PASS|FAIL|INCOMPLETE`, exiting 0, 1, or 2). `pnpm mutate` (~1h) and `pnpm smoke` (needs Docker) stay separate manual commands.
+- `pnpm verify`: run the CI verification gate (aliases `pnpm verify:fast`).
 - `pnpm smoke`: smoke-test the running Docker stack (`docker compose up -d --build` first). Required, together with the owner's manual QA, before any NAS update; agents never update the NAS themselves.
 - `pnpm guard`: inspect the git diff against `origin/develop` for potential test-weakening changes.
-- A Stop hook runs `pnpm verify:fast` automatically before allowing an agent to finish code changes (Claude Code: `.claude/settings.json`; Antigravity: `.agents/hooks.json`).
+- Local hooks only cover Claude Code and Antigravity (configured in `.claude/settings.json` and `.agents/hooks.json`; other tools and humans get none, and the Antigravity hooks miss edits made through shell commands), so CI is the gate. PostToolUse formats edited files; Stop runs `pnpm verify:fast`.
 
 ## Money rule
 

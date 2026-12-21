@@ -4,7 +4,7 @@ Closes #
 
 ## Verification
 
-<!-- Paste the pnpm verify verdict once it exists (#3). Explain any test change, skipped check, or guard finding. -->
+<!-- Paste the pnpm verify result (and verify:full if you ran it). Explain any test change, skipped check, or guard finding. -->
 
 ## Needs the owner?
 

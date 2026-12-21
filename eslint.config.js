@@ -10,6 +10,7 @@ export default tseslint.config(
       '.review-tmp/',
       '.stryker-tmp/',
       'reports/',
+      'coverage/',
       '**/playwright-report/**',
       '**/test-results/**',
       'apps/web/e2e/screenshots/**',
