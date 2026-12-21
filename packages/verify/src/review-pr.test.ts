@@ -6,6 +6,7 @@ import {
   getPromptFilePaths,
   MAX_DIFF_CHARS,
   parseVerdict,
+  reviewFooter,
   runReviewer,
 } from './review-pr.js';
 
@@ -60,6 +61,15 @@ describe('parseVerdict', () => {
     expect(parseVerdict('')).toBe('unknown');
     expect(parseVerdict('Looks mostly fine, needs review.')).toBe('unknown');
     expect(parseVerdict('VERDICT: maybe')).toBe('unknown');
+  });
+});
+
+describe('reviewFooter', () => {
+  it('names the writer: REVIEWER_NAME, else Gemini via AGY_RUN, else AI', () => {
+    expect(reviewFooter({ REVIEWER_NAME: 'Claude' })).toContain('Written by Claude,');
+    expect(reviewFooter({ AGY_RUN: '/x/agy-run.sh' })).toContain('Written by Gemini,');
+    expect(reviewFooter({})).toContain('Written by AI,');
+    expect(reviewFooter({})).toContain('not read by a human');
   });
 });
 

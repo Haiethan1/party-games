@@ -158,11 +158,17 @@ export function runReviewer(prompt: string, repoRoot: string, prNumber: string):
   }
 }
 
+/** Footer naming who wrote the review: REVIEWER_NAME, else Gemini when AGY_RUN is set, else AI. */
+export function reviewFooter(env: NodeJS.ProcessEnv = process.env): string {
+  const writer = env.REVIEWER_NAME?.trim() || (env.AGY_RUN ? 'Gemini' : 'AI');
+  return `🤖 Written by ${writer}, automated review, not read by a human`;
+}
+
 function postPrComment(prNumber: string, responseText: string): void {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'review-pr-'));
   const bodyFile = path.join(tmpDir, 'comment.md');
   try {
-    const body = `## Automated review\n\n${responseText.trim()}\n`;
+    const body = `## Automated review\n\n${responseText.trim()}\n\n${reviewFooter()}\n`;
     writeFileSync(bodyFile, body, 'utf8');
     execFileSync('gh', ['pr', 'comment', prNumber, '--body-file', bodyFile], {
       encoding: 'utf8',
