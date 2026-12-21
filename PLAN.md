@@ -7,7 +7,7 @@ Online versions of real-life party games (Challenge 24, 13, more later) for frie
 - One monorepo, one platform, many games as plugins.
 - Frontend: React + Vite + Tailwind + Motion. **Mobile-first** (most friends join from phones). UI quality is first-class: design tokens + minimal ui-kit exist before any game screen (phase 1); use ui-ux-pro-max / ui-styling skills.
 - Backend: Node + TypeScript, WebSocket (Socket.IO), server-authoritative. Hand-rolled rooms (not Colyseus) for learning.
-- Hosting: dev on the PC; production on the owner's NAS or a Raspberry Pi, undecided. Images multi-arch (amd64 + arm64). Publishing is by Cloudflare quick tunnel; play is guest-only (display name, no accounts, decided 2026-12-14).
+- Hosting: dev on the PC; production on the owner's NAS (decided in #17). Images multi-arch (amd64 + arm64). Publishing is by Cloudflare quick tunnel; play is guest-only (display name, no accounts, decided 2026-12-14).
 - **Points, not gambling.** Per lobby, zero-sum, gone when the lobby closes; no group leaderboard. The platform never handles money: no deposits, cashouts, payment integration, rake, or in-app dollar conversion. Friends may treat points as money off-site; the platform does not facilitate it. Adults, no public discovery. UI wording avoids casino/finance language (say "pool", not "ante/pot"; no "$"; no debt list, "who owes whom", or settle-up export). Short terms: points have no cash value. Not legal advice; see a lawyer before ever going public.
 
 ## Workflow
@@ -68,7 +68,7 @@ Goal: trust AI-written code without reading every line. `pnpm verify` is the gat
 4. **Per-lobby points:** settle() hook and running scores per lobby (#95), Pool for Challenge 24. (The group ledger and invite login built here were dropped for guest play, #111.)
 5. **Game 13:** Human-approved scenario tables, rules, bot players, card UI.
 6. **Split services:** lobby-api + game-server, Redis (room registry), write-ahead action log, rebuild rooms after pod crash.
-7. **Kubernetes:** k3d locally, then k3s on the Pi or NAS. Tailscale operator ingress, probes. HPA/PDB as exercises only (single node).
+7. **Kubernetes:** k3d locally, then k3s on the NAS. Tailscale operator ingress, probes. HPA/PDB as exercises only (single node).
 8. **GitOps / CI:** GitHub Actions -> GHCR (multi-arch) -> Argo CD/Flux, sealed-secrets/SOPS, cert-manager, OpenTofu.
 9. **Hardening:** k6 load tests, chaos (kill pods mid-game), replays, OIDC option.
 
@@ -80,4 +80,3 @@ Goal: trust AI-written code without reading every line. `pnpm verify` is the gat
 ## Open questions
 
 - 13 rule variant and payout rules (user decides later; plugin keeps them configurable).
-- NAS vs Pi for production (check NAS CPU arch and RAM).
