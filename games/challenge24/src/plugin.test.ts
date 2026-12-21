@@ -7,6 +7,7 @@ import { solve } from './solver.js';
 
 runContractSuite(challenge24, {
   playerCounts: [2, 3, 4],
+  partialLegalActions: true,
 });
 
 const ctxAt = (seed: string, step: number): Ctx => ({
