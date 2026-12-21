@@ -8,18 +8,19 @@ Both `CHANGE-ME` placeholders in [deploy/nas-compose.yaml](../deploy/nas-compose
 
 **Over SSH:**
 
-Connect with `ssh <user>@<nas>`. The SSH user has no home folder and Docker needs `sudo`, so create `<project-folder>` and make it writable for `<user>`:
+Connect with `ssh <user>@<nas>`. The SSH user has no home folder and Docker needs `sudo`, so pick a full (absolute) path for `<project-folder>`, create it, and make it writable for `<user>`:
 
 ```sh
 sudo mkdir -p <project-folder>
 sudo chown <user> <project-folder>
 ```
 
-On your PC (from the repo root), generate the password, replace both `CHANGE-ME` placeholders, and copy the file over with `scp -O`:
+On your PC (from the repo root), for a **first install only** (running this again makes a new password Postgres will not accept), generate the password, save it in a password manager, replace both `CHANGE-ME` settings, and copy the file over with `scp -O`:
 
 ```sh
 PASS=$(openssl rand -hex 32)
-sed "s/CHANGE-ME/$PASS/g" deploy/nas-compose.yaml > /tmp/nas-compose.yaml
+echo "$PASS"
+sed "s/: CHANGE-ME$/: $PASS/; s/:CHANGE-ME@/:$PASS@/" deploy/nas-compose.yaml > /tmp/nas-compose.yaml
 scp -O /tmp/nas-compose.yaml <user>@<nas>:<project-folder>/nas-compose.yaml
 rm /tmp/nas-compose.yaml
 ```
@@ -76,11 +77,11 @@ This leaves `tunnel` running, so the address stays.
 
 **In the Docker app:** pull the new images and recreate `server` and `web`, leaving `tunnel` running to keep the address.
 
-Games in progress come back after a restart; lobbies that have not started do not. The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to `latest`.
+Games in progress come back after a restart; lobbies that have not started do not. The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to the version tag (see [RELEASING.md](RELEASING.md)).
 
 ## Updating nas-compose.yaml
 
-If `deploy/nas-compose.yaml` itself changed, keep the old password (Postgres reads it only on first start).
+If `deploy/nas-compose.yaml` itself changed, keep the old password (Postgres reads it only on first start). If the `tunnel` service changed (for example, a `cloudflared` version bump), recreating it changes the public address.
 
 **Over SSH:**
 
@@ -97,7 +98,7 @@ If `<project-folder>` is not writable by `<user>`, run the `sudo chown` command 
 3. On the NAS in `<project-folder>`, read your existing password, put it into the new file, and check the diff:
    ```sh
    grep POSTGRES_PASSWORD nas-compose.yaml
-   sed -i 's/CHANGE-ME/<password>/g' nas-compose.yaml.new
+   sed -i 's/: CHANGE-ME$/: <password>/; s/:CHANGE-ME@/:<password>@/' nas-compose.yaml.new
    diff -u nas-compose.yaml nas-compose.yaml.new
    ```
    The diff should show only the repo's changes, so put back any local edit (such as `TAG`) it would drop.
@@ -112,7 +113,7 @@ If `<project-folder>` is not writable by `<user>`, run the `sudo chown` command 
 
 ## Backups
 
-Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH:
+Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH, run from `<project-folder>` (the redirect runs as `<user>`, who has no home folder):
 
 ```sh
 sudo docker exec party-games-postgres-1 pg_dump -U partygames partygames > backup-$(date +%F).sql
