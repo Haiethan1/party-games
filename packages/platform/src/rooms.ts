@@ -58,6 +58,7 @@ export interface GamePluginLike {
   readonly id: string;
   readonly minPlayers: number;
   readonly maxPlayers: number;
+  readonly validateConfig?: ((config: unknown) => void) | undefined;
   init(seed: string, config: never, players: PlayerId[]): unknown;
   validate(state: never, action: never, actor: PlayerId | 'system', ctx: Ctx): ValidationResult;
   apply(state: never, action: never, actor: PlayerId | 'system', ctx: Ctx): unknown;
@@ -226,6 +227,14 @@ function normalizeCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 function normalizeName(raw: string): string {
   if (typeof raw !== 'string') {
     throw new RoomError('invalid-name', 'Player name must be a string');
@@ -362,6 +371,21 @@ export class RoomManager {
     const plugin = this.registry[gameId];
     if (!plugin) {
       throw new RoomError('unknown-game', `Unknown game '${gameId}'`);
+    }
+
+    if (config !== undefined) {
+      if (!isPlainObject(config)) {
+        throw new RoomError('invalid-config', 'Room config must be a plain object');
+      }
+      if (!plugin.validateConfig) {
+        throw new RoomError('invalid-config', `'${gameId}' does not accept config`);
+      }
+      try {
+        plugin.validateConfig(config);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        throw new RoomError('invalid-config', message);
+      }
     }
 
     if (turnMs !== undefined) {

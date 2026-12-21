@@ -717,6 +717,76 @@ describe('Socket.IO room server', () => {
     clearSpy.mockRestore();
     setSpy.mockRestore();
   });
+
+  it('rejects invalid challenge24 config values and unknown keys with invalid-config', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    for (const config of [{ rounds: 1e9 }, { maxNumber: 14 }, { extra: 1 }]) {
+      const ack = await emitAck<AckError>(s1, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        config,
+      });
+      expect(ack.ok).toBe(false);
+      expect(ack.error.code).toBe('invalid-config');
+    }
+  });
+
+  it('rejects any thirteen config key with invalid-config and accepts empty object', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    const bad = await emitAck<AckError>(s1, 'room:create', {
+      gameId: 'thirteen',
+      name: 'Alice',
+      config: { knockoutMultiplier: 1000 },
+    });
+    expect(bad.ok).toBe(false);
+    expect(bad.error.code).toBe('invalid-config');
+
+    const empty = await emitAck<{ ok: true; code: string }>(s1, 'room:create', {
+      gameId: 'thirteen',
+      name: 'Alice',
+      config: {},
+    });
+    expect(empty.ok).toBe(true);
+  });
+
+  it('rejects non-plain-object room configs with invalid-config', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    for (const config of ['x', [], null]) {
+      const ack = await emitAck<AckError>(s1, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        config,
+      });
+      expect(ack.ok).toBe(false);
+      expect(ack.error.code).toBe('invalid-config');
+    }
+  });
+
+  it('accepts valid challenge24 room config', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const s1 = await connectClient(serverUrl(srv), []);
+    sockets.push(s1);
+
+    const okAck = await emitAck<{ ok: true; code: string }>(s1, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice',
+      config: { rounds: 2 },
+    });
+    expect(okAck.ok).toBe(true);
+  });
 });
 
 describe('a random tunnel address', () => {

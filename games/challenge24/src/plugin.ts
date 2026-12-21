@@ -50,7 +50,10 @@ export interface Challenge24View {
 }
 
 const DEFAULT_ROUNDS = 10;
+const MAX_ROUNDS = 100;
 const DEFAULT_MAX_NUMBER = 9;
+const MIN_MAX_NUMBER = 3;
+const MAX_MAX_NUMBER = 13;
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 8;
 
@@ -99,6 +102,40 @@ export const challenge24: GamePlugin<
   turnTimeout: true,
   minPlayers: MIN_PLAYERS,
   maxPlayers: MAX_PLAYERS,
+
+  validateConfig(config) {
+    // RoomManager has already checked this is a plain object.
+    const obj = config as Record<string, unknown>;
+    for (const key of Object.keys(obj)) {
+      if (key !== 'rounds' && key !== 'maxNumber') {
+        throw new RangeError(`Unknown challenge24 config key: ${key}`);
+      }
+    }
+    if (obj['rounds'] !== undefined) {
+      const rounds = obj['rounds'];
+      if (
+        typeof rounds !== 'number' ||
+        !Number.isInteger(rounds) ||
+        rounds < 1 ||
+        rounds > MAX_ROUNDS
+      ) {
+        throw new RangeError(`rounds must be an integer 1..${MAX_ROUNDS}, got ${String(rounds)}`);
+      }
+    }
+    if (obj['maxNumber'] !== undefined) {
+      const maxNumber = obj['maxNumber'];
+      if (
+        typeof maxNumber !== 'number' ||
+        !Number.isInteger(maxNumber) ||
+        maxNumber < MIN_MAX_NUMBER ||
+        maxNumber > MAX_MAX_NUMBER
+      ) {
+        throw new RangeError(
+          `maxNumber must be an integer ${MIN_MAX_NUMBER}..${MAX_MAX_NUMBER}, got ${String(maxNumber)}`,
+        );
+      }
+    }
+  },
 
   init(seed, config, players) {
     if (players.length < MIN_PLAYERS || players.length > MAX_PLAYERS) {

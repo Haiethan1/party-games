@@ -768,6 +768,14 @@ export const thirteen: GamePlugin<
   minPlayers: THIRTEEN_PLAYERS,
   maxPlayers: THIRTEEN_PLAYERS,
 
+  validateConfig(config) {
+    // RoomManager has already checked this is a plain object. The web client assumes default rules.
+    const keys = Object.keys(config as object);
+    if (keys.length > 0) {
+      throw new RangeError(`thirteen does not accept config keys: ${keys.join(', ')}`);
+    }
+  },
+
   init(seed, config, players) {
     validatePlayers(players);
     const resolved = resolveConfig(config);
