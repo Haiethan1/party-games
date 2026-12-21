@@ -35,6 +35,15 @@ it('links back to the room you have a seat in', () => {
   expect(link.getAttribute('href')).toBe('/r/ABCD');
 });
 
+it('links back to every stored room newest first and defaults name to newest seat', () => {
+  saveSeat({ seatToken: 't1', code: 'ABCD', name: 'Alice' });
+  saveSeat({ seatToken: 't2', code: 'WXYZ', name: 'Bob' });
+  renderHubPage();
+  const links = screen.getAllByRole('link', { name: /^Back to room / });
+  expect(links.map((el) => el.getAttribute('href'))).toEqual(['/r/WXYZ', '/r/ABCD']);
+  expect(screen.getByLabelText('Your name')).toHaveValue('Bob');
+});
+
 it('asks the server for a private room when the box is ticked', () => {
   emit.mockClear();
   renderHubPage();
