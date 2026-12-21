@@ -42,8 +42,9 @@ function loadScenario<T extends object>(
   assertAllowedKeys(parsed, ['topic', ...sections], filename);
   const record = parsed as Record<string, unknown>;
   for (const section of sections) {
-    if (!Array.isArray(record[section])) {
-      throw new Error(`Scenario file ${filename} missing array section "${section}"`);
+    const value = record[section];
+    if (!Array.isArray(value) || value.length === 0) {
+      throw new Error(`Scenario file ${filename} section "${section}" must be a non-empty array`);
     }
   }
   return parsed as T;
