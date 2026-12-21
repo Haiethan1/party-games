@@ -56,7 +56,7 @@ export function StagingTray({
       data-testid="staging-tray"
       data-stale={stale ? 'true' : 'false'}
       className={[
-        'flex flex-col gap-3 rounded-[16px] border p-3.5 transition-colors duration-150',
+        'flex flex-col justify-between gap-2 rounded-[16px] border p-3 transition-colors duration-150',
         stale
           ? 'border-[#ff6b81]/60 bg-[#ff6b81]/10'
           : hasCards
@@ -86,13 +86,13 @@ export function StagingTray({
       </div>
 
       {!hasCards ? (
-        <div className="flex min-h-[76px] items-center justify-center rounded-[12px] border border-dashed border-white/15 px-3 text-center text-xs sm:text-sm text-[#9aa3c7]">
+        <div className="flex min-h-[88px] items-center justify-center rounded-[12px] border border-dashed border-white/15 px-3 text-center text-xs sm:text-sm text-[#9aa3c7]">
           {emptyMessage}
         </div>
       ) : (
         <div
           className={[
-            'flex flex-wrap items-center gap-2 rounded-[12px] p-2',
+            'flex min-h-[88px] flex-wrap items-center gap-2 rounded-[12px] p-2',
             stale ? 'border border-dashed border-[#ff6b81]/50 bg-[#141726]/70 opacity-75' : '',
           ]
             .filter(Boolean)
@@ -104,16 +104,18 @@ export function StagingTray({
         </div>
       )}
 
-      {stale ? (
-        <p role="status" className="text-xs sm:text-sm font-medium text-[#ff9ead]">
-          Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
-          before submitting.
-        </p>
-      ) : statusMessage ? (
-        <p role="status" className="text-xs text-[#9aa3c7]">
-          {statusMessage}
-        </p>
-      ) : null}
+      <div className="flex min-h-[36px] items-center">
+        {stale ? (
+          <p role="status" className="text-xs font-medium leading-snug text-[#ff9ead]">
+            Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
+            before submitting.
+          </p>
+        ) : statusMessage ? (
+          <p role="status" className="text-xs leading-snug text-[#9aa3c7]">
+            {statusMessage}
+          </p>
+        ) : null}
+      </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {stale ? (

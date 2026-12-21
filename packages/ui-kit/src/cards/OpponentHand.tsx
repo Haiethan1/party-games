@@ -194,7 +194,7 @@ export function OpponentHand({
     const dims = LANDSCAPE_DIMS[size];
     const cardW = dims.width;
     const cardH = dims.height;
-    const maxHeight = 260;
+    const maxHeight = 180;
     const maxStep = size === 'sm' ? 16 : 11;
     const step =
       normalizedCount === 1

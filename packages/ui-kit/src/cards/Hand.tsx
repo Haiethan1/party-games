@@ -335,7 +335,7 @@ export function Hand({
       role="region"
       aria-label={label}
       data-testid="card-hand"
-      className={['flex w-full min-w-0 flex-col gap-3', className].filter(Boolean).join(' ')}
+      className={['flex w-full min-w-0 flex-col gap-2', className].filter(Boolean).join(' ')}
       {...props}
     >
       {showControls ? (
@@ -389,7 +389,7 @@ export function Hand({
           No cards in hand
         </div>
       ) : (
-        <div className="flex w-full justify-center pt-3 pb-1">
+        <div className="flex w-full justify-center pt-2 pb-0.5">
           <div
             data-testid="card-hand-track"
             className="relative touch-pan-y select-none"

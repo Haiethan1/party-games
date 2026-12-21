@@ -1,0 +1,355 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface LayoutSnapshot {
+  label: string;
+  handTop: number;
+  handBottom: number;
+  passTop: number;
+  playTop: number;
+  preMoveRowHeight: number;
+  trayTop: number;
+  trayHeight: number;
+  headerHeight: number;
+  tableTop: number;
+  docScrollHeight: number;
+  viewportHeight: number;
+  docOverflowX: boolean;
+}
+
+const SCREEN_STATES = [
+  {
+    label: 'bot-turn-empty-lead-first-play',
+    turnMs: 30_000,
+    turnLeftMs: 25_000,
+    currentTurn: 'p2',
+    lastPlay: null,
+    isFirstPlayOfGame: true,
+    selectedIds: [] as string[],
+    stagedCards: [] as string[],
+    transfers: [] as Array<{ from: string; to: string; amount: number; reason: 'breaker-on-2' }>,
+    version: 1,
+  },
+  {
+    label: 'my-turn-empty-lead-first-play',
+    turnMs: 30_000,
+    turnLeftMs: 25_000,
+    currentTurn: 'p1',
+    lastPlay: null,
+    isFirstPlayOfGame: true,
+    selectedIds: [] as string[],
+    stagedCards: [] as string[],
+    transfers: [] as Array<{ from: string; to: string; amount: number; reason: 'breaker-on-2' }>,
+    version: 2,
+  },
+  {
+    label: 'bot-turn-single-last-play',
+    turnMs: 30_000,
+    turnLeftMs: 20_000,
+    currentTurn: 'p3',
+    lastPlay: {
+      player: 'p2',
+      cards: ['4S'],
+      comboKind: 'single' as const,
+      length: 1,
+    },
+    isFirstPlayOfGame: false,
+    selectedIds: [] as string[],
+    stagedCards: [] as string[],
+    transfers: [] as Array<{ from: string; to: string; amount: number; reason: 'breaker-on-2' }>,
+    version: 3,
+  },
+  {
+    label: 'my-turn-long-prompt-pair-last-play',
+    turnMs: 30_000,
+    turnLeftMs: 18_000,
+    currentTurn: 'p1',
+    lastPlay: {
+      player: 'p4',
+      cards: ['9S', '9C', '9D'],
+      comboKind: 'triple' as const,
+      length: 3,
+    },
+    isFirstPlayOfGame: false,
+    selectedIds: [] as string[],
+    stagedCards: [] as string[],
+    transfers: [] as Array<{ from: string; to: string; amount: number; reason: 'breaker-on-2' }>,
+    version: 4,
+  },
+  {
+    label: 'bot-turn-with-breaker-bonus',
+    turnMs: 30_000,
+    turnLeftMs: 12_000,
+    currentTurn: 'p4',
+    lastPlay: {
+      player: 'p3',
+      cards: ['5S', '6C', '7D', '8H', '9S'],
+      comboKind: 'run' as const,
+      length: 5,
+    },
+    isFirstPlayOfGame: false,
+    selectedIds: [] as string[],
+    stagedCards: [] as string[],
+    transfers: [{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' as const }],
+    version: 5,
+  },
+];
+
+async function renderThirteenState(
+  page: Page,
+  state: (typeof SCREEN_STATES)[number],
+  init: boolean,
+): Promise<LayoutSnapshot> {
+  if (init) {
+    await page.goto('/');
+  }
+
+  return page.evaluate(
+    async ({ state: s, init: isInit }) => {
+      const win = window as unknown as {
+        __pgRoot?: { render: (node: import('react').ReactNode) => void };
+        __pgCreateElement?: typeof import('react').createElement;
+        __pgScreen?: typeof import('../src/thirteen/ThirteenScreen.js').ThirteenScreen;
+      };
+
+      if (isInit || !win.__pgRoot || !win.__pgCreateElement || !win.__pgScreen) {
+        const mainRes = await fetch('/src/main.tsx');
+        const screenRes = await fetch('/src/thirteen/ThirteenScreen.tsx');
+        const mainJs = await mainRes.text();
+        const screenJs = await screenRes.text();
+
+        const extractImport = (src: string, pattern: RegExp): string => {
+          const match = src.match(pattern);
+          if (!match?.[1]) {
+            throw new Error(`Unable to resolve module URL for ${pattern}`);
+          }
+          return match[1];
+        };
+
+        const reactUrl = extractImport(screenJs, /from\s+["']([^"']*\/react\.js[^"']*)["']/);
+        const reactDomUrl = extractImport(
+          mainJs,
+          /from\s+["']([^"']*react-dom_client\.js[^"']*)["']/,
+        );
+
+        const reactMod = (await import(/* @vite-ignore */ reactUrl)) as {
+          default?: typeof import('react');
+          createElement?: typeof import('react').createElement;
+        };
+        const reactDomMod = (await import(/* @vite-ignore */ reactDomUrl)) as {
+          default?: typeof import('react-dom/client');
+          createRoot?: typeof import('react-dom/client').createRoot;
+        };
+        const screenUrl = '/src/thirteen/ThirteenScreen.tsx';
+        const screenMod = (await import(/* @vite-ignore */ screenUrl)) as {
+          ThirteenScreen: typeof import('../src/thirteen/ThirteenScreen.js').ThirteenScreen;
+        };
+
+        const createElement = reactMod.default?.createElement ?? reactMod.createElement;
+        const createRoot = reactDomMod.default?.createRoot ?? reactDomMod.createRoot;
+        const rootEl = document.getElementById('root');
+        if (!createElement || !createRoot || !rootEl) {
+          throw new Error('Failed to initialize React root');
+        }
+
+        win.__pgCreateElement = createElement;
+        win.__pgScreen = screenMod.ThirteenScreen;
+        win.__pgRoot = createRoot(rootEl);
+      }
+
+      const h = win.__pgCreateElement!;
+      const room = {
+        code: 'ABCD',
+        gameId: 'thirteen',
+        host: 'p1',
+        started: true,
+        version: s.version,
+        turnMs: s.turnMs,
+        turnLeftMs: s.turnLeftMs,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false },
+          { id: 'p2', name: 'Bot 1', connected: true, isBot: true },
+          { id: 'p3', name: 'Bot 2', connected: true, isBot: true },
+          { id: 'p4', name: 'Christopher', connected: true, isBot: true },
+        ],
+      };
+
+      const view = {
+        players: ['p1', 'p2', 'p3', 'p4'],
+        hand: ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH', '2S'],
+        handCounts: { p1: 13, p2: 12, p3: 10, p4: 9 },
+        currentTurn: s.currentTurn,
+        trickLeader: s.lastPlay?.player ?? 'p1',
+        lastPlay: s.lastPlay,
+        passed: [],
+        finishedOrder: [],
+        knockedOut: [],
+        hasPlayed: { p1: true, p2: true, p3: true, p4: true },
+        isFirstPlayOfGame: s.isFirstPlayOfGame,
+        instantWins: {},
+        rankings: null,
+        transfers: s.transfers,
+        pointDeltas: null,
+        over: false,
+      };
+
+      // Mirror RoomPage's wrapper structure (single top bar + ThirteenScreen + footer)
+      win.__pgRoot!.render(
+        h(
+          'div',
+          null,
+          h(
+            'main',
+            {
+              className:
+                'mx-auto flex w-full flex-col gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2 max-w-5xl',
+            },
+            h(
+              'div',
+              { className: 'flex items-center justify-between gap-2' },
+              h(
+                'header',
+                { className: 'flex items-center' },
+                h(
+                  'a',
+                  {
+                    href: '/',
+                    className:
+                      'inline-flex min-h-[44px] items-center gap-2 px-1.5 -ml-1.5 font-display text-lg font-bold text-[#eef0ff]',
+                  },
+                  'Party Games',
+                ),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className:
+                    'inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-3.5 text-sm font-semibold text-[#eef0ff]',
+                },
+                'Quit to lobby',
+              ),
+            ),
+            h(win.__pgScreen!, {
+              room,
+              playerId: 'p1',
+              view,
+              version: s.version,
+              onAction: async () => ({ ok: true }),
+            }),
+          ),
+          h(
+            'footer',
+            { className: 'px-4 pb-2 text-center text-xs text-[#9aa3c7]' },
+            'Points are for fun only and have no cash value.',
+          ),
+        ),
+      );
+
+      // Wait for React commit, fade-in animation (initial mount), and ResizeObserver frames
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await new Promise((r) => setTimeout(r, isInit ? 320 : 120));
+
+      const screenEl = document.querySelector<HTMLElement>('[data-testid="thirteen-screen"]');
+      const headerEl = screenEl?.firstElementChild as HTMLElement | null;
+      const tableEl = document.querySelector<HTMLElement>('[data-testid="card-table"]');
+      const handEl = document.querySelector<HTMLElement>('[data-testid="card-hand"]');
+      const trayEl = document.querySelector<HTMLElement>('[data-testid="staging-tray"]');
+      const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Pass',
+      );
+      const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        /^Play/.test(b.textContent?.trim() ?? ''),
+      );
+      const preMoveRow = passBtn?.parentElement?.nextElementSibling as HTMLElement | null;
+
+      const handRect = handEl?.getBoundingClientRect();
+      const passRect = passBtn?.getBoundingClientRect();
+      const playRect = playBtn?.getBoundingClientRect();
+      const trayRect = trayEl?.getBoundingClientRect();
+      const headerRect = headerEl?.getBoundingClientRect();
+      const tableRect = tableEl?.getBoundingClientRect();
+
+      return {
+        label: s.label,
+        handTop: Math.round((handRect?.top ?? 0) + window.scrollY),
+        handBottom: Math.round((handRect?.bottom ?? 0) + window.scrollY),
+        passTop: Math.round((passRect?.top ?? 0) + window.scrollY),
+        playTop: Math.round((playRect?.top ?? 0) + window.scrollY),
+        preMoveRowHeight: Math.round(preMoveRow?.getBoundingClientRect().height ?? 0),
+        trayTop: Math.round((trayRect?.top ?? 0) + window.scrollY),
+        trayHeight: Math.round(trayRect?.height ?? 0),
+        headerHeight: Math.round(headerRect?.height ?? 0),
+        tableTop: Math.round((tableRect?.top ?? 0) + window.scrollY),
+        docScrollHeight: document.documentElement.scrollHeight,
+        viewportHeight: window.innerHeight,
+        docOverflowX: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    },
+    { state, init },
+  );
+}
+
+for (const viewport of [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`hand, action buttons, and staging tray keep fixed positions across turns at ${viewport.width}x${viewport.height}`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+
+    try {
+      const snapshots: LayoutSnapshot[] = [];
+      for (let i = 0; i < SCREEN_STATES.length; i++) {
+        snapshots.push(await renderThirteenState(page, SCREEN_STATES[i]!, i === 0));
+      }
+
+      const baseline = snapshots[0]!;
+      for (const snap of snapshots) {
+        expect(snap.docOverflowX, `${snap.label}: horizontal overflow`).toBe(false);
+        expect(snap.headerHeight, `${snap.label}: headerHeight`).toBe(baseline.headerHeight);
+        expect(snap.tableTop, `${snap.label}: tableTop`).toBe(baseline.tableTop);
+        expect(snap.handTop, `${snap.label}: handTop`).toBe(baseline.handTop);
+        expect(snap.handBottom, `${snap.label}: handBottom`).toBe(baseline.handBottom);
+        expect(snap.passTop, `${snap.label}: passTop`).toBe(baseline.passTop);
+        expect(snap.playTop, `${snap.label}: playTop`).toBe(baseline.playTop);
+        expect(snap.preMoveRowHeight, `${snap.label}: preMoveRowHeight`).toBe(
+          baseline.preMoveRowHeight,
+        );
+        expect(snap.trayTop, `${snap.label}: trayTop`).toBe(baseline.trayTop);
+        expect(snap.trayHeight, `${snap.label}: trayHeight`).toBe(baseline.trayHeight);
+
+        if (viewport.width === 1280 && viewport.height === 800) {
+          expect(
+            snap.docScrollHeight,
+            `${snap.label}: must fit 1280x800 without vertical scroll`,
+          ).toBeLessThanOrEqual(viewport.height);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const viewport of [
+  { width: 1920, height: 1080 },
+  { width: 2560, height: 1440 },
+]) {
+  test(`fits ${viewport.width}x${viewport.height} desktop without page scroll`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+
+    try {
+      const snap = await renderThirteenState(page, SCREEN_STATES[3]!, true);
+      expect(snap.docOverflowX).toBe(false);
+      expect(snap.docScrollHeight).toBeLessThanOrEqual(viewport.height);
+    } finally {
+      await context.close();
+    }
+  });
+}

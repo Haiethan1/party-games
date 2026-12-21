@@ -526,24 +526,28 @@ export function RoomPage() {
   };
 
   /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
-  const withCancelBar = (room: LobbyInfo, screen: ReactNode) => {
+  const renderCancelBar = (room: LobbyInfo) => {
     const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
     return (
-      <>
-        <div className="flex flex-wrap items-center justify-end gap-2 p-2 text-sm">
-          {gone.length > 0 ? (
-            <span role="status">
-              {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
-            </span>
-          ) : null}
-          <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
-            {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
-          </Button>
-        </div>
-        {screen}
-      </>
+      <div className="flex flex-wrap items-center justify-end gap-2 text-sm">
+        {gone.length > 0 ? (
+          <span role="status">
+            {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
+          </span>
+        ) : null}
+        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
+          {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
+        </Button>
+      </div>
     );
   };
+
+  const withCancelBar = (room: LobbyInfo, screen: ReactNode) => (
+    <>
+      {renderCancelBar(room)}
+      {screen}
+    </>
+  );
 
   const handleLeave = () => {
     clearReconnectRetryTimer();
@@ -566,16 +570,13 @@ export function RoomPage() {
           onBackToHub={handleLeave}
         />
       ) : (
-        withCancelBar(
-          room,
-          <ThirteenScreen
-            room={room}
-            playerId={selfId}
-            view={payload.view}
-            version={payload.version}
-            onAction={handleThirteenAction}
-          />,
-        )
+        <ThirteenScreen
+          room={room}
+          playerId={selfId}
+          view={payload.view}
+          version={payload.version}
+          onAction={handleThirteenAction}
+        />
       );
     }
 
@@ -616,8 +617,10 @@ export function RoomPage() {
   return (
     <main
       className={[
-        'mx-auto flex w-full flex-col gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-        isThirteenActive ? 'max-w-5xl' : 'max-w-xl',
+        'mx-auto flex w-full flex-col',
+        isThirteenActive
+          ? 'max-w-5xl gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
+          : 'max-w-xl gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
       ].join(' ')}
     >
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
@@ -637,7 +640,14 @@ export function RoomPage() {
         retryLabel="Retry"
         retrying={reconnectingSeat}
       />
-      <AppHeader compact />
+      {isThirteenActive && roomState ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <AppHeader compact />
+          {renderCancelBar(roomState)}
+        </div>
+      ) : (
+        <AppHeader compact />
+      )}
 
       {resolvingSeat && !roomState ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
