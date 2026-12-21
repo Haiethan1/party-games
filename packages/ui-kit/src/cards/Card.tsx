@@ -137,8 +137,8 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
     'relative inline-flex shrink-0 select-none text-left transition-all duration-150 ease-out',
     spec.box,
     isFaceDown
-      ? 'border border-[#ffcf4a]/35 bg-gradient-to-br from-[#342a73] to-[#1e1848] shadow-[0_6px_14px_rgba(5,7,15,0.5)]'
-      : 'border border-[#d5daeb] bg-gradient-to-b from-[#ffffff] to-[#eef1f9] shadow-[0_6px_16px_rgba(5,7,15,0.45)]',
+      ? 'border border-[#ffcf4a]/35 bg-[#1e1848] bg-gradient-to-br from-[#342a73] to-[#1e1848] shadow-[0_6px_14px_rgba(5,7,15,0.5)]'
+      : 'border border-[#d5daeb] bg-[#ffffff] bg-gradient-to-b from-[#ffffff] to-[#eef1f9] shadow-[0_6px_16px_rgba(5,7,15,0.45)]',
     selected
       ? '-translate-y-2.5 ring-2 ring-[#ffcf4a] border-[#ffcf4a] shadow-[0_12px_26px_rgba(255,207,74,0.28)]'
       : '',
