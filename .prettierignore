@@ -5,3 +5,4 @@ dist
 .review-tmp/
 .stryker-tmp/
 reports/
+coverage/

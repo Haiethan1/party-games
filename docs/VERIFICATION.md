@@ -1,70 +1,45 @@
-# Verification loop design
+# Verification loop
 
-Goal: be able to trust AI-written code and builds without reading every line, with a human approving only the things that need human judgment.
+Goal: catch bugs, leaks, and regressions automatically so human review focuses on game rules, UX, and high-blast-radius changes.
 
-Grounding: this follows what Anthropic has published (Claude Code best practices; engineering posts on long-running agent harnesses). Two ideas carry most of the weight: (1) give the agent a runnable check so it knows when it is done, and (2) separate the agent that generates from the agent that evaluates, because self-evaluation tends toward confident praise. Anthropic's internal setup isn't public, so don't assume more than that. Verify the details against the original posts before relying on them.
+## Inner loop (local, agent/developer)
 
-## Three loops, plus a learning loop
+- **Write the failing test or invariant first** (`AGENTS.md`); never weaken, skip, or delete a test to get green.
+- `pnpm verify:fast`: runs `typecheck`, `lint`, `format:check`, and `vitest run` (unit tests, `apps/server` WebSocket/reconnect tests, game scenario tests, `packages/verify/src/canary.test.ts`, and plugin contract suites at default `FUZZ_GAMES=200`).
+- **Local hooks** only cover Claude Code (`.claude/settings.json`) and Antigravity (`.agents/hooks.json`); other tools and humans get none:
+  - `PostToolUse` (`scripts/hooks/post-edit-format.mjs`): runs Prettier only (no typecheck).
+  - `Stop` (`scripts/hooks/stop-verify.mjs`): runs `pnpm -s verify:fast` and blocks up to 8 times unless the final line starts with `NEEDS-OWNER:`. Antigravity's Stop hook inspects transcript tool calls and misses edits made through shell commands.
 
-```
-INNER (agent, minutes)      write check first -> implement -> verify:fast -> fix -> repeat
-MIDDLE (per PR, CI)         verify:full + independent reviewer agent -> findings -> fix
-OUTER (human, async)        approval queue for judgment calls -> approve / deny / comment
-LEARNING (after any fail)   failure -> regression test | new invariant | written lesson (human-approved)
-```
+## Full local suite & manual checks
 
-### Inner loop: the agent checks itself
+- `pnpm verify:full` (`packages/verify/src/verify-full.ts`): runs all 4 tiers in order even if an earlier one fails, printing one line per tier and `verify:full: PASS|FAIL|INCOMPLETE` (exit `0`, `1`, or `2` when a tier could not run, e.g. port 3101/4173 in use or Chromium missing):
+  1. `pnpm verify:fast`
+  2. Contract suites (`runContractSuite` files) with `FUZZ_GAMES=5000`
+  3. `pnpm coverage` (`vitest run --coverage`, `text-summary` reporter, no thresholds)
+  4. `pnpm e2e` (Playwright Chromium; no screenshot-diff or accessibility checks)
+- Separate manual commands (not in `verify:full` or CI):
+  - `pnpm mutate`: Stryker mutation testing on `games/challenge24` and `games/thirteen` (~1h; see [MUTATION.md](MUTATION.md)).
+  - `pnpm smoke`: Socket.IO smoke check against a running Docker stack (`docker compose up -d --build` first).
 
-- `pnpm verify:fast` (types, lint, unit, contract suite, a few hundred fuzz games): target under 60 seconds.
-- A Claude Code **Stop hook** runs it and refuses to let the agent finish while it is red (Claude Code stops blocking after 8 consecutive blocks, so an impossible check can't loop forever). A PostToolUse hook does format + typecheck after edits. Antigravity runs the same two scripts from `.agents/hooks.json`.
-- Rule for agents (in the repo's CLAUDE.md): write the failing test or invariant first; never weaken, skip or delete a test to get green; stuck after 3 attempts means stop and report.
-- Long tasks use a progress file and a feature list (JSON, agent may flip only `passes`), so a fresh session can pick up cold.
+## Middle loop (CI and local review)
 
-### Middle loop: CI and an independent reviewer
+- **CI (`.github/workflows/`):**
+  - `ci.yml`: `build-and-test` runs `scripts/test-check-naming.sh` and `pnpm verify` (which aliases `pnpm verify:fast`, not `verify:full`); `e2e` runs `pnpm e2e`; `images` builds Docker images and runs a Compose smoke test; `test-guard` runs `pnpm guard --ci` on PRs and warns only (never fails the build). `build-and-test` also writes a coverage summary to the job summary; there is no threshold, so a coverage drop does not fail CI.
+  - `naming.yml` & `linked-issue.yml`: enforce `PG-<issue>` branch/commit names and `Closes #<issue>`.
+  - `protected-paths.yml`: runs `packages/verify/src/protected-paths.ts --label <pr>` to apply `needs-human` and comment (label-only; `.github/CODEOWNERS` mirrors `.github/protected-paths.txt`).
+- **Reviewer (`pnpm review-pr <n>`):** run **locally by the owner** via `REVIEWER_CMD` (or `AGY_RUN`) using `REVIEW.md` and posted as a PR comment. Automated reviewer runs in CI are **not built**.
 
-- `pnpm verify:full`: everything in fast, plus 5,000+ fuzz games, mutation testing on rules code, WebSocket integration with reconnects, Playwright phone + desktop screenshots, accessibility checks.
-- CI also fails on: deleted or skipped tests, coverage dropping, edits to protected paths without code-owner approval.
-- **Reviewer agent** (a different agent, fresh context, read-only, never the author): reads the diff and the code it touches against a written rubric (hidden-info leaks, ledger zero-sum, determinism, scope creep, did the tests actually assert something). Posts findings as PR comments. The author agent fixes and re-runs.
-- Rubric lives in the repo (REVIEW.md) so it improves over time.
+## Outer loop & learning
 
-### Outer loop: human in the loop, asynchronous
+- **Human judgment calls:** game-rule scenarios (`games/*/scenarios/`), protected paths (`.github/protected-paths.txt`), UI feel, plugin-contract changes, and new dependencies.
+- **Fuzz regressions:** `packages/verify/src/regressions.ts` saves failing `FUZZ_GAMES` game numbers to `packages/verify/regressions/<plugin>.json` (created on first failure) for permanent replay.
+- **Not built:** `docs/LESSONS.md` learning loop, visual screenshot-diff / accessibility checks in `verify:full`, CI mutation testing, CI coverage-drop gating, and automated verification metrics.
 
-You are not a gate on every PR. You are the gate on judgment calls:
+## Rollout status
 
-| Needs you                                                                                                             | Why                                                                              |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Scenario tables for game rules (13, 24)                                                                               | You are the source of truth for how the game is played; the AI can't verify this |
-| Anything in protected paths (CODEOWNERS): scenario tables, ledger/settle code, hidden-info filtering, auth, CI config | High blast radius                                                                |
-| UI look and feel (screenshots attached to the PR)                                                                     | Taste can't be tested                                                            |
-| Plugin-contract changes, new dependencies                                                                             | Long-term cost                                                                   |
-| Reviewer agent flagged something it can't resolve                                                                     | Disagreement between agents                                                      |
-
-Everything else (green verify + reviewer pass + not in a protected path) can auto-merge once you trust the loop; start with approving everything, then relax per category as the metrics earn it. Mechanism: GitHub PR with a `needs-human` label and a short summary written by the agent (what changed, evidence it works, what it's unsure about). Approve, deny, or comment from your phone; a push notification pings you when something is waiting.
-
-### Learning loop: errors become durable knowledge
-
-Every red verify, reviewer finding, or human denial gets triaged into exactly one of:
-
-1. **Regression test:** a real bug becomes a permanent test. Fuzz failures save their seed to `packages/verify/regressions/`, so the exact game replays forever.
-2. **New invariant or lint rule:** if the mistake could recur in other places (e.g. a card ID leaked in a log), encode it as a check in the contract suite.
-3. **Written lesson:** conventions and gotchas go in `docs/LESSONS.md` as: the fact, the evidence (test, seed, PR link), why it matters, how to apply. Short ones are promoted into CLAUDE.md.
-
-The agent proposes the lesson as a PR; **you approve it**, so wrong "facts" don't get baked in. Lessons without evidence are rejected. Periodically prune stale ones.
-
-## Who verifies the verifier
-
-- **Mutation testing** (Stryker): mutate the rules code; if tests still pass, the tests are weak.
-- **Canary bugs:** a meta-test deliberately injects known bugs (leak a hand, break zero-sum, break determinism) and asserts verify goes red. If it doesn't, the harness is broken.
-- **Independence:** game-rule truth comes from your approved scenario tables, not from AI-written tests.
-- **Metrics (tracked, even in a text file at first):** bugs found after merge ("escaped"), flaky test rate, mutation score, verify runtime, share of PRs the reviewer caught something real in.
-
-## Rollout
-
-| Step | When            | What                                                                             |
-| ---- | --------------- | -------------------------------------------------------------------------------- |
-| V0   | Phase 1 start   | `verify:fast`, CLAUDE.md rules, Stop + PostToolUse hooks, CI running verify:full |
-| V1   | Phase 1         | Reviewer agent on PRs, CODEOWNERS + protected paths, `needs-human` flow          |
-| V2   | First game done | Regression corpus + LESSONS.md loop                                              |
-| V3   | Phase 4-5       | Mutation testing in CI, canary bugs, metrics                                     |
-
-Anything in V0 must exist before the first game rule is written.
+| Step | Status            | Notes                                                                                                                                                |
+| ---- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V0   | Done (local & CI) | `verify:fast`, `AGENTS.md` rules, Stop + format-only PostToolUse hooks, local `verify:full` script; CI runs `pnpm verify` + `e2e`, not `verify:full` |
+| V1   | Partial           | `CODEOWNERS` + `needs-human` labeler done (label-only); `pnpm review-pr` works locally; automated CI reviewer **not built**                          |
+| V2   | Partial           | `regressions.ts` replay helper done; `docs/LESSONS.md` loop **not built**                                                                            |
+| V3   | Partial           | `canary.test.ts` done; `pnpm mutate` works locally; CI mutation, screenshot-diff/a11y checks, coverage gate, and metrics **not built**               |

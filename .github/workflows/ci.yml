@@ -26,6 +26,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: pnpm verify
         run: pnpm verify
+      # Report only: no threshold, so a drop is visible but never blocks.
+      - name: Coverage report
+        shell: bash # pipefail, so a failed run is not hidden by tee
+        run: |
+          pnpm -s coverage | tee coverage.txt
+          { echo '### Test coverage'; echo '```'; sed -n '/Coverage summary/,$p' coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   # Test-weakening guard (packages/verify): flags removed assertions, new skips, deleted tests, snapshot changes.
   # Warns only; a reviewer decides whether each finding is intended.
