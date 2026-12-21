@@ -96,6 +96,7 @@ export const challenge24: GamePlugin<
   Challenge24Config
 > = {
   id: 'challenge24',
+  turnTimeout: true,
   minPlayers: MIN_PLAYERS,
   maxPlayers: MAX_PLAYERS,
 

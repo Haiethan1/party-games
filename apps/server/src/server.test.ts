@@ -915,4 +915,44 @@ describe('turn timer', () => {
       await srv.close();
     }
   }, 15_000);
+
+  it('ends an unsolved challenge24 hand when the timer expires and carries the pool', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = serverUrl(srv);
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    const annViews: ViewEvent[] = [];
+    ann!.on('game:view', (payload: ViewEvent) => annViews.push(payload));
+
+    try {
+      const created = await ask<{
+        ok: boolean;
+        code?: string;
+        error?: { code: string; message: string };
+      }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        turnSeconds: 5,
+      });
+      expect(created).toEqual(expect.objectContaining({ ok: true }));
+      const code = created.code!;
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      await ask(ann, 'room:start', {});
+      await waitForCondition(() => annViews.some((v) => v.version === 0));
+      const initialView = annViews.find((v) => v.version === 0)!.view;
+      expect(initialView.round).toBe(0);
+      expect(initialView.pool).toBe(2);
+
+      await waitForCondition(() => annViews.some((v) => v.version === 1), 8000);
+      const nextView = annViews.find((v) => v.version === 1)!.view;
+      expect(nextView.round).toBe(initialView.round + 1);
+      expect(nextView.wins).toEqual(initialView.wins);
+      expect(nextView.pool).toBe(2 * 2);
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  }, 15_000);
 });

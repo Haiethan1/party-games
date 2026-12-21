@@ -52,7 +52,19 @@ it('asks the server for a private room when the box is ticked', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
   expect(emit).toHaveBeenCalledWith(
     'room:create',
-    { gameId: 'challenge24', name: 'Alice', private: true },
+    { gameId: 'challenge24', name: 'Alice', private: true, turnSeconds: 120 },
+    expect.any(Function),
+  );
+});
+
+it('always sends default turnSeconds for Challenge 24 even for public rooms', () => {
+  emit.mockClear();
+  renderHubPage();
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+  expect(emit).toHaveBeenCalledWith(
+    'room:create',
+    { gameId: 'challenge24', name: 'Alice', private: false, turnSeconds: 120 },
     expect.any(Function),
   );
 });
