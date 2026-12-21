@@ -9,6 +9,7 @@ import {
   CopyIcon,
   Panel,
   PlayerChip,
+  ShareIcon,
   TextField,
 } from '@party-games/ui-kit';
 
@@ -68,13 +69,15 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const isPrivate = Boolean(room.password);
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const shareUrl = `${window.location.origin}/r/${room.code}${room.password ? `#${room.password}` : ''}`;
   const { label, minPlayers, maxPlayers, supportsBots } = getLobbyLimits(room.gameId);
   const isHost = room.host === playerId;
   const canStart = room.players.length >= minPlayers;
   const isFull = room.players.length >= maxPlayers;
 
-  const handleCopyInvite = async () => {
+  const copyInvite = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
     } catch {
@@ -88,6 +91,25 @@ export function LobbyView({
     window.setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleInvite = async () => {
+    if (canShare) {
+      try {
+        await navigator.share({
+          title: `Join ${label} on Party Games`,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        const isAbortError =
+          typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError';
+        if (isAbortError) {
+          return;
+        }
+      }
+    }
+    await copyInvite();
+  };
+
   return (
     <div className="flex flex-col gap-4 pg-animate-fade-in">
       <Panel variant="elevated" className="flex flex-col gap-4">
@@ -98,7 +120,9 @@ export function LobbyView({
               Game Lobby
             </h1>
             <p className="mt-1 text-sm text-[#9aa3c7]">
-              Share the room code so friends can hop in.
+              {isPrivate
+                ? 'Private room — friends can join by invite link only.'
+                : 'Share the room code so friends can hop in.'}
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={onLeave}>
@@ -122,11 +146,17 @@ export function LobbyView({
           <Button
             variant="secondary"
             size="md"
-            onClick={() => void handleCopyInvite()}
+            onClick={() => void handleInvite()}
             className="shrink-0"
           >
-            {copied ? <CheckIcon size={18} className="text-[#35c48b]" /> : <CopyIcon size={18} />}
-            <span>{copied ? 'Copied link' : 'Copy invite link'}</span>
+            {copied ? (
+              <CheckIcon size={18} className="text-[#35c48b]" />
+            ) : canShare ? (
+              <ShareIcon size={18} />
+            ) : (
+              <CopyIcon size={18} />
+            )}
+            <span>{copied ? 'Copied link' : canShare ? 'Share invite' : 'Copy invite link'}</span>
           </Button>
         </div>
 

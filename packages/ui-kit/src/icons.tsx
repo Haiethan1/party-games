@@ -39,6 +39,17 @@ export function CopyIcon({ size = 18, ...props }: IconProps) {
   );
 }
 
+/** Share-sheet / export icon. */
+export function ShareIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="M12 3v12" />
+      <path d="m7 8 5-5 5 5" />
+      <path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" />
+    </svg>
+  );
+}
+
 /** Checkmark icon. */
 export function CheckIcon({ size = 18, ...props }: IconProps) {
   return (
