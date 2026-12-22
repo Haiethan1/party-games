@@ -28,6 +28,15 @@ it('shows the name, create and join controls straight away', () => {
   expect(screen.getByRole('button', { name: 'Join room' })).toBeInTheDocument();
 });
 
+it('shows why you were sent home', () => {
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/', state: { notice: 'You were removed.' } }]}>
+      <HubPage />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('You were removed.');
+});
+
 it('links back to the room you have a seat in', () => {
   saveSeat({ seatToken: 't', code: 'ABCD', name: 'Alice' });
   renderHubPage();

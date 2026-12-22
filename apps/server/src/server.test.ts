@@ -889,15 +889,40 @@ describe('kicking a player', () => {
         name: 'Ann',
       });
       await ask(ben, 'room:join', { code, name: 'Ben' });
-      const sentHome = new Promise<void>((resolve) => ben!.once('room:left', () => resolve()));
+      const sentHome = new Promise<unknown>((resolve) => ben!.once('room:left', resolve));
       const denied = await ask<{ ok: boolean }>(ben, 'room:kick', { playerId: 'p1' });
       expect(denied.ok).toBe(false);
       expect(await ask(ann, 'room:kick', { playerId: 'p2' })).toEqual({ ok: true });
-      await sentHome;
+      expect(await sentHome).toEqual({ code, reason: 'kicked' });
       expect(srv.manager.lobbyInfo(code).players).toHaveLength(1);
     } finally {
       ann!.close();
       ben!.close();
+      await srv.close();
+    }
+  });
+});
+
+describe('leaving from another tab', () => {
+  it('sends the other tab home without a reason', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [tabA, tabB] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof tabA, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const { code, seatToken } = await ask<{ code: string; seatToken: string }>(
+        tabA,
+        'room:create',
+        { gameId: 'challenge24', name: 'Ann' },
+      );
+      await ask(tabB, 'room:reconnect', { seatToken });
+      const sentHome = new Promise<unknown>((resolve) => tabB!.once('room:left', resolve));
+      await ask(tabA, 'room:leave', {});
+      expect(await sentHome).toEqual({ code });
+    } finally {
+      tabA!.close();
+      tabB!.close();
       await srv.close();
     }
   });

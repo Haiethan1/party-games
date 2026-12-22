@@ -392,12 +392,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       .filter(([, b]) => b.code === code && b.playerId === playerId)
       .map(([socketId]) => socketId);
 
-  const unbindSeat = (code: string, playerId: string): void => {
+  const unbindSeat = (code: string, playerId: string, reason?: 'kicked'): void => {
     for (const socketId of socketsOfSeat(code, playerId)) {
       bindings.delete(socketId);
       const other = io.sockets.sockets.get(socketId);
       void other?.leave(`room:${code}`);
-      other?.emit('room:left', { code });
+      other?.emit('room:left', { code, reason });
     }
   };
 
@@ -614,7 +614,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('not-in-room', 'Socket is not in a room');
         }
         manager.kick(binding.code, binding.playerId, target);
-        unbindSeat(binding.code, target); // sends every tab of the kicked seat home
+        unbindSeat(binding.code, target, 'kicked'); // sends every tab of the kicked seat home
         emitRoomUpdate(binding.code);
         syncConnectedPlayers();
         logger.info('room.kicked', { code: binding.code, playerId: binding.playerId, target });

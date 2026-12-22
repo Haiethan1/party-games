@@ -78,7 +78,18 @@ export function formatServerError(error: { code: string; message: string }): str
       return 'That name is already taken in this room.';
     case 'room-full':
       return 'This room is full.';
-    default:
+    // These messages are written for players. Anything else may be raw server text.
+    case 'invalid':
+    case 'over':
+    case 'not-started':
+    case 'not-host':
+    case 'not-enough-players':
+    case 'invalid-name':
+    case 'invalid-config':
+    case 'server-full':
+    case 'timeout':
       return error.message;
+    default:
+      return 'Something went wrong. Please try again.';
   }
 }
