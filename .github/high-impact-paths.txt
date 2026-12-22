@@ -1,0 +1,31 @@
+# High-impact paths: logins and seat tokens, secrets, stored data, releases/deployment.
+# A PR touching one needs both reviews. Same format as protected-paths.txt.
+# One glob per line; ** crosses '/', * does not.
+
+# Seat tokens, room passwords, client ids, rate limits
+packages/platform/src/rooms.ts
+packages/platform/src/rateLimit.ts
+apps/server/src/server.ts
+apps/web/src/lib/storage.ts
+apps/web/src/pages/HubPage.tsx
+apps/web/src/pages/RoomPage.tsx
+apps/web/src/components/LobbyView.tsx
+
+# Secrets
+apps/server/src/main.ts
+apps/server/src/log.ts
+.env.example
+.gitignore
+.dockerignore
+
+# Stored data: database, migrations, game log
+packages/platform/src/gameLog.ts
+packages/platform/src/ledger/**
+
+# Releases and deployment
+.github/workflows/ci.yml
+.github/rulesets/**
+Dockerfile
+compose.yaml
+deploy/**
+scripts/tunnel.mjs
