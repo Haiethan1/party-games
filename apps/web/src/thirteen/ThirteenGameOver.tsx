@@ -157,7 +157,11 @@ export function ThirteenGameOver({
                 {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
               </span>
             </summary>
-            <ol className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-[#9aa3c7] marker:font-mono marker:text-xs marker:text-[#9aa3c7]">
+            <ol
+              tabIndex={0}
+              aria-label="Moves in order"
+              className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-[#9aa3c7] marker:font-mono marker:text-xs marker:text-[#9aa3c7]"
+            >
               {view.history.map((entry, idx) => (
                 <HistoryRow key={idx} entry={entry} nameOf={nameOf} />
               ))}

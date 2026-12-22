@@ -616,6 +616,10 @@ describe('Socket.IO room server', () => {
     });
     expect(rejoinAck.ok).toBe(true);
     await waitForCondition(() => rejoinedViews.length >= 1);
+    // Only an instant win leaves the history empty.
+    expect(finalPayload.view.history.length > 0).toBe(
+      Object.keys(finalPayload.view.instantWins).length === 0,
+    );
     expect(rejoinedViews[rejoinedViews.length - 1]!.view.history).toEqual(
       finalPayload.view.history,
     );
@@ -637,7 +641,7 @@ describe('Socket.IO room server', () => {
     const alice = await connectClient(url, captured);
     sockets.push(alice);
 
-    const created = await emitAck<{ ok: true; code: string; playerId: string; seatToken: string }>(
+    const created = await emitAck<{ ok: true; code: string; playerId: string }>(
       alice,
       'room:create',
       { gameId: 'thirteen', name: 'Alice' },
