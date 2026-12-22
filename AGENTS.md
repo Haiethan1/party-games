@@ -49,6 +49,6 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
 - Agents must never apply a `human-approved` label.
 - Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (only with all checks green, and where the rules above allow), and never merge or approve a contributor's PR.
-- Owner-side, before merging any PR: run `pnpm review-pr <n>` and fix all findings until it outputs `VERDICT: ok`. It needs `REVIEWER_CMD` (a command that reads the prompt on stdin and prints the review). Contributors skip it: run `pnpm verify` and open the PR for the owner to review.
+- Owner-side, before merging any PR: it is reviewed against `REVIEW.md` and fixed until the review ends with `VERDICT: ok`. Contributors skip this: run `pnpm verify` and open the PR for the owner to review.
 - Never commit personal setup (tool names you alone use, home-folder paths, tokens). Put it in `CLAUDE.local.md` or another `*.local.*` file.
 - Never merge a PR whose reviewer verdict is `changes needed` or `unknown`.

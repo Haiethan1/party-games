@@ -2,7 +2,6 @@ pnpm-lock.yaml
 node_modules
 dist
 .github/rulesets/*.json
-.review-tmp/
 .stryker-tmp/
 reports/
 coverage/

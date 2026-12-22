@@ -19,7 +19,6 @@
 
 - The repo owner approves every PR and either merges it or lets you merge after approval.
 - PRs touching paths in [.github/protected-paths.txt](.github/protected-paths.txt) automatically get the `needs-human` label for human review.
-- `pnpm review-pr` is an owner-side review tool; contributors do not need to run it.
 
 ## Money rule
 

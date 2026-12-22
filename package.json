@@ -21,8 +21,7 @@
     "verify": "pnpm verify:fast",
     "tunnel": "node scripts/tunnel.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "guard": "tsx packages/verify/src/test-weakening.ts",
-    "review-pr": "tsx packages/verify/src/review-pr.ts"
+    "guard": "tsx packages/verify/src/test-weakening.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
