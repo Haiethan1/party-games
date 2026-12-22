@@ -4,7 +4,6 @@ dist
 .env
 deploy/k8s/**/.env.secret
 *.log
-.review-tmp/
 apps/web/e2e/screenshots
 playwright-report
 apps/web/playwright-report

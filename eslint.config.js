@@ -7,7 +7,6 @@ export default tseslint.config(
       '**/node_modules/**',
       '**/dist/**',
       'pnpm-lock.yaml',
-      '.review-tmp/',
       '.stryker-tmp/',
       'reports/',
       'coverage/',

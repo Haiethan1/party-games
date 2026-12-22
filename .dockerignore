@@ -12,5 +12,4 @@ test-results
 **/test-results
 playwright-report
 **/playwright-report
-.review-tmp
 *.log

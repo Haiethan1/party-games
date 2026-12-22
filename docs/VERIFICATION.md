@@ -27,7 +27,7 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
   - `ci.yml`: `build-and-test` runs `scripts/test-check-naming.sh` and `pnpm verify` (which aliases `pnpm verify:fast`, not `verify:full`); `e2e` runs `pnpm e2e`; `images` builds Docker images and runs a Compose smoke test; `test-guard` runs `pnpm guard --ci` on PRs and warns only (never fails the build). `build-and-test` also writes a coverage summary to the job summary; there is no threshold, so a coverage drop does not fail CI.
   - `naming.yml` & `linked-issue.yml`: enforce `PG-<issue>` branch/commit names and `Closes #<issue>`.
   - `protected-paths.yml`: runs `packages/verify/src/protected-paths.ts --label <pr>` to apply `needs-human` and comment (label-only; `.github/CODEOWNERS` mirrors `.github/protected-paths.txt`).
-- **Reviewer (`pnpm review-pr <n>`):** run **locally by the owner** via `REVIEWER_CMD` (or `AGY_RUN`) using `REVIEW.md` and posted as a PR comment. Automated reviewer runs in CI are **not built**.
+- **Reviewer:** reviews follow `REVIEW.md` and end with a `VERDICT:` line. The owner runs them with their own tooling; the repo ships no review script. Automated reviewer runs in CI are **not built**.
 
 ## Outer loop & learning
 
@@ -40,6 +40,6 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
 | Step | Status            | Notes                                                                                                                                                |
 | ---- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | V0   | Done (local & CI) | `verify:fast`, `AGENTS.md` rules, Stop + format-only PostToolUse hooks, local `verify:full` script; CI runs `pnpm verify` + `e2e`, not `verify:full` |
-| V1   | Partial           | `CODEOWNERS` + `needs-human` labeler done (label-only); `pnpm review-pr` works locally; automated CI reviewer **not built**                          |
+| V1   | Partial           | `CODEOWNERS` + `needs-human` labeler done (label-only); `REVIEW.md` rubric done; automated CI reviewer **not built**                                 |
 | V2   | Partial           | `regressions.ts` replay helper done; `docs/LESSONS.md` loop **not built**                                                                            |
 | V3   | Partial           | `canary.test.ts` done; `pnpm mutate` works locally; CI mutation, screenshot-diff/a11y checks, coverage gate, and metrics **not built**               |

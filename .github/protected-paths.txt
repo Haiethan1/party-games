@@ -13,8 +13,6 @@ packages/verify/src/analyze.ts
 packages/verify/src/test-weakening.ts
 packages/verify/src/protected-paths.ts
 packages/verify/src/protected-paths.test.ts
-packages/verify/src/review-pr.ts
-packages/verify/src/review-pr.test.ts
 REVIEW.md
 
 # Game rules truth and high-blast-radius platform code
@@ -22,3 +20,5 @@ games/*/scenarios/**
 packages/platform/src/ledger/**
 packages/platform/src/auth/**
 packages/platform/src/views/**
+AGENTS.md
+CLAUDE.md
