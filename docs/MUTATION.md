@@ -1,6 +1,6 @@
 # Mutation testing
 
-`pnpm mutate` breaks the game rules in small ways and checks that a test notices. It uses 2 workers and took 56 minutes on an 8-core-class PC; the HTML report lands in `reports/mutation/`.
+`pnpm mutate` breaks the game rules (`games/*/src`) in small ways and checks that a test notices. It uses 2 workers and took 56 minutes on an 8-core-class PC; the HTML report lands in `reports/mutation/`.
 
 **Commit first.** It edits files in place and restores them at the end. If you interrupt it, run `git restore .` and delete `.stryker-tmp/` and `stryker-setup-*.js`.
 
