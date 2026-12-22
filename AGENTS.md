@@ -11,7 +11,7 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - **Commits:** subject starts with the same `PG-<issue>` (e.g. `PG-12: Add reconnect tokens`).
 - **PR into `develop`** closes its issue: `Closes #N` in the description. Merging `develop` into `main` is a release (see docs/RELEASING.md).
 - CI enforces all of this (`branch-and-commit-names`, `linked-issue`, `build-and-test`). Don't edit `scripts/check-naming.sh` or workflows to get around it.
-- Mark progress by closing issues; the umbrella's checklist ticks automatically.
+- Mark progress by closing issues. #1 lists the releases, and each release issue's "Up next" list sets the order; edit them only when the owner asks.
 - Backlog lives in GitHub issues (`gh issue list`).
 
 ## Commands
@@ -46,6 +46,7 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 ## Protected paths and review
 
 - Protected path globs live in `.github/protected-paths.txt` (mirrored in `.github/CODEOWNERS`).
+- High-impact paths (logins, secrets, stored data, releases) are listed in `.github/high-impact-paths.txt`; a PR touching one needs two independent reviews against `REVIEW.md`.
 - Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
 - Agents must never apply a `human-approved` label.
 - Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (only with all checks green, and where the rules above allow), and never merge or approve a contributor's PR.
