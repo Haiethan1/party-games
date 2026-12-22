@@ -47,6 +47,7 @@ export {
   THIRTEEN_PLAYERS,
   initThirteenFromHands,
   thirteen,
+  type HistoryEntry,
   type PlayRecord,
   type ThirteenAction,
   type ThirteenState,
