@@ -11,7 +11,7 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - **Commits:** subject starts with the same `PG-<issue>` (e.g. `PG-12: Add reconnect tokens`).
 - **PR into `develop`** closes its issue: `Closes #N` in the description. Merging `develop` into `main` is a release (see docs/RELEASING.md).
 - CI enforces all of this (`branch-and-commit-names`, `linked-issue`, `build-and-test`). Don't edit `scripts/check-naming.sh` or workflows to get around it.
-- Mark progress by closing issues; the umbrella's checklist ticks automatically.
+- Mark progress by closing issues. #1 lists the releases, and each release issue's "Up next" list sets the order; edit them only when the owner asks.
 - Backlog lives in GitHub issues (`gh issue list`).
 
 ## Commands
