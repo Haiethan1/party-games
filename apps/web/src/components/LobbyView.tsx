@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import {
   Badge,
@@ -28,8 +28,23 @@ export interface LobbyViewProps {
   onMoveSeat?: (playerId: string, offset: -1 | 1) => void;
   seatBusy?: boolean;
   seatError?: string | null;
+  onUpdateSettings?: (settings: { config?: Record<string, unknown>; turnSeconds?: number }) => void;
+  settingsBusy?: boolean;
+  settingsError?: string | null;
   onCopied: () => void;
   onLeave: () => void;
+}
+
+const C24_DEFAULT_ROUNDS = 10;
+const C24_DEFAULT_MAX_NUMBER = 9;
+
+function readC24Config(config: unknown): { rounds: number; maxNumber: number } {
+  const obj =
+    config !== null && typeof config === 'object' ? (config as Record<string, unknown>) : {};
+  return {
+    rounds: typeof obj['rounds'] === 'number' ? obj['rounds'] : C24_DEFAULT_ROUNDS,
+    maxNumber: typeof obj['maxNumber'] === 'number' ? obj['maxNumber'] : C24_DEFAULT_MAX_NUMBER,
+  };
 }
 
 function formatPoints(score: number): string {
@@ -64,11 +79,53 @@ export function LobbyView({
   onMoveSeat,
   seatBusy = false,
   seatError = null,
+  onUpdateSettings,
+  settingsBusy = false,
+  settingsError = null,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const c24 = readC24Config(room.config);
+  const currentTurnSeconds = room.turnMs ? Math.round(room.turnMs / 1000) : undefined;
+  const [roundsInput, setRoundsInput] = useState(String(c24.rounds));
+  const [maxNumberInput, setMaxNumberInput] = useState(String(c24.maxNumber));
+  const [turnSecondsInput, setTurnSecondsInput] = useState(
+    currentTurnSeconds !== undefined
+      ? String(currentTurnSeconds)
+      : room.gameId === 'thirteen'
+        ? '30'
+        : '',
+  );
+  const [turnTimerEnabled, setTurnTimerEnabled] = useState(currentTurnSeconds !== undefined);
+
+  const settingsKey = `${room.gameId}:${JSON.stringify(room.config ?? null)}:${room.turnMs ?? ''}`;
+  useEffect(() => {
+    const nextC24 = readC24Config(room.config);
+    const nextTurnSec = room.turnMs ? Math.round(room.turnMs / 1000) : undefined;
+    setRoundsInput(String(nextC24.rounds));
+    setMaxNumberInput(String(nextC24.maxNumber));
+    setTurnTimerEnabled(nextTurnSec !== undefined);
+    setTurnSecondsInput(
+      nextTurnSec !== undefined ? String(nextTurnSec) : room.gameId === 'thirteen' ? '30' : '',
+    );
+  }, [settingsKey]);
+
+  const handleSaveSettings = () => {
+    if (!onUpdateSettings) return;
+    if (room.gameId === 'thirteen') {
+      onUpdateSettings(turnTimerEnabled ? { turnSeconds: Number(turnSecondsInput) } : {});
+      return;
+    }
+    const config: Record<string, unknown> = {};
+    if (roundsInput.trim() !== '') config['rounds'] = Number(roundsInput);
+    if (maxNumberInput.trim() !== '') config['maxNumber'] = Number(maxNumberInput);
+    const payload: { config?: Record<string, unknown>; turnSeconds?: number } = {};
+    if (Object.keys(config).length > 0) payload.config = config;
+    if (turnSecondsInput.trim() !== '') payload.turnSeconds = Number(turnSecondsInput);
+    onUpdateSettings(payload);
+  };
   const isPrivate = Boolean(room.password);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const shareUrl = `${window.location.origin}/r/${room.code}${room.password ? `#${room.password}` : ''}`;
@@ -289,6 +346,105 @@ export function LobbyView({
             {botError}
           </p>
         ) : null}
+      </Panel>
+
+      <Panel className="flex flex-col gap-3">
+        <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Settings</h2>
+        {isHost && onUpdateSettings ? (
+          <div className="flex flex-col gap-3">
+            {room.gameId === 'challenge24' ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <TextField
+                  label="Rounds"
+                  type="number"
+                  min={1}
+                  max={100}
+                  inputMode="numeric"
+                  disabled={settingsBusy}
+                  value={roundsInput}
+                  onChange={(e) => setRoundsInput(e.target.value)}
+                />
+                <TextField
+                  label="Max number"
+                  type="number"
+                  min={3}
+                  max={13}
+                  inputMode="numeric"
+                  disabled={settingsBusy}
+                  value={maxNumberInput}
+                  onChange={(e) => setMaxNumberInput(e.target.value)}
+                />
+                <TextField
+                  label="Turn seconds"
+                  type="number"
+                  min={5}
+                  max={300}
+                  inputMode="numeric"
+                  placeholder="Off"
+                  disabled={settingsBusy}
+                  value={turnSecondsInput}
+                  onChange={(e) => setTurnSecondsInput(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 text-sm text-[#cfd4f0]">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                    disabled={settingsBusy}
+                    checked={turnTimerEnabled}
+                    onChange={(e) => setTurnTimerEnabled(e.target.checked)}
+                  />
+                  Turn timer
+                </label>
+                {turnTimerEnabled ? (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      aria-label="Seconds per turn"
+                      className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                      disabled={settingsBusy}
+                      inputMode="numeric"
+                      value={turnSecondsInput}
+                      onChange={(e) => setTurnSecondsInput(e.target.value)}
+                    />
+                    seconds
+                  </label>
+                ) : null}
+              </div>
+            )}
+            {settingsError ? (
+              <p
+                role="alert"
+                className="rounded-[14px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-4 py-3 text-sm font-medium text-[#ff9ead]"
+              >
+                {settingsError}
+              </p>
+            ) : null}
+            <div className="flex justify-end">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={settingsBusy}
+                disabled={settingsBusy}
+                onClick={handleSaveSettings}
+              >
+                Save settings
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-[#9aa3c7]">
+            {room.gameId === 'challenge24'
+              ? `Rounds: ${c24.rounds} · Max number: ${c24.maxNumber} · Turn timer: ${
+                  currentTurnSeconds !== undefined ? `${currentTurnSeconds}s` : 'Off'
+                }`
+              : `Turn timer: ${currentTurnSeconds !== undefined ? `${currentTurnSeconds}s` : 'Off'}`}
+          </p>
+        )}
       </Panel>
 
       {startError ? (

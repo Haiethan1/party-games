@@ -956,4 +956,71 @@ describe('RoomManager play again', () => {
       expect(() => manager.createRoom('timed', 'Cy', undefined, false, 5)).toThrow(RoomError);
     });
   });
+
+  describe('updateSettings', () => {
+    it('lets the host update and clear config and turnMs in the lobby and exposes config in lobbyInfo', () => {
+      let nowMs = 1_000_000;
+      const manager = new RoomManager({ challenge24 }, { now: () => nowMs });
+      const host = manager.createRoom('challenge24', 'Alice', { rounds: 5 }, false, 60_000);
+      expect(manager.lobbyInfo(host.code).config).toEqual({ rounds: 5 });
+      expect(manager.lobbyInfo(host.code).turnMs).toBe(60_000);
+
+      nowMs += 5_000;
+      manager.updateSettings(host.code, host.playerId, { rounds: 12, maxNumber: 13 }, 45_000);
+      expect(manager.lobbyInfo(host.code).config).toEqual({ rounds: 12, maxNumber: 13 });
+      expect(manager.lobbyInfo(host.code).turnMs).toBe(45_000);
+
+      // Omitting config and turnMs clears both (same meaning as at creation).
+      manager.updateSettings(host.code, host.playerId, undefined, undefined);
+      const cleared = manager.lobbyInfo(host.code);
+      expect('config' in cleared).toBe(false);
+      expect(cleared.turnMs).toBeUndefined();
+    });
+
+    it('rejects non-hosts, mid-game changes, invalid config, and invalid turnMs', () => {
+      const manager = new RoomManager({ challenge24 });
+      const host = manager.createRoom('challenge24', 'Alice', { rounds: 5 }, false, 60_000);
+      const guest = manager.join(host.code, 'Bob');
+
+      try {
+        manager.updateSettings(host.code, guest.playerId, { rounds: 8 }, 30_000);
+        expect.fail('Expected not-host error');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('not-host');
+      }
+
+      try {
+        manager.updateSettings(host.code, host.playerId, { rounds: 999 }, 30_000);
+        expect.fail('Expected invalid-config error');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('invalid-config');
+      }
+
+      try {
+        manager.updateSettings(host.code, host.playerId, { rounds: 8 }, 2_000);
+        expect.fail('Expected invalid-config error');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('invalid-config');
+      }
+
+      // Existing settings remain intact after rejected updates.
+      expect(manager.lobbyInfo(host.code).config).toEqual({ rounds: 5 });
+      expect(manager.lobbyInfo(host.code).turnMs).toBe(60_000);
+
+      manager.start(host.code, host.playerId);
+      try {
+        manager.updateSettings(host.code, host.playerId, { rounds: 8 }, 30_000);
+        expect.fail('Expected already-started error');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('already-started');
+      }
+    });
+
+    it('omits config from lobbyInfo when unset', () => {
+      const manager = new RoomManager({ challenge24 });
+      const host = manager.createRoom('challenge24', 'Alice');
+      const info = manager.lobbyInfo(host.code);
+      expect('config' in info).toBe(false);
+    });
+  });
 });
