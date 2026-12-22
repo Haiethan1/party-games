@@ -78,7 +78,7 @@ export type HistoryEntry =
   | (PlayRecord & {
       readonly type: 'play';
       readonly chop: boolean;
-      /** The points this chop moved; absent if a chop on it took the debt over. */
+      /** Points this chop moved; absent with no 2 underneath, a chopped last card, or a re-chop. */
       readonly transfer?: Transfer;
     });
 
@@ -556,13 +556,12 @@ function applyPlayerAction(
   const nextTransfers: Transfer[] = [...state.transfers];
   let chopStake = state.lastPlay === null ? 0 : state.chopStake;
   let chopDebtRecorded = false;
-  let chop = false;
+  const chop = isBreakerKind(combo.kind) && state.lastPlay !== null;
   let transfer: Transfer | undefined;
   const nextHistory: HistoryEntry[] = [...state.history];
   if (!isBreakerKind(combo.kind)) {
     chopStake += calculateTwoPenalty(combo.cards, state.config.penalties);
   } else if (state.lastPlay !== null && chopStake > 0) {
-    chop = true;
     const chopOnChop = isBreakerKind(comboFromPlayRecord(state.lastPlay, state.config).kind);
     if (chopOnChop) chopStake += state.config.chopBonus[combo.kind];
     // Going out on the chopped play costs nothing.

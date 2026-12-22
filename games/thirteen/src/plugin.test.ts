@@ -561,6 +561,8 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     // A led breaker has no 2 under it, so chopping it moves no points.
     state = playStep(state, 'p2', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
     expect(state.transfers).toEqual([]);
+    // Still listed as a chop; the lead itself is not one.
+    expect(state.history.map((e) => e.type === 'play' && e.chop).slice(-2)).toEqual([false, true]);
   });
 
   it.each([

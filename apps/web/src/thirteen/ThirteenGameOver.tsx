@@ -145,7 +145,7 @@ export function ThirteenGameOver({
       {view.history.length > 0 ? (
         <Panel data-testid="thirteen-round-history" className="min-w-0">
           <details className="group min-w-0">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-[#eef0ff] select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-[#eef0ff] select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-2 min-w-0">
                 <ChevronRightIcon
                   size={16}
