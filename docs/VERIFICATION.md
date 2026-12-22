@@ -18,7 +18,7 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
   3. `pnpm coverage` (`vitest run --coverage`, `text-summary` reporter, no thresholds)
   4. `pnpm e2e` (Playwright Chromium; no screenshot-diff or accessibility checks)
 - Separate manual commands (not in `verify:full` or CI):
-  - `pnpm mutate`: Stryker mutation testing on `games/challenge24` and `games/thirteen` (~1h; see [MUTATION.md](MUTATION.md)).
+  - `pnpm mutate`: Stryker mutation testing on `games/*/src` (~1h; see [MUTATION.md](MUTATION.md)).
   - `pnpm smoke`: Socket.IO smoke check against a running Docker stack (`docker compose up -d --build` first).
 
 ## Middle loop (CI and local review)

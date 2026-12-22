@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Badge, Button, Panel, TextField } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
@@ -15,6 +15,12 @@ type SelectableGameId = 'challenge24' | 'thirteen';
 export function HubPage() {
   const navigate = useNavigate();
   const { socket } = useRoomSocket();
+  const location = useLocation();
+  // Why the room page sent the player here. Kept locally so a refresh or Back does not repeat it.
+  const [notice] = useState(() => (location.state as { notice?: string } | null)?.notice);
+  useEffect(() => {
+    if (notice) void navigate('.', { replace: true, state: null });
+  }, [notice, navigate]);
 
   const [selectedGame, setSelectedGame] = useState<SelectableGameId>('challenge24');
   const [name, setName] = useState<string>(() => loadSeats()[0]?.name ?? '');
@@ -115,6 +121,15 @@ export function HubPage() {
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-3.5 py-6 sm:px-6 sm:py-10">
       {/* Header */}
       <AppHeader subtitle="Pick a table, share a 4-letter room code, and play together from any phone or laptop." />
+
+      {notice ? (
+        <p
+          role="status"
+          className="rounded-[14px] border border-[#7c5cff]/45 bg-[#7c5cff]/15 px-3.5 py-2.5 text-sm font-medium text-[#eef0ff]"
+        >
+          {notice}
+        </p>
+      ) : null}
 
       {/* Game Cards */}
       <section aria-labelledby="games-heading" className="flex flex-col gap-3">

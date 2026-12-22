@@ -170,7 +170,11 @@ export function RoomPage() {
         setJoinError(null);
         setReconnectError(null);
         setReconnectRetryCount(0);
-        void navigateRef.current('/', { replace: true });
+        // Kicked while offline and swept room both end up here; the wording must fit either.
+        void navigateRef.current('/', {
+          replace: true,
+          state: { notice: 'That room has closed, or you are no longer in it.' },
+        });
         return;
       }
 
@@ -324,11 +328,14 @@ export function RoomPage() {
       setResolvingSeat(false);
     };
 
-    // This player left from another tab.
-    const onRoomLeft = (info: { code: string }) => {
+    // The host kicked this player, or they left from another tab.
+    const onRoomLeft = (info: { code: string; reason?: string }) => {
       if (info.code !== roomCode) return;
       clearSeat(roomCode);
-      void navigateRef.current('/', { replace: true });
+      void navigateRef.current('/', {
+        replace: true,
+        state: info.reason === 'kicked' ? { notice: 'You were removed by the host.' } : null,
+      });
     };
 
     socket.on('room:left', onRoomLeft);
@@ -507,12 +514,11 @@ export function RoomPage() {
       expectedVersion,
     });
     if (!ack.ok) {
+      const msg = formatServerError(ack.error);
       if (ack.error.code === 'rate-limited' || ack.error.code === 'stale') {
-        const msg = formatServerError(ack.error);
         pushToast({ title: msg, variant: 'info' });
-        return { ok: false, errorMessage: msg };
       }
-      return { ok: false, errorMessage: ack.error.message };
+      return { ok: false, errorMessage: msg };
     }
     return { ok: true };
   };

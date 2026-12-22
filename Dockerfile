@@ -8,22 +8,15 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/server/package.json ./apps/server/package.json
-COPY apps/web/package.json ./apps/web/package.json
-COPY packages/game-kit/package.json ./packages/game-kit/package.json
-COPY packages/platform/package.json ./packages/platform/package.json
-COPY packages/ui-kit/package.json ./packages/ui-kit/package.json
-COPY packages/verify/package.json ./packages/verify/package.json
-COPY games/challenge24/package.json ./games/challenge24/package.json
-COPY games/thirteen/package.json ./games/thirteen/package.json
+# --parents keeps each path, so new packages and games need no edit here
+COPY --parents apps/*/package.json packages/*/package.json games/*/package.json ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 FROM deps AS server-build
 COPY apps/server ./apps/server
 COPY packages/game-kit ./packages/game-kit
 COPY packages/platform ./packages/platform
-COPY games/challenge24 ./games/challenge24
-COPY games/thirteen ./games/thirteen
+COPY games ./games
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm --filter @party-games/server deploy --prod /prod/server
 
 FROM node:22-alpine AS server

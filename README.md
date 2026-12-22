@@ -48,6 +48,7 @@ pnpm e2e      # Playwright end-to-end tests for @party-games/web (starts server 
 - [PLAN.md](PLAN.md) — architecture and design decisions
 - [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, checks, and PR rules
 - [AGENTS.md](AGENTS.md) — instructions for AI coding agents
+- [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md) — step-by-step guide to adding a new game
 - [docs/RUNNING.md](docs/RUNNING.md) — local dev, Docker, logs, observability, and hosting
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — verification loop design
 - [docs/RELEASING.md](docs/RELEASING.md) — release process

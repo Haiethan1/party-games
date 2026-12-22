@@ -45,4 +45,20 @@ describe('formatServerError', () => {
       'You were removed from this room.',
     );
   });
+
+  it('tells a player whose room is gone to refresh', () => {
+    expect(formatServerError({ code: 'not-in-room', message: "Room 'ABCD' not found" })).toBe(
+      'You are no longer connected to this room. Refresh the page to rejoin.',
+    );
+  });
+
+  it.each(['internal', 'something-new'])('hides raw text for %s', (code) => {
+    expect(formatServerError({ code, message: 'TypeError: x is undefined' })).toBe(
+      'Something went wrong. Please try again.',
+    );
+  });
+
+  it.each(['timeout', 'invalid', 'not-enough-players'])('keeps the message for %s', (code) => {
+    expect(formatServerError({ code, message: 'Readable reason' })).toBe('Readable reason');
+  });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 import { RoomPage } from './RoomPage.js';
@@ -45,12 +45,22 @@ vi.mock('../lib/RoomSocketContext.js', () => ({
   }),
 }));
 
+function HubStub() {
+  const state = useLocation().state as { notice?: string } | null;
+  return (
+    <>
+      <div>Hub page</div>
+      <div data-testid="notice">{state?.notice}</div>
+    </>
+  );
+}
+
 function renderRoomPage() {
   return render(
     <MemoryRouter initialEntries={['/r/ABCD']}>
       <Routes>
         <Route path="/r/:code" element={<RoomPage />} />
-        <Route path="/" element={<div>Hub page</div>} />
+        <Route path="/" element={<HubStub />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -277,6 +287,22 @@ describe('RoomPage mid-game reconnect handling', () => {
 
     expect(loadSeat('ABCD')).toBeNull();
     expect(screen.getByText('Hub page')).toBeInTheDocument();
+    expect(screen.getByTestId('notice')).toHaveTextContent(
+      /room has closed, or you are no longer/i,
+    );
+  });
+
+  it.each([
+    [{ code: 'ABCD', reason: 'kicked' }, 'You were removed by the host.'],
+    [{ code: 'ABCD' }, ''],
+  ])('tells the hub why room:left %o happened', async (payload, notice) => {
+    await enterMidGame(() => {});
+
+    act(() => {
+      mockSocket.trigger('room:left', payload);
+    });
+
+    expect(screen.getByTestId('notice').textContent).toBe(notice);
   });
 
   it('keeps other room seats intact when invalid-token or room:left happens in current room', async () => {

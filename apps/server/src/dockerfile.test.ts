@@ -30,19 +30,20 @@ describe('Dockerfile server-build stage', () => {
     const copied = [...stage.matchAll(/^COPY (\S+) /gm)].map((m) => m[1]?.replace(/\/$/, ''));
     const dirs = [...workspaceDeps('apps/server')].filter((s) => /^(packages|games)[\\/]/.test(s));
     expect(dirs.length).toBeGreaterThan(2);
-    for (const d of dirs) expect(copied, d).toContain(d.replaceAll('\\', '/'));
+    for (const d of dirs) {
+      // Either the package itself or its whole parent directory (e.g. `COPY games ./games`).
+      const posix = d.replaceAll('\\', '/');
+      expect(copied.includes(posix) || copied.includes(posix.split('/')[0]), posix).toBe(true);
+    }
     expect(readdirSync(join(root, 'games'))).toContain('thirteen');
   });
 
   it('deps stage copies package.json of every workspace package (frozen-lockfile install)', () => {
     const dockerfile = readFileSync(join(root, 'Dockerfile'), 'utf8');
     const stage = dockerfile.split(/^FROM /m).find((s) => s.includes(' AS deps')) ?? '';
-    const copied = [...stage.matchAll(/^COPY (\S+) /gm)].map((m) => m[1]);
+    const line = stage.match(/^COPY --parents (.+) \.\/$/m)?.[1]?.split(' ');
     for (const parent of ['apps', 'packages', 'games']) {
-      for (const d of readdirSync(join(root, parent))) {
-        if (!existsSync(join(root, parent, d, 'package.json'))) continue;
-        expect(copied, `${parent}/${d}`).toContain(`${parent}/${d}/package.json`);
-      }
+      expect(line, parent).toContain(`${parent}/*/package.json`);
     }
   });
 });
