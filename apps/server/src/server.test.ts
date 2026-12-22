@@ -1137,4 +1137,90 @@ describe('turn timer', () => {
       await srv.close();
     }
   }, 15_000);
+
+  it('handles room:settings: rejects non-host, invalid config, mid-game; broadcasts update on success', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = serverUrl(srv);
+
+    const capturedAll: unknown[] = [];
+    const alice = await connectClient(url, capturedAll);
+    const bob = await connectClient(url, capturedAll);
+
+    try {
+      const bobStates: LobbyInfo[] = [];
+      bob.on('room:state', (info: LobbyInfo) => bobStates.push(info));
+
+      const created = await emitAck<{
+        ok: true;
+        code: string;
+        playerId: string;
+        seatToken: string;
+      }>(alice, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        config: { rounds: 5 },
+        turnSeconds: 60,
+      });
+      expect(created.ok).toBe(true);
+
+      const joined = await emitAck<{
+        ok: true;
+        code: string;
+        playerId: string;
+        seatToken: string;
+      }>(bob, 'room:join', { code: created.code, name: 'Bob' });
+      expect(joined.ok).toBe(true);
+
+      // Non-host rejected
+      const nonHostAck = await emitAck<AckError>(bob, 'room:settings', {
+        config: { rounds: 8 },
+        turnSeconds: 30,
+      });
+      expect(nonHostAck.ok).toBe(false);
+      expect(nonHostAck.error.code).toBe('not-host');
+
+      // Invalid config rejected
+      const invalidConfigAck = await emitAck<AckError>(alice, 'room:settings', {
+        config: { rounds: 0 },
+        turnSeconds: 30,
+      });
+      expect(invalidConfigAck.ok).toBe(false);
+      expect(invalidConfigAck.error.code).toBe('invalid-config');
+
+      // Invalid payload (turnSeconds not a number) rejected
+      const invalidTurnAck = await emitAck<AckError>(alice, 'room:settings', {
+        turnSeconds: 'fast',
+      });
+      expect(invalidTurnAck.ok).toBe(false);
+      expect(invalidTurnAck.error.code).toBe('invalid-payload');
+
+      // Success: host updates settings and non-host receives room:state update
+      const beforeCount = bobStates.length;
+      const okAck = await emitAck<{ ok: true }>(alice, 'room:settings', {
+        config: { rounds: 12, maxNumber: 13 },
+        turnSeconds: 45,
+      });
+      expect(okAck).toEqual({ ok: true });
+
+      await waitForCondition(() => bobStates.length > beforeCount);
+      const latest = bobStates[bobStates.length - 1]!;
+      expect(latest.config).toEqual({ rounds: 12, maxNumber: 13 });
+      expect(latest.turnMs).toBe(45_000);
+
+      // Mid-game rejected
+      const startAck = await emitAck<{ ok: true }>(alice, 'room:start', {});
+      expect(startAck.ok).toBe(true);
+
+      const midGameAck = await emitAck<AckError>(alice, 'room:settings', {
+        config: { rounds: 3 },
+        turnSeconds: 20,
+      });
+      expect(midGameAck.ok).toBe(false);
+      expect(midGameAck.error.code).toBe('already-started');
+    } finally {
+      alice.close();
+      bob.close();
+      await srv.close();
+    }
+  });
 });

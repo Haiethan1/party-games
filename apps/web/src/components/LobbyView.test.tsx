@@ -455,3 +455,125 @@ describe('LobbyView private invite', () => {
     }
   });
 });
+
+describe('LobbyView settings panel', () => {
+  it('lets host edit and save Challenge 24 settings and shows server errors', () => {
+    const onUpdateSettings = vi.fn();
+    render(
+      <LobbyView
+        room={makeLobby({
+          gameId: 'challenge24',
+          turnMs: 120_000,
+          config: { rounds: 8, maxNumber: 10 },
+        })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onUpdateSettings={onUpdateSettings}
+        settingsError="Invalid rounds"
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    const roundsInput = screen.getByLabelText('Rounds');
+    const maxInput = screen.getByLabelText('Max number');
+    const turnInput = screen.getByLabelText('Turn seconds');
+    expect(roundsInput).toHaveValue(8);
+    expect(maxInput).toHaveValue(10);
+    expect(turnInput).toHaveValue(120);
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid rounds');
+
+    fireEvent.change(roundsInput, { target: { value: '15' } });
+    fireEvent.change(maxInput, { target: { value: '13' } });
+    fireEvent.change(turnInput, { target: { value: '60' } });
+    expect(onUpdateSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(onUpdateSettings).toHaveBeenCalledWith({
+      config: { rounds: 15, maxNumber: 13 },
+      turnSeconds: 60,
+    });
+  });
+
+  it('shows Challenge 24 defaults when config is unset and read-only text for non-hosts', () => {
+    render(
+      <LobbyView
+        room={makeLobby({
+          gameId: 'challenge24',
+          turnMs: 90_000,
+          players: [
+            { id: 'p1', name: 'Alice', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false },
+          ],
+        })}
+        playerId="p2"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+    expect(screen.getByText(/10/)).toBeInTheDocument();
+    expect(screen.getByText(/9/)).toBeInTheDocument();
+    expect(screen.getByText(/90s/)).toBeInTheDocument();
+  });
+
+  it('lets host toggle and save Thirteen turn timer', () => {
+    const onUpdateSettings = vi.fn();
+    render(
+      <LobbyView
+        room={makeLobby({ gameId: 'thirteen' })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onUpdateSettings={onUpdateSettings}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    const toggle = screen.getByLabelText(/Turn timer/i);
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    const secondsInput = screen.getByLabelText('Seconds per turn');
+    fireEvent.change(secondsInput, { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ turnSeconds: 45 });
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(onUpdateSettings).toHaveBeenCalledWith({});
+  });
+
+  it('shows read-only Thirteen settings for non-hosts', () => {
+    render(
+      <LobbyView
+        room={makeLobby({
+          gameId: 'thirteen',
+          turnMs: 30_000,
+          players: [
+            { id: 'p1', name: 'Alice', connected: true, isBot: false },
+            { id: 'p2', name: 'Bob', connected: true, isBot: false },
+          ],
+        })}
+        playerId="p2"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
+    expect(screen.getByText(/30s/)).toBeInTheDocument();
+  });
+});

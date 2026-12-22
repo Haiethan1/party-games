@@ -99,6 +99,8 @@ export interface LobbyInfo {
   version: number;
   /** Private rooms only; everyone inside can pass the invite on. */
   password?: string;
+  /** Validated room config, when set (no secrets). */
+  config?: unknown;
   /** Per-turn time limit, if the room has one. */
   turnMs?: number;
   /** Time left on the current turn when this was sent. */
@@ -365,22 +367,12 @@ export class RoomManager {
     }
   }
 
-  createRoom(
+  private validateRoomSettings(
     gameId: string,
-    hostName: string,
-    config?: unknown,
-    isPrivate = false,
-    turnMs?: number,
-    clientId?: string,
-  ): CreateRoomResult {
-    if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
-      throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
-    }
-    const plugin = this.registry[gameId];
-    if (!plugin) {
-      throw new RoomError('unknown-game', `Unknown game '${gameId}'`);
-    }
-
+    plugin: GamePluginLike,
+    config: unknown,
+    turnMs: number | undefined,
+  ): void {
     if (config !== undefined) {
       if (!isPlainObject(config)) {
         throw new RoomError('invalid-config', 'Room config must be a plain object');
@@ -407,6 +399,25 @@ export class RoomManager {
         );
       }
     }
+  }
+
+  createRoom(
+    gameId: string,
+    hostName: string,
+    config?: unknown,
+    isPrivate = false,
+    turnMs?: number,
+    clientId?: string,
+  ): CreateRoomResult {
+    if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
+      throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
+    }
+    const plugin = this.registry[gameId];
+    if (!plugin) {
+      throw new RoomError('unknown-game', `Unknown game '${gameId}'`);
+    }
+
+    this.validateRoomSettings(gameId, plugin, config, turnMs);
     // Validate hostName before allocating a room code.
     const trimmedHostName = normalizeName(hostName);
     if (this.rooms.size >= this.maxRooms) {
@@ -617,6 +628,15 @@ export class RoomManager {
       [room.players[i], room.players[j]] = [room.players[j]!, room.players[i]!];
     }
     delete room.leader;
+    room.lastActiveAt = this.now();
+  }
+
+  updateSettings(code: string, requesterId: PlayerId, config?: unknown, turnMs?: number): void {
+    const room = this.getRoom(code);
+    this.assertHostLobbyRequester(room, requesterId, 'change settings');
+    this.validateRoomSettings(room.gameId, room.plugin, config, turnMs);
+    room.config = config;
+    room.turnMs = turnMs;
     room.lastActiveAt = this.now();
   }
 
@@ -971,6 +991,7 @@ export class RoomManager {
       started: room.started,
       version: room.version,
       ...(room.password ? { password: room.password } : {}),
+      ...(room.config !== undefined ? { config: room.config } : {}),
       ...(room.turnMs ? { turnMs: room.turnMs } : {}),
       ...(room.turnMs && room.started && !room.plugin.isTerminal(room.state as never)
         ? { turnLeftMs: Math.max(0, room.turnStartedAt + room.turnMs - this.now()) }

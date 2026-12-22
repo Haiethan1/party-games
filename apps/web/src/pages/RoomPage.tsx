@@ -69,6 +69,8 @@ export function RoomPage() {
   const [botError, setBotError] = useState<string | null>(null);
   const [seatBusy, setSeatBusy] = useState(false);
   const [seatError, setSeatError] = useState<string | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [playingAgain, setPlayingAgain] = useState(false);
   const [playAgainError, setPlayAgainError] = useState<string | null>(null);
 
@@ -223,6 +225,7 @@ export function RoomPage() {
     setStartError(null);
     setBotError(null);
     setSeatError(null);
+    setSettingsError(null);
     setPlayAgainError(null);
 
     const onRoomState = (info: LobbyInfo) => {
@@ -495,6 +498,19 @@ export function RoomPage() {
     }
   };
 
+  const handleUpdateSettings = async (settings: {
+    config?: Record<string, unknown>;
+    turnSeconds?: number;
+  }) => {
+    setSettingsError(null);
+    setSettingsBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:settings', settings);
+    setSettingsBusy(false);
+    if (!ack.ok) {
+      setSettingsError(formatServerError(ack.error));
+    }
+  };
+
   const handlePlayAgain = async () => {
     setPlayAgainError(null);
     setPlayingAgain(true);
@@ -712,6 +728,9 @@ export function RoomPage() {
             onMoveSeat={(id, offset) => void handleMoveSeat(id, offset)}
             seatBusy={seatBusy}
             seatError={seatError}
+            onUpdateSettings={(settings) => void handleUpdateSettings(settings)}
+            settingsBusy={settingsBusy}
+            settingsError={settingsError}
             onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
             onLeave={handleLeave}
           />
