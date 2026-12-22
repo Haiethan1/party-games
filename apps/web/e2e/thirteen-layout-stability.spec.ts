@@ -289,6 +289,46 @@ async function renderThirteenState(
   );
 }
 
+async function measureLayout(page: Page, label: string): Promise<LayoutSnapshot> {
+  return page.evaluate((snapshotLabel) => {
+    const screenEl = document.querySelector<HTMLElement>('[data-testid="thirteen-screen"]');
+    const headerEl = screenEl?.firstElementChild as HTMLElement | null;
+    const tableEl = document.querySelector<HTMLElement>('[data-testid="card-table"]');
+    const handEl = document.querySelector<HTMLElement>('[data-testid="card-hand"]');
+    const trayEl = document.querySelector<HTMLElement>('[data-testid="staging-tray"]');
+    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Pass',
+    );
+    const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      /^Play/.test(b.textContent?.trim() ?? ''),
+    );
+    const preMoveRow = passBtn?.parentElement?.nextElementSibling as HTMLElement | null;
+
+    const handRect = handEl?.getBoundingClientRect();
+    const passRect = passBtn?.getBoundingClientRect();
+    const playRect = playBtn?.getBoundingClientRect();
+    const trayRect = trayEl?.getBoundingClientRect();
+    const headerRect = headerEl?.getBoundingClientRect();
+    const tableRect = tableEl?.getBoundingClientRect();
+
+    return {
+      label: snapshotLabel,
+      handTop: Math.round((handRect?.top ?? 0) + window.scrollY),
+      handBottom: Math.round((handRect?.bottom ?? 0) + window.scrollY),
+      passTop: Math.round((passRect?.top ?? 0) + window.scrollY),
+      playTop: Math.round((playRect?.top ?? 0) + window.scrollY),
+      preMoveRowHeight: Math.round(preMoveRow?.getBoundingClientRect().height ?? 0),
+      trayTop: Math.round((trayRect?.top ?? 0) + window.scrollY),
+      trayHeight: Math.round(trayRect?.height ?? 0),
+      headerHeight: Math.round(headerRect?.height ?? 0),
+      tableTop: Math.round((tableRect?.top ?? 0) + window.scrollY),
+      docScrollHeight: document.documentElement.scrollHeight,
+      viewportHeight: window.innerHeight,
+      docOverflowX: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  }, label);
+}
+
 for (const viewport of [
   { width: 360, height: 640 },
   { width: 390, height: 844 },
@@ -305,6 +345,29 @@ for (const viewport of [
       for (let i = 0; i < SCREEN_STATES.length; i++) {
         snapshots.push(await renderThirteenState(page, SCREEN_STATES[i]!, i === 0));
       }
+
+      // Stage 5 cards while waiting (would wrap inside the 300px desktop tray without fixed overflow)
+      for (const cardId of ['3S', '4C', '5D', '6H', '7S']) {
+        await page
+          .locator(`[data-testid="card-hand-track"] button[data-card-id="${cardId}"]`)
+          .click({ position: { x: 8, y: 24 } });
+      }
+      await page.getByRole('button', { name: 'Stage pre-move' }).click();
+      await expect(page.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
+      await expect(page.locator('[data-testid="staging-tray"] [data-card-id]')).toHaveCount(5);
+      await page.waitForTimeout(120);
+      snapshots.push(await measureLayout(page, 'staged-5-cards-fresh'));
+
+      // Advance board version so staged cards go stale (shows 3-line warning + Re-check button)
+      const staleState = {
+        ...SCREEN_STATES[3]!,
+        label: 'staged-5-cards-stale',
+        version: 6,
+      };
+      await renderThirteenState(page, staleState, false);
+      await expect(page.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
+      await expect(page.getByRole('button', { name: 'Re-check' })).toBeVisible();
+      snapshots.push(await measureLayout(page, 'staged-5-cards-stale'));
 
       const baseline = snapshots[0]!;
       for (const snap of snapshots) {
