@@ -19,6 +19,7 @@ import { defaultRegistry } from './registry.js';
 import { createNoopTelemetry, type ServerTelemetry } from './telemetry.js';
 
 const MAX_HTTP_BUFFER_SIZE = 16 * 1024;
+const MAX_CLIENT_ID_LENGTH = 64;
 const SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_DISCONNECT_GRACE_MS = 3 * 60_000;
 const DEFAULT_BOT_DELAY_MS = 900;
@@ -27,6 +28,12 @@ export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
 const IP_RATE_LIMIT_CAPACITY = 30;
 const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
+
+function parseClientId(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.length >= 1 && raw.length <= MAX_CLIENT_ID_LENGTH
+    ? raw
+    : undefined;
+}
 
 /** Seconds from a client, as the milliseconds the rooms use; the rooms check the range. */
 function turnMsFrom(seconds: unknown): number | undefined {
@@ -436,6 +443,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           body['config'],
           body['private'] === true,
           turnMsFrom(body['turnSeconds']),
+          parseClientId(body['clientId']),
         );
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
@@ -473,6 +481,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           body['name'],
           typeof body['password'] === 'string' ? body['password'] : undefined,
           clientIp(socket.handshake.headers, socket.handshake.address),
+          parseClientId(body['clientId']),
         );
         const prev = bindings.get(socket.id);
         if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {

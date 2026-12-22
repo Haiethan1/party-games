@@ -510,3 +510,35 @@ describe('RoomPage cancel bar', () => {
     confirmSpy.mockRestore();
   });
 });
+
+describe('RoomPage join-by-link', () => {
+  it('sends clientId on room:join and shows the removed message when rejected', async () => {
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:join' && typeof ack === 'function') {
+        (ack as (res: unknown) => void)({
+          ok: false,
+          error: { code: 'removed', message: 'You were removed from this room' },
+        });
+      }
+    });
+
+    renderRoomPage();
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Bob' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    });
+
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:join',
+      {
+        code: 'ABCD',
+        name: 'Bob',
+        password: '',
+        clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
+      expect.any(Function),
+    );
+    expect(screen.getByText(/You were removed from this room/)).toBeInTheDocument();
+  });
+});

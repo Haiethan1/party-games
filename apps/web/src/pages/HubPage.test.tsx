@@ -52,7 +52,13 @@ it('asks the server for a private room when the box is ticked', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
   expect(emit).toHaveBeenCalledWith(
     'room:create',
-    { gameId: 'challenge24', name: 'Alice', private: true, turnSeconds: 120 },
+    {
+      gameId: 'challenge24',
+      name: 'Alice',
+      private: true,
+      turnSeconds: 120,
+      clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    },
     expect.any(Function),
   );
 });
@@ -64,7 +70,13 @@ it('always sends default turnSeconds for Challenge 24 even for public rooms', ()
   fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
   expect(emit).toHaveBeenCalledWith(
     'room:create',
-    { gameId: 'challenge24', name: 'Alice', private: false, turnSeconds: 120 },
+    {
+      gameId: 'challenge24',
+      name: 'Alice',
+      private: false,
+      turnSeconds: 120,
+      clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    },
     expect.any(Function),
   );
 });
@@ -80,7 +92,36 @@ it('offers a turn timer for 13 only, and sends the seconds', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
   expect(emit).toHaveBeenCalledWith(
     'room:create',
-    { gameId: 'thirteen', name: 'Alice', private: false, turnSeconds: 45 },
+    {
+      gameId: 'thirteen',
+      name: 'Alice',
+      private: false,
+      turnSeconds: 45,
+      clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    },
     expect.any(Function),
   );
+});
+
+it('sends clientId when joining a room and shows removed error message', async () => {
+  emit.mockImplementation((_event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    ack({
+      ok: false,
+      error: { code: 'removed', message: 'You were removed from this room' },
+    });
+  });
+  renderHubPage();
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  fireEvent.change(screen.getByLabelText('Room code character 1'), { target: { value: 'ABCD' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+  expect(emit).toHaveBeenCalledWith(
+    'room:join',
+    {
+      code: 'ABCD',
+      name: 'Alice',
+      clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    },
+    expect.any(Function),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('You were removed from this room');
 });

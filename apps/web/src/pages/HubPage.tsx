@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
-import { loadSeats, saveSeat } from '../lib/storage.js';
+import { getClientId, loadSeats, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 24;
 const CHALLENGE24_TURN_SECONDS = 120;
@@ -59,6 +59,7 @@ export function HubPage() {
         gameId: selectedGame,
         name: trimmedName,
         private: isPrivate,
+        clientId: getClientId(),
         ...(selectedGame === 'challenge24'
           ? { turnSeconds: CHALLENGE24_TURN_SECONDS }
           : hardMode
@@ -95,7 +96,7 @@ export function HubPage() {
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:join',
-      { code: cleanCode, name: trimmedName },
+      { code: cleanCode, name: trimmedName, clientId: getClientId() },
     );
     setJoining(false);
 

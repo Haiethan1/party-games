@@ -9,7 +9,7 @@ vi.mock('socket.io-client', () => ({
   io: ioMock,
 }));
 
-import { createGameSocket, getServerUrl } from './socket.js';
+import { createGameSocket, formatServerError, getServerUrl } from './socket.js';
 
 describe('getServerUrl', () => {
   afterEach(() => {
@@ -36,5 +36,13 @@ describe('createGameSocket', () => {
       expect.objectContaining({ reconnection: true }),
     );
     expect(ioMock.mock.calls[0]?.[1]).not.toHaveProperty('auth');
+  });
+});
+
+describe('formatServerError', () => {
+  it('formats removed error code cleanly', () => {
+    expect(formatServerError({ code: 'removed', message: 'You were removed from this room' })).toBe(
+      'You were removed from this room.',
+    );
   });
 });
