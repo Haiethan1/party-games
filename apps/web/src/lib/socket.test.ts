@@ -9,7 +9,7 @@ vi.mock('socket.io-client', () => ({
   io: ioMock,
 }));
 
-import { createGameSocket, getServerUrl } from './socket.js';
+import { createGameSocket, formatServerError, getServerUrl } from './socket.js';
 
 describe('getServerUrl', () => {
   afterEach(() => {
@@ -36,5 +36,23 @@ describe('createGameSocket', () => {
       expect.objectContaining({ reconnection: true }),
     );
     expect(ioMock.mock.calls[0]?.[1]).not.toHaveProperty('auth');
+  });
+});
+
+describe('formatServerError', () => {
+  it('tells a player whose room is gone to refresh', () => {
+    expect(formatServerError({ code: 'not-in-room', message: "Room 'ABCD' not found" })).toBe(
+      'You are no longer connected to this room. Refresh the page to rejoin.',
+    );
+  });
+
+  it.each(['internal', 'something-new'])('hides raw text for %s', (code) => {
+    expect(formatServerError({ code, message: 'TypeError: x is undefined' })).toBe(
+      'Something went wrong. Please try again.',
+    );
+  });
+
+  it.each(['timeout', 'invalid', 'not-enough-players'])('keeps the message for %s', (code) => {
+    expect(formatServerError({ code, message: 'Readable reason' })).toBe('Readable reason');
   });
 });
