@@ -155,6 +155,7 @@ test('768x1024 narrow-desktop keeps 12-card lastPlay within center without overl
         instantWins: {},
         rankings: null,
         transfers: [],
+        history: [],
         pointDeltas: null,
         over: false,
       };
@@ -334,6 +335,7 @@ test('selecting a card and showing Clear (n) does not shift or expand the hand p
           instantWins: {},
           rankings: null,
           transfers: [],
+          history: [],
           pointDeltas: null,
           over: false,
         };

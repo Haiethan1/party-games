@@ -253,6 +253,26 @@ test('full 4-player Thirteen flow with lobby 4-player gate, random legal play lo
       }),
     );
 
+    if (!initialState.over) {
+      const historyPanel = hostPage.getByTestId('thirteen-round-history');
+      await expect(historyPanel).toBeVisible();
+      await historyPanel.locator('summary').click();
+      const rowCount = await historyPanel.locator('ol > li').count();
+      expect(rowCount).toBeGreaterThan(0);
+
+      await hostPage.setViewportSize({ width: 360, height: 844 });
+      await assertNoHorizontalOverflow(hostPage);
+
+      await p2Page.reload();
+      await expect(p2Page.getByTestId('thirteen-game-over')).toBeVisible();
+      const p2History = p2Page.getByTestId('thirteen-round-history');
+      await expect(p2History).toBeVisible();
+      await p2History.locator('summary').click();
+      await expect(p2History.locator('ol > li')).toHaveCount(rowCount);
+    } else {
+      await expect(hostPage.getByTestId('thirteen-round-history')).toHaveCount(0);
+    }
+
     await captureMobileScreenshot(hostPage, 'thirteen-game-over-mobile.png');
   } finally {
     await Promise.all(contexts.map((ctx) => ctx.close()));

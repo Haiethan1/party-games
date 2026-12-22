@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { LobbyInfo } from '@party-games/platform';
-import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
+import type { HistoryEntry, ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThirteenGameOver } from './ThirteenGameOver.js';
 import { ThirteenScreen } from './ThirteenScreen.js';
@@ -65,6 +65,7 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     instantWins: {},
     rankings: null,
     transfers: [],
+    history: [],
     pointDeltas: null,
     over: false,
     ...overrides,
@@ -200,6 +201,7 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('thirteen-instant-win-summary')).toHaveTextContent('6 pairs');
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('+9');
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('-3');
+    expect(screen.queryByTestId('thirteen-round-history')).toBeNull();
     expect(screen.getByTestId('thirteen-game-over').textContent).not.toMatch(/[$€£¥]/);
 
     rerender(
@@ -211,6 +213,25 @@ describe('ThirteenScreen', () => {
           rankings: ['p1', 'p2', 'p3', 'p4'],
           pointDeltas: { p1: 6, p2: 1, p3: -1, p4: -6 },
           transfers: [{ from: 'p3', to: 'p1', amount: 2, reason: 'breaker-on-2' }],
+          history: [
+            {
+              type: 'play',
+              player: 'p3',
+              cards: ['2S'],
+              comboKind: 'single',
+              length: 1,
+              chop: false,
+            },
+            {
+              type: 'play',
+              player: 'p1',
+              cards: ['3S', '3C', '4S', '4C', '5S', '5C'],
+              comboKind: 'pair_run_3',
+              length: 6,
+              chop: true,
+              transfer: { from: 'p3', to: 'p1', amount: 2, reason: 'breaker-on-2' },
+            },
+          ],
           over: true,
         })}
         onBackToHub={onBack}
@@ -221,6 +242,137 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('Dan (KO)');
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('+6');
     expect(screen.getByTestId('scoreboard')).toHaveTextContent('-6');
+    const koHistory = screen.getByTestId('thirteen-round-history');
+    expect(koHistory).toHaveTextContent('Round History');
+    expect(koHistory).toHaveTextContent('Chop');
+    expect(koHistory).toHaveTextContent('Cara pays Alice 2 pts');
+    expect(koHistory.textContent).not.toMatch(/[$€£¥]/);
+  });
+
+  it('renders Round History as an ordered list with plays, passes, chops, transfers, and accessible cards', () => {
+    render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p4', 'p1', 'p2', 'p3'],
+          pointDeltas: { p1: 1, p2: -3, p3: -1, p4: 3 },
+          transfers: [{ from: 'p2', to: 'p4', amount: 4, reason: 'breaker-on-2' }],
+          history: [
+            {
+              type: 'play',
+              player: 'p1',
+              cards: ['3S', '4C', '5D'],
+              comboKind: 'run',
+              length: 3,
+              chop: false,
+            },
+            { type: 'pass', player: 'p2' },
+            {
+              type: 'play',
+              player: 'p3',
+              cards: ['2H'],
+              comboKind: 'single',
+              length: 1,
+              chop: false,
+            },
+            {
+              type: 'play',
+              player: 'p2',
+              cards: ['6S', '6C', '7S', '7C', '8S', '8C'],
+              comboKind: 'pair_run_3',
+              length: 6,
+              chop: true,
+            },
+            {
+              type: 'play',
+              player: 'p4',
+              cards: ['9S', '9C', '9D', '9H'],
+              comboKind: 'quad',
+              length: 4,
+              chop: true,
+              transfer: { from: 'p2', to: 'p4', amount: 4, reason: 'breaker-on-2' },
+            },
+          ],
+          over: true,
+        })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId('thirteen-round-history');
+    expect(panel).toHaveTextContent('Round History');
+    const details = panel.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+
+    const summary = details!.querySelector('summary');
+    expect(summary).not.toBeNull();
+    fireEvent.click(summary!);
+    expect(details).toHaveAttribute('open');
+
+    const list = panel.querySelector('ol');
+    expect(list).not.toBeNull();
+    const items = Array.from(list!.querySelectorAll('li'));
+    expect(items).toHaveLength(5);
+
+    expect(items[0]).toHaveTextContent('Alice played');
+    expect(items[0]!.querySelector('[aria-label="3 of spades"]')).not.toBeNull();
+    expect(items[0]!.querySelector('[aria-label="4 of clubs"]')).not.toBeNull();
+    expect(items[0]!.querySelector('[aria-label="5 of diamonds"]')).not.toBeNull();
+    expect(items[0]!.querySelector('[data-suit-icon="spades"]')).not.toBeNull();
+    expect(items[0]).not.toHaveTextContent('Chop');
+
+    expect(items[1]).toHaveTextContent('Bob passed');
+
+    expect(items[2]).toHaveTextContent('Cara played');
+    expect(items[2]!.querySelector('[aria-label="2 of hearts"]')).not.toBeNull();
+    expect(items[2]!.querySelector('[data-suit-icon="hearts"]')).not.toBeNull();
+
+    expect(items[3]).toHaveTextContent('Bob played');
+    expect(items[3]).toHaveTextContent('Chop');
+    expect(items[3]).not.toHaveTextContent('pays');
+
+    expect(items[4]).toHaveTextContent('Dan played');
+    expect(items[4]).toHaveTextContent('Chop');
+    expect(items[4]).toHaveTextContent('Bob pays Dan 4 pts');
+
+    expect(panel.textContent).not.toMatch(/[$€£¥]/);
+  });
+
+  it('handles 50+ Round History entries in a scrollable container', () => {
+    const manyEntries: HistoryEntry[] = Array.from({ length: 55 }, (_, i) =>
+      i % 2 === 0
+        ? {
+            type: 'play',
+            player: 'p1',
+            cards: ['3S'],
+            comboKind: 'single',
+            length: 1,
+            chop: false,
+          }
+        : { type: 'pass', player: 'p2' },
+    );
+
+    render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          history: manyEntries,
+          over: true,
+        })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId('thirteen-round-history');
+    const list = panel.querySelector('ol');
+    expect(list).not.toBeNull();
+    expect(list!.querySelectorAll('li')).toHaveLength(55);
+    expect(list!.className).toContain('overflow-y-auto');
   });
 
   it('shows Play again for host or when host is disconnected, and Waiting for non-host otherwise', () => {

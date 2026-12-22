@@ -571,8 +571,9 @@ function applyPlayerAction(
       if (chopOnChop && state.chopDebtRecorded) {
         nextTransfers.pop();
         const i = nextHistory.map((e) => e.type === 'play' && !!e.transfer).lastIndexOf(true);
-        const { transfer: _, ...replaced } = nextHistory[i] as HistoryEntry & { type: 'play' };
-        nextHistory[i] = replaced;
+        const replaced = { ...nextHistory[i] } as { transfer?: Transfer };
+        delete replaced.transfer;
+        nextHistory[i] = replaced as HistoryEntry;
       }
       transfer = {
         from: state.lastPlay.player,
