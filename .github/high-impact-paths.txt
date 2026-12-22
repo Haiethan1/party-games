@@ -14,6 +14,7 @@ apps/web/src/components/LobbyView.tsx
 # Secrets
 apps/server/src/main.ts
 apps/server/src/log.ts
+apps/server/src/telemetry.ts
 .env.example
 .gitignore
 .dockerignore
@@ -29,3 +30,4 @@ Dockerfile
 compose.yaml
 deploy/**
 scripts/tunnel.mjs
+scripts/smoke.mjs
