@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 import { RoomPage } from './RoomPage.js';
@@ -45,12 +45,22 @@ vi.mock('../lib/RoomSocketContext.js', () => ({
   }),
 }));
 
+function HubStub() {
+  const state = useLocation().state as { notice?: string } | null;
+  return (
+    <>
+      <div>Hub page</div>
+      <div data-testid="notice">{state?.notice}</div>
+    </>
+  );
+}
+
 function renderRoomPage() {
   return render(
     <MemoryRouter initialEntries={['/r/ABCD']}>
       <Routes>
         <Route path="/r/:code" element={<RoomPage />} />
-        <Route path="/" element={<div>Hub page</div>} />
+        <Route path="/" element={<HubStub />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -277,6 +287,22 @@ describe('RoomPage mid-game reconnect handling', () => {
 
     expect(loadSeat('ABCD')).toBeNull();
     expect(screen.getByText('Hub page')).toBeInTheDocument();
+    expect(screen.getByTestId('notice')).toHaveTextContent(
+      /room has closed, or you are no longer/i,
+    );
+  });
+
+  it.each([
+    [{ code: 'ABCD', reason: 'kicked' }, 'You were removed by the host.'],
+    [{ code: 'ABCD' }, ''],
+  ])('tells the hub why room:left %o happened', async (payload, notice) => {
+    await enterMidGame(() => {});
+
+    act(() => {
+      mockSocket.trigger('room:left', payload);
+    });
+
+    expect(screen.getByTestId('notice').textContent).toBe(notice);
   });
 
   it('keeps other room seats intact when invalid-token or room:left happens in current room', async () => {
@@ -508,5 +534,37 @@ describe('RoomPage cancel bar', () => {
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(emitted).toContain('room:cancel');
     confirmSpy.mockRestore();
+  });
+});
+
+describe('RoomPage join-by-link', () => {
+  it('sends clientId on room:join and shows the removed message when rejected', async () => {
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:join' && typeof ack === 'function') {
+        (ack as (res: unknown) => void)({
+          ok: false,
+          error: { code: 'removed', message: 'You were removed from this room' },
+        });
+      }
+    });
+
+    renderRoomPage();
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Bob' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    });
+
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:join',
+      {
+        code: 'ABCD',
+        name: 'Bob',
+        password: '',
+        clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
+      expect.any(Function),
+    );
+    expect(screen.getByText(/You were removed from this room/)).toBeInTheDocument();
   });
 });

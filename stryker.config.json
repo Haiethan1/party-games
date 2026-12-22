@@ -9,12 +9,7 @@
   "vitest": {
     "related": true
   },
-  "mutate": [
-    "games/challenge24/src/**/*.ts",
-    "games/thirteen/src/**/*.ts",
-    "!games/**/src/**/*.test.ts",
-    "!games/**/src/**/index.ts"
-  ],
+  "mutate": ["games/*/src/**/*.ts", "!games/**/src/**/*.test.ts", "!games/**/src/**/index.ts"],
   "reporters": ["progress", "clear-text", "html", "json"],
   "coverageAnalysis": "perTest"
 }
