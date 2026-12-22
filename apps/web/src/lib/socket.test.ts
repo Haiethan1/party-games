@@ -40,6 +40,12 @@ describe('createGameSocket', () => {
 });
 
 describe('formatServerError', () => {
+  it('formats removed error code cleanly', () => {
+    expect(formatServerError({ code: 'removed', message: 'You were removed from this room' })).toBe(
+      'You were removed from this room.',
+    );
+  });
+
   it('tells a player whose room is gone to refresh', () => {
     expect(formatServerError({ code: 'not-in-room', message: "Room 'ABCD' not found" })).toBe(
       'You are no longer connected to this room. Refresh the page to rejoin.',

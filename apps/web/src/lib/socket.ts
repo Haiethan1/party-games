@@ -78,6 +78,8 @@ export function formatServerError(error: { code: string; message: string }): str
       return 'That name is already taken in this room.';
     case 'room-full':
       return 'This room is full.';
+    case 'removed':
+      return 'You were removed from this room.';
     // A move in a swept room lands here; refreshing leads to the closed-room notice.
     case 'not-in-room':
       return 'You are no longer connected to this room. Refresh the page to rejoin.';

@@ -5,8 +5,34 @@ export interface StoredSeat {
 }
 
 const SEAT_STORAGE_KEY = 'party-games:seat';
+const CLIENT_ID_STORAGE_KEY = 'party-games:client-id';
 // shortcut: cap stored seats at the 5 newest instead of adding eviction or TTL plumbing
 const MAX_STORED_SEATS = 5;
+
+function generateClientId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Return this browser's persistent random id, creating and saving one on first use. */
+export function getClientId(): string {
+  try {
+    const existing = window.localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (existing && existing.length > 0 && existing.length <= 64) {
+      return existing;
+    }
+  } catch {
+    // Ignore storage errors and fall back to a fresh id.
+  }
+  const id = generateClientId();
+  try {
+    window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+  return id;
+}
 
 function normalizeCode(code: string): string {
   return code.trim().toUpperCase();

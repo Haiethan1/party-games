@@ -42,7 +42,8 @@ export type RoomErrorCode =
   | 'not-in-room'
   | 'invalid-payload'
   | 'rate-limited'
-  | 'wrong-password';
+  | 'wrong-password'
+  | 'removed';
 
 export class RoomError extends Error {
   readonly code: RoomErrorCode;
@@ -141,10 +142,12 @@ export interface GameSetup {
   turnMs?: number | undefined;
   /** Lobby totals from the games before this one. */
   scores?: Record<PlayerId, number> | undefined;
+  removedClientIds?: string[] | undefined;
   players: {
     id: PlayerId;
     name: string;
     seatToken: string | null;
+    clientId?: string | undefined;
     isBot: boolean;
   }[];
 }
@@ -184,6 +187,7 @@ interface InternalPlayer {
   id: PlayerId;
   name: string;
   seatToken: string | null;
+  clientId?: string | undefined;
   connected: boolean;
   isBot: boolean;
   /** Left a started game on purpose: the seat is dropped when the lobby reopens. */
@@ -209,6 +213,8 @@ interface InternalRoom {
   turnStartedAt: number;
   /** Wrong password guesses and lockouts, by where the guesses came from. */
   guesses: Map<string, { bad: number; lockedUntil: number }>;
+  // shortcut: clearing storage or another browser gets around this; there are no accounts
+  removedClientIds: Set<string>;
   players: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
@@ -316,7 +322,7 @@ export class RoomManager {
     return room;
   }
 
-  private addPlayerToRoom(room: InternalRoom, name: string): InternalPlayer {
+  private addPlayerToRoom(room: InternalRoom, name: string, clientId?: string): InternalPlayer {
     const trimmed = normalizeName(name);
     if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
@@ -332,6 +338,7 @@ export class RoomManager {
       id: playerId,
       name: trimmed,
       seatToken,
+      ...(clientId !== undefined ? { clientId } : {}),
       connected: true,
       isBot: false,
     };
@@ -364,6 +371,7 @@ export class RoomManager {
     config?: unknown,
     isPrivate = false,
     turnMs?: number,
+    clientId?: string,
   ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
@@ -416,6 +424,7 @@ export class RoomManager {
       turnMs,
       turnStartedAt: 0,
       guesses: new Map(),
+      removedClientIds: new Set(),
       players: [],
       nextPlayerSeq: 1,
       started: false,
@@ -425,7 +434,7 @@ export class RoomManager {
       version: 0,
       lastActiveAt: this.now(),
     };
-    const host = this.addPlayerToRoom(room, trimmedHostName);
+    const host = this.addPlayerToRoom(room, trimmedHostName, clientId);
     room.hostId = host.id;
     this.rooms.set(code, room);
     return {
@@ -462,13 +471,22 @@ export class RoomManager {
     throw new RoomError('wrong-password', 'This room needs the password from its invite link');
   }
 
-  join(code: string, name: string, password?: string, source = 'local'): JoinRoomResult {
+  join(
+    code: string,
+    name: string,
+    password?: string,
+    source = 'local',
+    clientId?: string,
+  ): JoinRoomResult {
     const room = this.getRoom(code);
     if (room.started) {
       throw new RoomError('already-started', `Room '${room.code}' has already started`);
     }
     if (room.password) this.checkPassword(room, password, source);
-    const player = this.addPlayerToRoom(room, name);
+    if (clientId !== undefined && room.removedClientIds.has(clientId)) {
+      throw new RoomError('removed', 'You were removed from this room');
+    }
+    const player = this.addPlayerToRoom(room, name, clientId);
     room.lastActiveAt = this.now();
     return { playerId: player.id, seatToken: player.seatToken! };
   }
@@ -571,6 +589,7 @@ export class RoomManager {
     }
     room.players.splice(idx, 1);
     if (target.seatToken) this.seatIndex.delete(target.seatToken);
+    if (target.clientId !== undefined) room.removedClientIds.add(target.clientId);
     delete room.leader;
     room.lastActiveAt = this.now();
   }
@@ -869,10 +888,12 @@ export class RoomManager {
       hostId: room.hostId,
       ...(room.password ? { password: room.password } : {}),
       turnMs: room.turnMs,
-      players: room.players.map(({ id, name, seatToken, isBot }) => ({
+      ...(room.removedClientIds.size > 0 ? { removedClientIds: [...room.removedClientIds] } : {}),
+      players: room.players.map(({ id, name, seatToken, clientId, isBot }) => ({
         id,
         name,
         seatToken,
+        ...(clientId !== undefined ? { clientId } : {}),
         isBot,
       })),
     };
@@ -914,6 +935,7 @@ export class RoomManager {
       turnMs: setup.turnMs,
       turnStartedAt: this.now(),
       guesses: new Map(),
+      removedClientIds: new Set(setup.removedClientIds ?? []),
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,

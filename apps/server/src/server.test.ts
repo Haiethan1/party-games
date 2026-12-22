@@ -901,6 +901,93 @@ describe('kicking a player', () => {
       await srv.close();
     }
   });
+
+  it('rejects a kicked player rejoining with the same clientId and never leaks clientId', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben, carol] = [0, 1, 2].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const states: unknown[] = [];
+      ann!.on('room:state', (s: unknown) => states.push(s));
+
+      const createAck = await ask<{ ok: true; code: string; seatToken: string }>(
+        ann,
+        'room:create',
+        { gameId: 'challenge24', name: 'Ann', clientId: 'cid-ann' },
+      );
+      expect(JSON.stringify(createAck)).not.toContain('cid-ann');
+
+      const joinAck = await ask<{ ok: true; seatToken: string }>(ben, 'room:join', {
+        code: createAck.code,
+        name: 'Ben',
+        clientId: 'cid-ben',
+      });
+      expect(JSON.stringify(joinAck)).not.toContain('cid-ben');
+
+      const sentHome = new Promise<void>((resolve) => ben!.once('room:left', () => resolve()));
+      expect(await ask(ann, 'room:kick', { playerId: 'p2' })).toEqual({ ok: true });
+      await sentHome;
+
+      const rejoinAck = await ask<{ ok: false; error: { code: string; message: string } }>(
+        ben,
+        'room:join',
+        { code: createAck.code, name: 'Ben2', clientId: 'cid-ben' },
+      );
+      expect(rejoinAck).toEqual({
+        ok: false,
+        error: { code: 'removed', message: 'You were removed from this room' },
+      });
+
+      const carolAck = await ask<{ ok: boolean }>(carol, 'room:join', {
+        code: createAck.code,
+        name: 'Carol',
+        clientId: 'cid-carol',
+      });
+      expect(carolAck.ok).toBe(true);
+      expect(JSON.stringify(states)).not.toContain('cid-');
+    } finally {
+      ann!.close();
+      ben!.close();
+      carol!.close();
+      await srv.close();
+    }
+  });
+
+  it('ignores out-of-range or non-string clientId values', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben, carol] = [0, 1, 2].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const { code } = await ask<{ code: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        clientId: '',
+      });
+      expect(
+        await ask<{ ok: boolean }>(ben, 'room:join', { code, name: 'Ben', clientId: 123 }),
+      ).toMatchObject({
+        ok: true,
+      });
+      expect(await ask(ann, 'room:kick', { playerId: 'p2' })).toEqual({ ok: true });
+      // Neither player had a valid clientId, so another invalid clientId is treated as absent.
+      expect(
+        await ask<{ ok: boolean }>(carol, 'room:join', {
+          code,
+          name: 'Carol',
+          clientId: 'x'.repeat(65),
+        }),
+      ).toMatchObject({ ok: true });
+    } finally {
+      ann!.close();
+      ben!.close();
+      carol!.close();
+      await srv.close();
+    }
+  });
 });
 
 describe('leaving from another tab', () => {

@@ -824,6 +824,100 @@ describe('RoomManager play again', () => {
       manager.start(a.code, a.playerId);
       expect(() => manager.kick(a.code, a.playerId, b.playerId)).toThrow(RoomError);
     });
+
+    it('rejects a kicked clientId even under a new name, while allowing other clientIds', () => {
+      const manager = new RoomManager({ challenge24 });
+      const a = manager.createRoom('challenge24', 'Alice', undefined, false, undefined, 'cid-a');
+      const b = manager.join(a.code, 'Bob', undefined, 'local', 'cid-b');
+      manager.kick(a.code, a.playerId, b.playerId);
+
+      try {
+        manager.join(a.code, 'Bobby', undefined, 'local', 'cid-b');
+        expect.fail('Expected removed error');
+      } catch (err) {
+        expect(err).toBeInstanceOf(RoomError);
+        expect((err as RoomError).code).toBe('removed');
+        expect((err as RoomError).message).toBe('You were removed from this room');
+      }
+
+      expect(() => manager.join(a.code, 'Carol', undefined, 'local', 'cid-c')).not.toThrow();
+    });
+
+    it('checks password before rejecting a kicked clientId on private rooms', () => {
+      const manager = new RoomManager({ challenge24 });
+      const a = manager.createRoom('challenge24', 'Alice', undefined, true, undefined, 'cid-a');
+      const b = manager.join(a.code, 'Bob', a.password, 'local', 'cid-b');
+      manager.kick(a.code, a.playerId, b.playerId);
+
+      try {
+        manager.join(a.code, 'Bob', 'wrong', 'local', 'cid-b');
+        expect.fail('Expected wrong-password error');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('wrong-password');
+      }
+
+      try {
+        manager.join(a.code, 'Bob', a.password, 'local', 'cid-b');
+        expect.fail('Expected removed error');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('removed');
+      }
+    });
+
+    it('allows a player who left voluntarily to rejoin with the same clientId', () => {
+      const manager = new RoomManager({ challenge24 });
+      const a = manager.createRoom('challenge24', 'Alice', undefined, false, undefined, 'cid-a');
+      const b = manager.join(a.code, 'Bob', undefined, 'local', 'cid-b');
+      manager.leave(a.code, b.playerId);
+
+      expect(() => manager.join(a.code, 'Bob', undefined, 'local', 'cid-b')).not.toThrow();
+    });
+
+    it('keeps the ban after the lobby reopens and across restore', () => {
+      const manager = new RoomManager({ challenge24 });
+      const a = manager.createRoom(
+        'challenge24',
+        'Alice',
+        { rounds: 1 },
+        false,
+        undefined,
+        'cid-a',
+      );
+      const b = manager.join(a.code, 'Bob', undefined, 'local', 'cid-b');
+      const c = manager.join(a.code, 'Carol', undefined, 'local', 'cid-c');
+      manager.kick(a.code, a.playerId, b.playerId);
+      manager.start(a.code, a.playerId);
+
+      const setup = manager.gameSetup(a.code);
+      const { hand } = manager.viewFor(a.code, a.playerId).view as { hand: number[] };
+      manager.submit(a.code, a.playerId, { type: 'answer', expression: solve(hand as never) }, 0);
+      manager.settleIfTerminal(a.code);
+      manager.playAgain(a.code, a.playerId);
+
+      expect(() => manager.join(a.code, 'Bob2', undefined, 'local', 'cid-b')).toThrow(RoomError);
+
+      const restored = new RoomManager({ challenge24 });
+      restored.restore({ setup, moves: [] });
+      restored.reconnect(a.seatToken);
+      restored.reconnect(c.seatToken);
+      restored.cancelGame(a.code, a.playerId);
+
+      try {
+        restored.join(a.code, 'Bob2', undefined, 'local', 'cid-b');
+        expect.fail('Expected removed error after restore');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('removed');
+      }
+
+      // A player restored from GameSetup also keeps their clientId if kicked after reopening.
+      restored.kick(a.code, a.playerId, c.playerId);
+      try {
+        restored.join(a.code, 'Carol2', undefined, 'local', 'cid-c');
+        expect.fail('Expected removed error for restored player');
+      } catch (err) {
+        expect((err as RoomError).code).toBe('removed');
+      }
+    });
   });
 
   describe('private rooms', () => {

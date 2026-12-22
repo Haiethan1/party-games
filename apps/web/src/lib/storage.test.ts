@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearSeat, loadSeat, loadSeats, saveSeat } from './storage.js';
+import { clearSeat, getClientId, loadSeat, loadSeats, saveSeat } from './storage.js';
 
 describe('seat storage', () => {
   beforeEach(() => {
@@ -103,5 +103,37 @@ describe('seat storage', () => {
     getSpy.mockRestore();
     setSpy.mockRestore();
     removeSpy.mockRestore();
+  });
+});
+
+describe('clientId storage', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('generates and persists a per-browser clientId via crypto.getRandomValues', () => {
+    const getRandomValuesSpy = vi.spyOn(crypto, 'getRandomValues');
+    const first = getClientId();
+    const second = getClientId();
+
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).toBe(first);
+    expect(getRandomValuesSpy).toHaveBeenCalledTimes(1);
+    getRandomValuesSpy.mockRestore();
+  });
+
+  it('falls back gracefully when localStorage throws', () => {
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+
+    expect(() => getClientId()).not.toThrow();
+    expect(getClientId()).toMatch(/^[0-9a-f]{32}$/);
+
+    getSpy.mockRestore();
+    setSpy.mockRestore();
   });
 });
