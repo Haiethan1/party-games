@@ -50,7 +50,7 @@ export interface CreateServerOptions {
   now?: (() => number) | undefined;
   idleMs?: number | undefined;
   sweepIntervalMs?: number | undefined;
-  /** How long a disconnected player has to return before the game is cancelled. */
+  /** How long a disconnected player has before the game is cancelled or a lobby host replaced. */
   disconnectGraceMs?: number | undefined;
   maxRooms?: number | undefined;
   botDelayMs?: number | undefined;
@@ -834,6 +834,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       if (!closed) emitRoomUpdate(code);
       void persist(roomId, code, () => forget(roomId));
       logger.info('room.cancelled', { code, reason: 'disconnected' });
+    }
+    for (const code of manager.passHostFromDisconnected(disconnectGraceMs)) {
+      emitRoomUpdate(code);
+      logger.info('room.host_passed', { code, reason: 'disconnected' });
     }
     const swept = manager.sweepIdle();
     for (const [roomId, code] of alive) {

@@ -708,6 +708,56 @@ describe('RoomManager play again', () => {
     expect(names().sort()).toEqual(['Ann', 'Ben']);
   });
 
+  describe('passing host on in a lobby', () => {
+    const lobby = () => {
+      let nowMs = 1_000_000;
+      const withBot = { ...challenge24, bot: () => ({ type: 'none' }) };
+      const manager = new RoomManager({ challenge24: withBot }, { now: () => nowMs });
+      const a = manager.createRoom('challenge24', 'Alice');
+      manager.addBot(a.code, a.playerId);
+      const b = manager.join(a.code, 'Bob');
+      const c = manager.join(a.code, 'Cat');
+      const host = () => manager.lobbyInfo(a.code).host;
+      return { manager, a, b, c, host, advance: (ms: number) => (nowMs += ms) };
+    };
+
+    it('passes host to a connected human once the host has been gone for the grace period', () => {
+      const { manager, a, b, c, host, advance } = lobby();
+      manager.setConnected(a.code, a.playerId, false);
+      manager.setConnected(a.code, b.playerId, false);
+      advance(179_999);
+      expect(manager.passHostFromDisconnected(180_000)).toEqual([]);
+      advance(1);
+      expect(manager.passHostFromDisconnected(180_000)).toEqual([a.code]);
+      expect(host()).toBe(c.playerId);
+      manager.reconnect(a.seatToken);
+      expect(host()).toBe(c.playerId);
+    });
+
+    it('leaves host alone when they return in time or nobody else is connected', () => {
+      const { manager, a, b, c, host, advance } = lobby();
+      manager.setConnected(a.code, a.playerId, false);
+      advance(179_999);
+      manager.reconnect(a.seatToken);
+      advance(1);
+      expect(manager.passHostFromDisconnected(180_000)).toEqual([]);
+      for (const id of [a.playerId, b.playerId, c.playerId])
+        manager.setConnected(a.code, id, false);
+      advance(180_000);
+      expect(manager.passHostFromDisconnected(180_000)).toEqual([]);
+      expect(host()).toBe(a.playerId);
+    });
+
+    it('does not touch a running game', () => {
+      const { manager, a, host, advance } = lobby();
+      manager.start(a.code, a.playerId);
+      manager.setConnected(a.code, a.playerId, false);
+      advance(180_000);
+      expect(manager.passHostFromDisconnected(180_000)).toEqual([]);
+      expect(host()).toBe(a.playerId);
+    });
+  });
+
   describe('cancelling a game in progress', () => {
     const startedRoom = () => {
       let nowMs = 1_000_000;
