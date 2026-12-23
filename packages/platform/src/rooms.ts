@@ -696,6 +696,22 @@ export class RoomManager {
     return cancelled;
   }
 
+  /** In lobbies, hands host on once theirs has been gone for `graceMs`; returns the changed codes. */
+  passHostFromDisconnected(graceMs: number): string[] {
+    const cutoff = this.now() - graceMs;
+    const changed: string[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.started) continue;
+      const host = room.players.find((p) => p.id === room.hostId);
+      if (!host || host.connected || (host.disconnectedAt ?? 0) > cutoff) continue;
+      const heir = room.players.find((p) => !p.isBot && p.connected);
+      if (!heir) continue;
+      room.hostId = heir.id;
+      changed.push(room.code);
+    }
+    return changed;
+  }
+
   /** Back to a lobby with the same room and totals; players who left lose their seat. */
   private reopenLobby(room: InternalRoom): void {
     for (const p of room.players.filter((q) => q.left)) {

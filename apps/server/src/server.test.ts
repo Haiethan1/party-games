@@ -876,6 +876,40 @@ describe('cancelling a running game', () => {
   });
 });
 
+describe('a lobby whose host dropped', () => {
+  it('passes host to a connected player, who can then start', async () => {
+    let nowMs = 1_000_000;
+    const srv = await createServer({
+      port: 0,
+      now: () => nowMs,
+      sweepIntervalMs: 20,
+      disconnectGraceMs: 1000,
+    });
+    const url = `http://127.0.0.1:${(srv.httpServer.address() as AddressInfo).port}`;
+    const [ann, ben] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    const ask = <T>(s: typeof ann, event: string, payload: unknown) =>
+      new Promise<T>((resolve) => s!.emit(event, payload, resolve));
+    try {
+      const { code } = await ask<{ code: string }>(ann, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+      });
+      await ask(ben, 'room:join', { code, name: 'Ben' });
+      const hosts: string[] = [];
+      ben!.on('room:state', (info: { host: string }) => hosts.push(info.host));
+      ann!.close();
+      await waitForCondition(() => !srv.manager.lobbyInfo(code).players[0]!.connected);
+      nowMs += 1001;
+      await waitForCondition(() => hosts.includes('p2'));
+      expect(await ask(ben, 'room:start', {})).toEqual({ ok: true });
+    } finally {
+      ann!.close();
+      ben!.close();
+      await srv.close();
+    }
+  });
+});
+
 describe('kicking a player', () => {
   it('sends the kicked player home and keeps non-hosts from kicking', async () => {
     const srv = await createServer({ port: 0 });
