@@ -12,6 +12,10 @@ feature branch PG-N  -->  PR into develop  -->  (accumulate)  -->  PR develop ->
 - Until the GitOps pipeline exists (#12), deploying on the NAS is manual: pull the images (`develop` until the first release, then a version tag) and run `up -d` with `nas-compose.yaml`. After #12: tag push builds multi-arch images to GHCR, and Argo CD/Flux rolls the new tag out.
 - Hotfix: branch from `main` as `PG-N`, PR into `develop` as usual; for emergencies, the repo owner may bypass on `main` (the ruleset allows the admin role) and must back-merge into `develop`.
 
+The release PR, and each NAS update before the first release, lists every `## Check before release` section from the
+PRs merged since the last one (`gh pr list --state merged --base develop --json number,title,body`). Merging into
+`develop` publishes `develop` images, so go through that list before pulling.
+
 ## Day to day: the PC first, then the NAS
 
 The dev PC is for development; the NAS is what friends play on. Nothing runs on the NAS until it has run in Docker on the PC.

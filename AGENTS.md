@@ -49,6 +49,8 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - High-impact paths (logins, secrets, stored data, releases) are listed in `.github/high-impact-paths.txt`; a PR touching one needs two independent reviews against `REVIEW.md`.
 - Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
 - Agents must never apply a `human-approved` label.
+- A PR that changes the ledger, auth, hidden-card views, stored data or deploy files may merge, but needs a
+  `## Check before release` section: what changed, how to check it, any deploy step.
 - Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (only with all checks green, and where the rules above allow), and never merge or approve a contributor's PR.
 - Owner-side, before merging any PR: it is reviewed against `REVIEW.md` and fixed until the review ends with `VERDICT: ok`. Contributors skip this: run `pnpm verify` and open the PR for the owner to review.
 - Never commit personal setup (tool names you alone use, home-folder paths, tokens). Put it in `CLAUDE.local.md` or another `*.local.*` file.
