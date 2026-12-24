@@ -3,13 +3,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Badge, Button, Panel, TextField } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
+import { defaultGame, games, getGame } from '../games/registry.js';
+import type { Values } from '../games/types.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { getClientId, loadSeats, saveSeat } from '../lib/storage.js';
 
 const MAX_NAME_LENGTH = 24;
-const CHALLENGE24_TURN_SECONDS = 120;
-type SelectableGameId = 'challenge24' | 'thirteen';
 
 /** Landing hub for picking a game, creating a room, or joining with a 4-letter code. */
 export function HubPage() {
@@ -22,7 +22,7 @@ export function HubPage() {
     if (notice) void navigate('.', { replace: true, state: null });
   }, [notice, navigate]);
 
-  const [selectedGame, setSelectedGame] = useState<SelectableGameId>('challenge24');
+  const [selectedGame, setSelectedGame] = useState(defaultGame.id);
   const [name, setName] = useState<string>(() => loadSeats()[0]?.name ?? '');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [code, setCode] = useState<string>('');
@@ -32,9 +32,14 @@ export function HubPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
-  const [hardMode, setHardMode] = useState(false);
-  const [turnSeconds, setTurnSeconds] = useState('30');
+  const [optionsByGame, setOptionsByGame] = useState<Record<string, Values>>(() =>
+    Object.fromEntries(games.map((game) => [game.id, game.hub.initialOptions])),
+  );
   const [joining, setJoining] = useState(false);
+
+  const selected = getGame(selectedGame) ?? defaultGame;
+  const Options = selected.hub.Options;
+  const options = optionsByGame[selected.id] ?? selected.hub.initialOptions;
 
   const validateName = (): string | null => {
     const trimmed = name.trim();
@@ -53,8 +58,9 @@ export function HubPage() {
     if (!trimmedName) {
       return;
     }
-    if (selectedGame === 'thirteen' && hardMode && !/^\d+$/.test(turnSeconds)) {
-      setFormError('Seconds per turn must be a whole number from 5 to 300.');
+    const result = selected.hub.createPayload(options);
+    if (result.error) {
+      setFormError(result.error);
       return;
     }
     setCreating(true);
@@ -66,11 +72,7 @@ export function HubPage() {
         name: trimmedName,
         private: isPrivate,
         clientId: getClientId(),
-        ...(selectedGame === 'challenge24'
-          ? { turnSeconds: CHALLENGE24_TURN_SECONDS }
-          : hardMode
-            ? { turnSeconds: Number(turnSeconds) }
-            : {}),
+        ...result.payload,
       },
     );
     setCreating(false);
@@ -137,56 +139,31 @@ export function HubPage() {
           Choose a game
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            data-testid="game-card-challenge24"
-            aria-pressed={selectedGame === 'challenge24'}
-            onClick={() => setSelectedGame('challenge24')}
-            className={[
-              'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
-              selectedGame === 'challenge24'
-                ? 'border-2 border-[#7c5cff]/85 bg-gradient-to-b from-[#262b4a] to-[#1b1f33] shadow-[0_0_0_1px_rgba(124,92,255,0.25),0_14px_30px_rgba(7,9,18,0.45)]'
-                : 'border border-white/15 bg-[#171a2b]/85 hover:border-white/30',
-            ].join(' ')}
-          >
-            <div className="flex w-full items-start justify-between gap-2">
-              <div>
-                <h3 className="font-display text-xl font-bold text-[#eef0ff]">Challenge 24</h3>
-                <p className="mt-1 text-xs font-medium text-[#c5b8ff]">2–8 players · Speed math</p>
+          {games.map((game) => (
+            <button
+              key={game.id}
+              type="button"
+              data-testid={`game-card-${game.id}`}
+              aria-pressed={selectedGame === game.id}
+              onClick={() => setSelectedGame(game.id)}
+              className={[
+                'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+                selectedGame === game.id
+                  ? 'border-2 border-[#7c5cff]/85 bg-gradient-to-b from-[#262b4a] to-[#1b1f33] shadow-[0_0_0_1px_rgba(124,92,255,0.25),0_14px_30px_rgba(7,9,18,0.45)]'
+                  : 'border border-white/15 bg-[#171a2b]/85 hover:border-white/30',
+              ].join(' ')}
+            >
+              <div className="flex w-full items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-xl font-bold text-[#eef0ff]">{game.label}</h3>
+                  <p className="mt-1 text-xs font-medium text-[#c5b8ff]">{game.hub.tagline}</p>
+                </div>
+                <Badge variant="success">Playable</Badge>
               </div>
-              <Badge variant="success">Playable</Badge>
-            </div>
-            <p className="text-sm leading-relaxed text-[#9aa3c7]">
-              Combine 4 dealt numbers using +, −, ×, ÷ to make 24. Fastest correct answer wins the
-              round.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            data-testid="game-card-thirteen"
-            aria-pressed={selectedGame === 'thirteen'}
-            onClick={() => setSelectedGame('thirteen')}
-            className={[
-              'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
-              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
-              selectedGame === 'thirteen'
-                ? 'border-2 border-[#7c5cff]/85 bg-gradient-to-b from-[#262b4a] to-[#1b1f33] shadow-[0_0_0_1px_rgba(124,92,255,0.25),0_14px_30px_rgba(7,9,18,0.45)]'
-                : 'border border-white/15 bg-[#171a2b]/85 hover:border-white/30',
-            ].join(' ')}
-          >
-            <div className="flex w-full items-start justify-between gap-2">
-              <div>
-                <h3 className="font-display text-xl font-bold text-[#eef0ff]">13</h3>
-                <p className="mt-1 text-xs font-medium text-[#c5b8ff]">4 players · Card game</p>
-              </div>
-              <Badge variant="success">Playable</Badge>
-            </div>
-            <p className="text-sm leading-relaxed text-[#9aa3c7]">
-              Classic shedding card game with combos, breakers, and points pools.
-            </p>
-          </button>
+              <p className="text-sm leading-relaxed text-[#9aa3c7]">{game.hub.description}</p>
+            </button>
+          ))}
 
           <div
             aria-disabled="true"
@@ -244,38 +221,21 @@ export function HubPage() {
           {/* Create Room */}
           <div className="flex flex-col gap-2 rounded-[16px] border border-white/10 bg-[#141726]/70 p-4">
             <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Start a new room</h2>
-            <p className="text-xs text-[#9aa3c7]">
-              Host {selectedGame === 'thirteen' ? '13' : 'Challenge 24'} and invite your friends.
-            </p>
-            {selectedGame === 'thirteen' ? (
-              <div className="flex flex-wrap items-center gap-2 text-sm text-[#cfd4f0]">
-                <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
-                    disabled={busy}
-                    checked={hardMode}
-                    onChange={(e) => setHardMode(e.target.checked)}
-                  />
-                  Hard mode: turn timer
-                </label>
-                {hardMode ? (
-                  <label className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={5}
-                      max={300}
-                      aria-label="Seconds per turn"
-                      className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
-                      disabled={busy}
-                      inputMode="numeric"
-                      value={turnSeconds}
-                      onChange={(e) => setTurnSeconds(e.target.value)}
-                    />
-                    seconds
-                  </label>
-                ) : null}
-              </div>
+            <p className="text-xs text-[#9aa3c7]">Host {selected.label} and invite your friends.</p>
+            {Options ? (
+              <Options
+                values={options}
+                set={(key, value) =>
+                  setOptionsByGame((current) => ({
+                    ...current,
+                    [selected.id]: {
+                      ...(current[selected.id] ?? selected.hub.initialOptions),
+                      [key]: value,
+                    },
+                  }))
+                }
+                busy={busy}
+              />
             ) : null}
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-[#cfd4f0]">
               <input

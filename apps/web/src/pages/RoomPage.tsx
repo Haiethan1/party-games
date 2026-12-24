@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
-import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
   Button,
@@ -14,25 +12,13 @@ import {
   useToasts,
 } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
-import { Challenge24Screen } from '../components/Challenge24Screen.js';
-import { GameOverScreen } from '../components/GameOverScreen.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { clearSeat, getClientId, loadSeat, loadSeats, saveSeat } from '../lib/storage.js';
 import { useWakeLock } from '../lib/useWakeLock.js';
-import { detectBreakerToast, detectKnockoutToast } from '../thirteen/events.js';
-import { ThirteenGameOver } from '../thirteen/ThirteenGameOver.js';
-import { ThirteenScreen } from '../thirteen/ThirteenScreen.js';
-
-interface GameViewPayload {
-  version: number;
-  view: Challenge24View | ThirteenView;
-}
-
-function isThirteenView(view: Challenge24View | ThirteenView): view is ThirteenView {
-  return 'transfers' in view;
-}
+import { getGameForView } from '../games/registry.js';
+import type { GameAction, GameView, GameViewPayload } from '../games/types.js';
 
 const MAX_NAME_LENGTH = 24;
 const CONNECT_TIMEOUT_MS = 8000;
@@ -86,12 +72,7 @@ export function RoomPage() {
   const resolvingSeatRef = useRef(resolvingSeat);
   resolvingSeatRef.current = resolvingSeat;
 
-  const prevViewRef = useRef<{
-    round: number;
-    wins: Record<string, number>;
-    over: boolean;
-  } | null>(null);
-  const prevThirteenViewRef = useRef<ThirteenView | null>(null);
+  const prevViewRef = useRef<GameView | null>(null);
 
   const bumpTimerRef = useRef<number | null>(null);
   const connectTimerRef = useRef<number | null>(null);
@@ -210,7 +191,6 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     prevViewRef.current = null;
-    prevThirteenViewRef.current = null;
     setRoomState(null);
     setGameView(null);
     setPlayerId(null);
@@ -235,72 +215,34 @@ export function RoomPage() {
       if (!info.started) {
         setGameView(null);
         prevViewRef.current = null;
-        prevThirteenViewRef.current = null;
         lastWinnerToastRef.current = null;
         setBumpedPlayerId(null);
         setPlayAgainError(null);
       } else {
         setSeatError(null);
+        setSettingsError(null);
       }
       setRoomState(info);
     };
 
     const onGameView = (payload: GameViewPayload) => {
-      if (isThirteenView(payload.view)) {
-        prevViewRef.current = null;
-        const playerNames = new Map(
-          (roomStateRef.current?.players ?? []).map((p) => [p.id, p.name]),
-        );
-        const breakerToast = detectBreakerToast(
-          prevThirteenViewRef.current,
-          payload.view,
-          playerNames,
-        );
-        if (breakerToast) {
-          pushToast(breakerToast);
-        }
-        const koToast = detectKnockoutToast(prevThirteenViewRef.current, payload.view, playerNames);
-        if (koToast) {
-          pushToast(koToast);
-        }
-        prevThirteenViewRef.current = payload.view;
-        setGameView(payload);
-        return;
+      const game = getGameForView(payload.view);
+      const previous = prevViewRef.current;
+      const names = new Map((roomStateRef.current?.players ?? []).map((p) => [p.id, p.name]));
+      const effects = game.room.update(
+        previous && game.room.isView(previous) ? previous : null,
+        payload.view,
+        names,
+      );
+      for (const toast of effects.toasts ?? []) pushToast(toast);
+      if (effects.winner) {
+        if (lastWinnerToastRef.current) dismissToast(lastWinnerToastRef.current);
+        if (effects.winner.toast) lastWinnerToastRef.current = pushToast(effects.winner.toast);
+        setBumpedPlayerId(effects.winner.playerId);
+        if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
+        bumpTimerRef.current = window.setTimeout(() => setBumpedPlayerId(null), 600);
       }
-
-      prevThirteenViewRef.current = null;
-      const prev = prevViewRef.current;
-      if (prev) {
-        for (const [pId, score] of Object.entries(payload.view.wins)) {
-          const oldScore = prev.wins[pId] ?? 0;
-          if (score > oldScore) {
-            const winnerName =
-              roomStateRef.current?.players.find((p) => p.id === pId)?.name ?? 'Someone';
-            if (lastWinnerToastRef.current) {
-              dismissToast(lastWinnerToastRef.current);
-            }
-            if (!payload.view.over) {
-              lastWinnerToastRef.current = pushToast({
-                title: `${winnerName} got it!`,
-                variant: 'success',
-              });
-            }
-            setBumpedPlayerId(pId);
-            if (bumpTimerRef.current !== null) {
-              window.clearTimeout(bumpTimerRef.current);
-            }
-            bumpTimerRef.current = window.setTimeout(() => {
-              setBumpedPlayerId(null);
-            }, 600);
-            break;
-          }
-        }
-      }
-      prevViewRef.current = {
-        round: payload.view.round,
-        wins: { ...payload.view.wins },
-        over: payload.view.over,
-      };
+      prevViewRef.current = payload.view;
       setGameView(payload);
     };
 
@@ -522,7 +464,7 @@ export function RoomPage() {
   };
 
   const submitGameAction = async (
-    action: { type: 'answer'; expression: string } | ThirteenAction,
+    action: GameAction,
     expectedVersion: number,
   ): Promise<{ ok: boolean; errorMessage?: string }> => {
     const ack = await emitAck<{ version: number }>(socket, 'game:action', {
@@ -538,12 +480,6 @@ export function RoomPage() {
     }
     return { ok: true };
   };
-
-  const handleSubmitAnswer = (expression: string, expectedVersion: number) =>
-    submitGameAction({ type: 'answer', expression }, expectedVersion);
-
-  const handleThirteenAction = (action: ThirteenAction, expectedVersion: number) =>
-    submitGameAction(action, expectedVersion);
 
   const handleCancelGame = (skipping: boolean) => {
     if (!skipping && !window.confirm('Cancel the game for everyone and go back to the lobby?'))
@@ -582,54 +518,23 @@ export function RoomPage() {
   };
 
   const renderStartedGame = (room: LobbyInfo, selfId: string, payload: GameViewPayload) => {
-    if (isThirteenView(payload.view)) {
-      return payload.view.over ? (
-        <ThirteenGameOver
-          room={room}
-          playerId={selfId}
-          view={payload.view}
-          onPlayAgain={() => void handlePlayAgain()}
-          playingAgain={playingAgain}
-          playAgainError={playAgainError}
-          onBackToHub={handleLeave}
-        />
-      ) : (
-        withCancelBar(
-          room,
-          <ThirteenScreen
-            room={room}
-            playerId={selfId}
-            view={payload.view}
-            version={payload.version}
-            onAction={handleThirteenAction}
-          />,
-        )
-      );
-    }
-
-    return payload.view.over ? (
-      <GameOverScreen
+    const game = getGameForView(payload.view);
+    const Screen = payload.view.over ? game.room.GameOver : game.room.Screen;
+    const screen = (
+      <Screen
         room={room}
         playerId={selfId}
         view={payload.view}
+        version={payload.version}
+        bumpedPlayerId={bumpedPlayerId}
+        onAction={submitGameAction}
         onPlayAgain={() => void handlePlayAgain()}
         playingAgain={playingAgain}
         playAgainError={playAgainError}
         onBackToHub={handleLeave}
       />
-    ) : (
-      withCancelBar(
-        room,
-        <Challenge24Screen
-          room={room}
-          playerId={selfId}
-          view={payload.view}
-          version={payload.version}
-          bumpedPlayerId={bumpedPlayerId}
-          onSubmitAnswer={handleSubmitAnswer}
-        />,
-      )
     );
+    return payload.view.over ? screen : withCancelBar(room, screen);
   };
 
   const showDisconnectBanner =
@@ -637,8 +542,11 @@ export function RoomPage() {
   const showReconnectRetryBanner =
     !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
   const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
-  const isThirteenActive = Boolean(
-    roomState?.started && gameView && isThirteenView(gameView.view) && !gameView.view.over,
+  const isWideActive = Boolean(
+    roomState?.started &&
+    gameView &&
+    getGameForView(gameView.view).room.wide &&
+    !gameView.view.over,
   );
   useWakeLock(Boolean(roomState?.started && gameView && !gameView.view.over));
 
@@ -646,7 +554,7 @@ export function RoomPage() {
     <main
       className={[
         'mx-auto flex w-full flex-col gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-        isThirteenActive ? 'max-w-5xl' : 'max-w-xl',
+        isWideActive ? 'max-w-5xl' : 'max-w-xl',
       ].join(' ')}
     >
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
