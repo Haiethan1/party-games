@@ -16,6 +16,9 @@ export type SystemAction = {
 
 export type ValidationResult = { ok: true } | { ok: false; reason: string };
 
+/** The id `viewFor` is given for an onlooker without a seat; its view must hold public state only. */
+export const SPECTATOR_ID: PlayerId = 'spectator';
+
 export interface GamePlugin<State, Action extends { type: string }, View, Config = unknown> {
   id: string;
   minPlayers: number;

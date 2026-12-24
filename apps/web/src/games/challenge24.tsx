@@ -61,6 +61,7 @@ function Screen({
   view,
   version,
   bumpedPlayerId,
+  spectating,
   onAction,
 }: ScreenProps<Challenge24View>) {
   return (
@@ -70,6 +71,7 @@ function Screen({
       view={view}
       version={version}
       bumpedPlayerId={bumpedPlayerId}
+      spectating={spectating}
       onSubmitAnswer={(expression, v) => onAction({ type: 'answer', expression }, v)}
     />
   );

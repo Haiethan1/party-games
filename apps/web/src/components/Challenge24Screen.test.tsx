@@ -246,3 +246,41 @@ describe('Challenge24Screen', () => {
     expect(screen.queryByTestId('game24-turn-timer')).toBeNull();
   });
 });
+
+describe('Challenge24Screen while spectating', () => {
+  it('shows the numbers with no way to answer', () => {
+    const onSubmitAnswer = vi.fn();
+    render(
+      <Challenge24Screen
+        room={{
+          code: 'ABCD',
+          gameId: 'challenge24',
+          host: 'p1',
+          started: true,
+          version: 2,
+          players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+        }}
+        playerId=""
+        spectating
+        view={{
+          players: ['p1'],
+          round: 1,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={2}
+        bumpedPlayerId={null}
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    expect(screen.getByRole('group', { name: 'Hand numbers' })).toHaveTextContent('6411');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: '+' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(onSubmitAnswer).not.toHaveBeenCalled();
+  });
+});

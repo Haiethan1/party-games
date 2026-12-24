@@ -7,6 +7,7 @@ import { formatInstantWinReason } from './logic.js';
 export interface ThirteenGameOverProps {
   room: LobbyInfo;
   playerId: string;
+  spectating?: boolean;
   view: ThirteenView;
   onPlayAgain?: (() => void) | undefined;
   playingAgain?: boolean | undefined;
@@ -18,6 +19,7 @@ export interface ThirteenGameOverProps {
 export function ThirteenGameOver({
   room,
   playerId,
+  spectating,
   view,
   onPlayAgain,
   playingAgain,
@@ -102,14 +104,16 @@ export function ThirteenGameOver({
         </Panel>
       ) : null}
 
-      <GameOverActions
-        room={room}
-        playerId={playerId}
-        onPlayAgain={onPlayAgain}
-        playingAgain={playingAgain}
-        playAgainError={playAgainError}
-        onBackToHub={onBackToHub}
-      />
+      {!spectating && (
+        <GameOverActions
+          room={room}
+          playerId={playerId}
+          onPlayAgain={onPlayAgain}
+          playingAgain={playingAgain}
+          playAgainError={playAgainError}
+          onBackToHub={onBackToHub}
+        />
+      )}
     </div>
   );
 }

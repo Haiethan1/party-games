@@ -26,6 +26,7 @@ export {
   type ReconnectResult,
   type RoomErrorCode,
   type RoomManagerOptions,
+  type SpectatedRoom,
   type SubmitResult,
   type TerminalSettlement,
   type ViewResult,

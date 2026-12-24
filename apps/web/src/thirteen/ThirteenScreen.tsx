@@ -36,9 +36,12 @@ import {
   type StagingState,
 } from './staging.js';
 
+const cardsLabel = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
+
 export interface ThirteenScreenProps {
   room: LobbyInfo;
   playerId: string;
+  spectating?: boolean;
   view: ThirteenView;
   version: number;
   onAction: (
@@ -90,7 +93,15 @@ const LAST_PLAY_CARD_WIDTH = 50;
 const MIN_OVERLAP_STEP_PX = 18;
 
 /** Top-down card table Thirteen gameplay screen with face-down opponent fans, Hand, Play/Pass, and StagingTray. */
-export function ThirteenScreen({ room, playerId, view, version, onAction }: ThirteenScreenProps) {
+export function ThirteenScreen({
+  room,
+  playerId,
+  spectating,
+  view,
+  version,
+  onAction,
+}: ThirteenScreenProps) {
+  const anchorId = spectating ? (view.players[0] ?? playerId) : playerId;
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const tableRef = useRef<HTMLDivElement>(null);
   const [tableWidth, setTableWidth] = useState<number | null>(null);
@@ -128,15 +139,15 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
   );
 
   const opponentIds = useMemo(
-    () => getOpponentSeats(view.players, playerId),
-    [view.players, playerId],
+    () => getOpponentSeats(view.players, anchorId),
+    [view.players, anchorId],
   );
 
   const opponentSlots = useMemo(() => mapOpponentsToTablePositions(opponentIds), [opponentIds]);
 
   const isValidFourPlayerState =
     view.players.length === THIRTEEN_PLAYER_COUNT &&
-    view.players.includes(playerId) &&
+    view.players.includes(anchorId) &&
     opponentSlots !== null;
 
   useEffect(() => {
@@ -155,7 +166,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     return () => observer.disconnect();
   }, [isValidFourPlayerState]);
 
-  const isMyTurn = !view.over && view.currentTurn === playerId;
+  const isMyTurn = !spectating && !view.over && view.currentTurn === playerId;
   const selfPassed = view.passed.includes(playerId);
   const selfKnockedOut = view.knockedOut.includes(playerId);
   const selfRank = getPlayerRank(view, playerId);
@@ -183,7 +194,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     if (!view.lastPlay) {
       return { x: '0px', y: '0px' };
     }
-    if (view.lastPlay.player === playerId) {
+    if (view.lastPlay.player === anchorId) {
       return { x: '0px', y: '44px' };
     }
     if (isDesktop) {
@@ -192,7 +203,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
       if (seatPos === 'right') return { x: '56px', y: '0px' };
     }
     return { x: '0px', y: '-44px' };
-  }, [isDesktop, opponentSlots, playerId, view.lastPlay]);
+  }, [isDesktop, opponentSlots, anchorId, view.lastPlay]);
   const stagedCards = useMemo(() => toPlayingCards(staging.cardIds), [staging.cardIds]);
 
   const currentTurnName = view.currentTurn
@@ -290,7 +301,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
     const rank = getPlayerRank(view, oppId);
     const cardCount = view.handCounts[oppId] ?? 0;
 
-    const statusParts = [name, `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`];
+    const statusParts = [name, cardsLabel(cardCount)];
     if (isActiveTurn) statusParts.push('current turn');
     if (passed) statusParts.push('passed');
     if (knockedOut) statusParts.push('knocked out');
@@ -358,6 +369,14 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
           {name}
         </span>
 
+        {spectating ? (
+          <span className="text-xs text-[#eef0ff]">
+            {cardsLabel(cardCount)}
+            {passed ? ' · Passed' : ''}
+            {knockedOut ? ' · Knocked out' : ''}
+            {rank !== undefined ? ` · Finished ${formatOrdinalRank(rank)}` : ''}
+          </span>
+        ) : null}
         <OpponentHand
           count={cardCount}
           orientation={handOrientation}
@@ -565,92 +584,127 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
           </div>
         }
         bottom={
-          <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2.5 sm:p-3.5">
-            <div className="flex min-h-[44px] items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
-                  Your hand ({view.hand.length})
-                </h2>
-                {selfPassed ? <Badge variant="default">Passed</Badge> : null}
-                {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
-                {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
-              </div>
-              {selectedIds.length > 0 ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setSelectedIds([])}
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  Clear ({selectedIds.length})
-                </Button>
-              ) : null}
+          spectating ? (
+            <div
+              role="group"
+              aria-label={[
+                playerMap.get(anchorId)?.name ?? anchorId,
+                cardsLabel(view.handCounts[anchorId] ?? 0),
+                view.currentTurn === anchorId ? 'current turn' : '',
+                view.passed.includes(anchorId) ? 'passed' : '',
+                view.knockedOut.includes(anchorId) ? 'knocked out' : '',
+                getPlayerRank(view, anchorId) !== undefined
+                  ? `finished ${formatOrdinalRank(getPlayerRank(view, anchorId)!)}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              className="flex flex-col items-center gap-1 p-2 text-sm text-white"
+            >
+              <span>
+                {playerMap.get(anchorId)?.name ?? anchorId} ·{' '}
+                {cardsLabel(view.handCounts[anchorId] ?? 0)}
+                {view.passed.includes(anchorId) ? ' · Passed' : ''}
+                {view.knockedOut.includes(anchorId) ? ' · Knocked out' : ''}
+                {getPlayerRank(view, anchorId) !== undefined
+                  ? ` · Finished ${formatOrdinalRank(getPlayerRank(view, anchorId)!)}`
+                  : ''}
+              </span>
+              <OpponentHand
+                count={view.handCounts[anchorId] ?? 0}
+                orientation="horizontal"
+                size="xs"
+                label={`${playerMap.get(anchorId)?.name ?? anchorId}'s cards`}
+              />
             </div>
-
-            <Hand
-              cards={handCards}
-              selectedIds={selectedIds}
-              onSelect={setSelectedIds}
-              onChange={setHandCards}
-              sortOptions={THIRTEEN_SORT_OPTIONS}
-              disabled={submitting || selfInactive}
-            />
-
-            {/* Action Controls */}
-            <div className="flex flex-col gap-1.5">
-              <div className="grid grid-cols-3 gap-2">
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  disabled={!passEval.canPass || submitting}
-                  onClick={handlePass}
-                >
-                  Pass
-                </Button>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  disabled={!playEval.canPlay || submitting}
-                  loading={submitting}
-                  onClick={handlePlay}
-                  className="col-span-2"
-                >
-                  {playEval.combo
-                    ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
-                    : 'Play'}
-                </Button>
-              </div>
-
-              <div className="flex min-h-[20px] items-center justify-between gap-2">
-                {!playEval.canPlay && playEval.disabledReason ? (
-                  <p data-testid="play-disabled-reason" className="text-xs text-[#d5f5e3]/90">
-                    {playEval.disabledReason}
-                  </p>
-                ) : (
-                  <span className="text-xs font-medium text-[#86ecc2]">
-                    {playEval.canPlay ? 'Ready to play' : ''}
-                  </span>
-                )}
-
-                {!isMyTurn && !selfInactive ? (
+          ) : (
+            <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2.5 sm:p-3.5">
+              <div className="flex min-h-[44px] items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
+                    Your hand ({view.hand.length})
+                  </h2>
+                  {selfPassed ? <Badge variant="default">Passed</Badge> : null}
+                  {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
+                  {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
+                </div>
+                {selectedIds.length > 0 ? (
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={selectedIds.length === 0 || submitting}
-                    onClick={handleStageSelected}
-                    className="shrink-0 border border-white/20"
+                    onClick={() => setSelectedIds([])}
+                    className="shrink-0 whitespace-nowrap"
                   >
-                    Stage pre-move
+                    Clear ({selectedIds.length})
                   </Button>
                 ) : null}
               </div>
+
+              <Hand
+                cards={handCards}
+                selectedIds={selectedIds}
+                onSelect={setSelectedIds}
+                onChange={setHandCards}
+                sortOptions={THIRTEEN_SORT_OPTIONS}
+                disabled={submitting || selfInactive}
+              />
+
+              {/* Action Controls */}
+              <div className="flex flex-col gap-1.5">
+                <div className="grid grid-cols-3 gap-2">
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    disabled={!passEval.canPass || submitting}
+                    onClick={handlePass}
+                  >
+                    Pass
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    disabled={!playEval.canPlay || submitting}
+                    loading={submitting}
+                    onClick={handlePlay}
+                    className="col-span-2"
+                  >
+                    {playEval.combo
+                      ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
+                      : 'Play'}
+                  </Button>
+                </div>
+
+                <div className="flex min-h-[20px] items-center justify-between gap-2">
+                  {!playEval.canPlay && playEval.disabledReason ? (
+                    <p data-testid="play-disabled-reason" className="text-xs text-[#d5f5e3]/90">
+                      {playEval.disabledReason}
+                    </p>
+                  ) : (
+                    <span className="text-xs font-medium text-[#86ecc2]">
+                      {playEval.canPlay ? 'Ready to play' : ''}
+                    </span>
+                  )}
+
+                  {!isMyTurn && !selfInactive ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={selectedIds.length === 0 || submitting}
+                      onClick={handleStageSelected}
+                      className="shrink-0 border border-white/20"
+                    >
+                      Stage pre-move
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          </div>
+          )
         }
       />
 
       {/* Pre-move Staging Tray */}
-      {!selfInactive ? (
+      {!spectating && !selfInactive ? (
         <StagingTray
           cards={stagedCards}
           stateVersion={version}

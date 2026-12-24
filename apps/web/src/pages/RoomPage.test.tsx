@@ -598,3 +598,65 @@ describe('RoomPage join-by-link', () => {
     expect(screen.getByText(/You were removed from this room/)).toBeInTheDocument();
   });
 });
+
+describe('RoomPage spectating', () => {
+  beforeEach(() => window.sessionStorage.clear());
+
+  const watchThenReconnect = async (second: unknown) => {
+    let calls = 0;
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event !== 'room:watch' || typeof ack !== 'function') return;
+      calls += 1;
+      (ack as (res: unknown) => void)(calls === 2 ? second : { ok: true, code: 'ABCD' });
+    });
+    renderRoomPage();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    });
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+    return () => calls;
+  };
+
+  it('keeps watching through a rate limit on reconnect', async () => {
+    const calls = await watchThenReconnect({
+      ok: false,
+      error: { code: 'rate-limited', message: 'Rate limit exceeded' },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(calls()).toBe(3);
+    expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
+  });
+
+  it('leaves a seat saved by another tab in place', async () => {
+    await watchThenReconnect({ ok: true, code: 'ABCD' });
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [{ id: 'p1', name: 'Ann', connected: true, isBot: false }],
+      });
+    });
+    const seat = { seatToken: 'tok-9', code: 'ABCD', name: 'Ann' };
+    saveSeat(seat);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(loadSeat('ABCD')).toEqual(seat);
+  });
+
+  it('reconnects to a newly saved seat instead of watching again', async () => {
+    window.sessionStorage.setItem('party-games:watch:ABCD', '1');
+    saveSeat({ seatToken: 'tok-9', code: 'ABCD', name: 'Ann' });
+    mockSocket.connected = true;
+    await act(async () => {
+      renderRoomPage();
+    });
+    expect(mockSocket.emit.mock.calls.map((c) => c[0])).toEqual(['room:reconnect']);
+  });
+});

@@ -31,7 +31,7 @@ Create `games/<id>/package.json` (see `games/thirteen/package.json`):
 
 Implement `GamePlugin<State, Action, View, Config>` from `@party-games/game-kit` (`packages/game-kit/src/plugin.ts`) and export the plugin and public types from `games/<id>/src/index.ts`:
 
-- **Required:** `id`, `minPlayers`, `maxPlayers`, `init(seed, config, players)`, `validate(state, action, actor, ctx)`, `apply(state, action, actor, ctx)` (pure; never mutate input `state`), `legalActions(state, actor)`, `isTerminal(state)`, `viewFor(state, player)`, `settle(state)` (integer deltas summing to `0`), `secretsOf(state, player)` (strings only `player` may see; `[]` if none or unknown player).
+- **Required:** `id`, `minPlayers`, `maxPlayers`, `init(seed, config, players)`, `validate(state, action, actor, ctx)`, `apply(state, action, actor, ctx)` (pure; never mutate input `state`), `legalActions(state, actor)`, `isTerminal(state)`, `viewFor(state, player)`, `settle(state)` (integer deltas summing to `0`), `secretsOf(state, player)` (strings only `player` may see; `[]` if none or unknown player). Spectators get `viewFor(state, SPECTATOR_ID)`, so for an id that is not seated `viewFor` must return public state only and `legalActions` must return `[]`; the contract suite checks both.
 - **Optional:**
   - `validateConfig?(config)`: validates room config at `room:create` (throw on bad keys/values; omitting it rejects any config).
   - `turnTimeout?: true`: opts into server turn timers via `system/timeout`.

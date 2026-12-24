@@ -80,6 +80,8 @@ export function loadSeat(code: string): StoredSeat | null {
 
 /** Persist { seatToken, code, name } for its room and mark it newest. */
 export function saveSeat(seat: StoredSeat): void {
+  // A new seat replaces watching, or the room page would re-watch and drop the seat.
+  setWatching(seat.code, false);
   try {
     const target = normalizeCode(seat.code);
     const rest = loadSeats().filter((existing) => normalizeCode(existing.code) !== target);
@@ -105,5 +107,24 @@ export function clearSeat(code: string): void {
     }
   } catch {
     // Ignore storage errors.
+  }
+}
+
+/** Remember a watch in this tab without storing room credentials. */
+export function isWatching(code: string): boolean {
+  try {
+    return window.sessionStorage.getItem(`party-games:watch:${normalizeCode(code)}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setWatching(code: string, watching: boolean): void {
+  try {
+    const key = `party-games:watch:${normalizeCode(code)}`;
+    if (watching) window.sessionStorage.setItem(key, '1');
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // Storage may be unavailable in private mode.
   }
 }
