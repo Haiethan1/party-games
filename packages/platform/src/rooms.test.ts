@@ -1136,6 +1136,59 @@ describe('RoomManager play again', () => {
       expect(plain.manager.turnTimer(plain.a.code)).toBeNull();
     });
 
+    it('adds extra time only to the first turn, including after a replay and restore', () => {
+      let nowMs = 1_000_000;
+      const extra = { ...timed, firstTurnExtraMs: 15_000 };
+      const manager = new RoomManager({ timed: extra }, { now: () => nowMs });
+      const a = manager.createRoom('timed', 'Alice', undefined, false, 30_000);
+      manager.join(a.code, 'Bob');
+      manager.join(a.code, 'Carol');
+      manager.join(a.code, 'Dan');
+      manager.start(a.code, a.playerId);
+      const gameSetup = manager.gameSetup(a.code);
+      expect(manager.lobbyInfo(a.code).turnMs).toBe(30_000);
+      expect(manager.turnTimer(a.code)?.ms).toBe(45_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(45_000);
+      nowMs += 10_000;
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(35_000);
+      const move = { type: 'move' } as const;
+      const result = manager.submit(a.code, 'p1', move, 0);
+      expect(manager.turnTimer(a.code)?.ms).toBe(30_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+
+      const restored = new RoomManager({ timed: extra }, { now: () => nowMs });
+      restored.restore({
+        setup: gameSetup,
+        moves: [{ playerId: 'p1', action: move, at: result.at }],
+      });
+      expect(restored.turnTimer(a.code)?.ms).toBe(30_000);
+      expect(restored.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+
+      manager.submit(a.code, 'p2', move, 1);
+      manager.submit(a.code, 'p3', move, 2);
+      manager.submit(a.code, 'p4', move, 3);
+      manager.settleIfTerminal(a.code);
+      manager.playAgain(a.code, a.playerId);
+      manager.start(a.code, a.playerId);
+      expect(manager.turnTimer(a.code)?.ms).toBe(45_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(45_000);
+    });
+
+    it('uses the normal duration after a first-turn timeout', () => {
+      const extra = { ...timed, firstTurnExtraMs: 15_000 };
+      let nowMs = 1_000_000;
+      const manager = new RoomManager({ timed: extra }, { now: () => nowMs });
+      const a = manager.createRoom('timed', 'Alice', undefined, false, 30_000);
+      manager.join(a.code, 'Bob');
+      manager.start(a.code, a.playerId);
+      expect(manager.turnTimer(a.code)?.ms).toBe(45_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(45_000);
+      nowMs += 45_000;
+      manager.submitTimeout(a.code, 'p1', 0);
+      expect(manager.turnTimer(a.code)?.ms).toBe(30_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+    });
+
     it('a timeout plays the system action, moves on and restarts the clock', () => {
       const { manager, a, advance } = setup(30_000);
       advance(30_000);

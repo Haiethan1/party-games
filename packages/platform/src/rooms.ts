@@ -69,6 +69,7 @@ export interface GamePluginLike {
   settle(state: never): Record<PlayerId, number>;
   readonly winnerOf?: ((state: never) => PlayerId | undefined) | undefined;
   readonly turnTimeout?: boolean | undefined;
+  readonly firstTurnExtraMs?: number | undefined;
   secretsOf(state: never, player: PlayerId): string[];
   readonly bot?: ((view: never, legalActions: never, rng: Rng) => { type: string }) | undefined;
 }
@@ -873,6 +874,10 @@ export class RoomManager {
     return { version: room.version, at: ctx.at };
   }
 
+  private turnLimit(room: InternalRoom): number {
+    return (room.turnMs ?? 0) + (room.version === 0 ? (room.plugin.firstTurnExtraMs ?? 0) : 0);
+  }
+
   /** Who is on the clock, for rooms with a turn timer: the first human with a move to make. */
   turnTimer(code: string): { playerId: PlayerId; version: number; ms: number } | null {
     const room = this.rooms.get(normalizeCode(code));
@@ -881,7 +886,7 @@ export class RoomManager {
     const mover = room.players.find(
       (p) => !p.isBot && room.plugin.legalActions(room.state as never, p.id).length > 0,
     );
-    return mover ? { playerId: mover.id, version: room.version, ms: room.turnMs } : null;
+    return mover ? { playerId: mover.id, version: room.version, ms: this.turnLimit(room) } : null;
   }
 
   /** The turn ran out: the game's own timeout rule moves for the player. */
@@ -1022,7 +1027,7 @@ export class RoomManager {
       ...(room.config !== undefined ? { config: room.config } : {}),
       ...(room.turnMs ? { turnMs: room.turnMs } : {}),
       ...(room.turnMs && room.started && !room.plugin.isTerminal(room.state as never)
-        ? { turnLeftMs: Math.max(0, room.turnStartedAt + room.turnMs - this.now()) }
+        ? { turnLeftMs: Math.max(0, room.turnStartedAt + this.turnLimit(room) - this.now()) }
         : {}),
       players: room.players.map((p) => ({
         id: p.id,

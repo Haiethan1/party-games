@@ -28,6 +28,12 @@ function findSeedWithDistinctHands(prefix: string): string {
   throw new Error('Could not find seed with distinct round 0 and round 1 hands');
 }
 
+describe('challenge24 timer', () => {
+  it('does not add time to the first turn', () => {
+    expect(challenge24.firstTurnExtraMs).toBeUndefined();
+  });
+});
+
 describe('challenge24 scenarios', () => {
   it('first correct answer wins the round and a later answer in the same round targets the NEXT hand', () => {
     const seed = findSeedWithDistinctHands('race-round-seed');

@@ -765,6 +765,7 @@ export const thirteen: GamePlugin<
 > = {
   id: 'thirteen',
   turnTimeout: true,
+  firstTurnExtraMs: 15_000,
   minPlayers: THIRTEEN_PLAYERS,
   maxPlayers: THIRTEEN_PLAYERS,
 
