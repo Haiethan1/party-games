@@ -1113,11 +1113,12 @@ export class RoomManager {
     };
   }
 
+  /** Drops rooms idle for `idleMs` with no connected human; returns how many. */
   sweepIdle(): number {
     const cutoff = this.now() - this.idleMs;
     let swept = 0;
     for (const [code, room] of this.rooms) {
-      if (room.lastActiveAt <= cutoff) {
+      if (room.lastActiveAt <= cutoff && !room.players.some((p) => !p.isBot && p.connected)) {
         for (const player of room.players) {
           if (player.seatToken !== null) {
             this.seatIndex.delete(player.seatToken);

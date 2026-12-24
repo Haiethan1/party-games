@@ -689,6 +689,7 @@ describe('Socket.IO room server', () => {
 
     // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
     await waitForCondition(() => botTimers.length > 0);
+    await emitAck(alice, 'room:leave', {}); // only rooms with no connected human are swept
     nowMs += 200;
     await waitForCondition(() => srv.manager.activeRoomCount === 0);
     for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
