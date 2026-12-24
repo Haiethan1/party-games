@@ -11,7 +11,7 @@ Once `games/<id>/package.json` and `games/<id>/src/` exist, these pick them up w
 - **Tests & coverage:** `vitest.config.ts` (`{packages,apps,games}/**/*.{test,spec}.*` and coverage).
 - **Fuzz discovery:** `packages/verify/src/verify-full.ts` (`findContractTestFiles`) scans `apps/`, `games/`, `packages/` for `*.{test,spec}.{ts,tsx,js,mjs}` calling `runContractSuite(`.
 - **Mutation testing:** `stryker.config.json` (`games/*/src/**/*.ts`, excluding `*.test.ts` and `index.ts`).
-- **Scenario protection:** `.github/protected-paths.txt` (`games/*/scenarios/**`).
+- **Scenario protection:** `.github/protected-paths.txt` (`games/*/scenarios/**`, `games/*/src/scenarios.test.ts`, `games/*/src/plugin.ts`).
 
 ## 1. Create the game package
 
@@ -47,7 +47,7 @@ Implement `GamePlugin<State, Action, View, Config>` from `@party-games/game-kit`
 ## 3. Contract tests and scenarios
 
 1. **Contract suite (`games/<id>/src/plugin.test.ts`):** call `runContractSuite(plugin, opts?)` from `@party-games/verify/contract-suite` (see `packages/verify/README.md` and `games/thirteen/src/plugin.test.ts`). Default `FUZZ_GAMES=200`; `pnpm verify:full` runs it with `FUZZ_GAMES=5000`. Any failing seed is saved to `packages/verify/regressions/<id>.json` — commit it with the fix.
-2. **Scenario tables (`games/<id>/scenarios/` + `games/<id>/src/scenarios.test.ts`):** add human-reviewable JSON rule tables and tests (see `games/thirteen/scenarios/`). Because `games/*/scenarios/**` is in `.github/protected-paths.txt` (mirrored in `.github/CODEOWNERS`), PRs touching it receive `needs-human` and require owner approval.
+2. **Scenario tables (`games/<id>/scenarios/` + `games/<id>/src/scenarios.test.ts`):** add human-reviewable JSON rule tables and tests (see `games/thirteen/scenarios/`). Because `games/*/scenarios/**`, `games/*/src/scenarios.test.ts` and `games/*/src/plugin.ts` are in `.github/protected-paths.txt` (mirrored in `.github/CODEOWNERS`), PRs touching them receive `needs-human` and require owner approval.
 
 ## 4. Register in server and web
 
