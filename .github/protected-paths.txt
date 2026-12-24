@@ -17,6 +17,8 @@ eslint.config.js
 **/tsconfig*.json
 scripts/test-check-naming.sh
 packages/verify/**
+pnpm-workspace.yaml
+patches/**
 REVIEW.md
 
 # Game rules truth
