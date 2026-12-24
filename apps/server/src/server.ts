@@ -4,6 +4,7 @@ import {
   type Server as HttpServer,
   type ServerResponse,
 } from 'node:http';
+import { isIPv6 } from 'node:net';
 import {
   DEFAULT_IDLE_MS,
   RoomError,
@@ -33,6 +34,18 @@ function parseClientId(raw: unknown): string | undefined {
   return typeof raw === 'string' && raw.length >= 1 && raw.length <= MAX_CLIENT_ID_LENGTH
     ? raw
     : undefined;
+}
+
+/** One IPv6 visitor holds a whole /64, so limits count the prefix, not the address. */
+function visitorKey(address: string): string {
+  // IPv4, including IPv4-mapped, stays whole.
+  if (!isIPv6(address) || address.includes('.')) return address;
+  const [head, tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const zeros = Array<string>(8 - left.length - right.length).fill('0');
+  const prefix = [...left, ...zeros, ...right].slice(0, 4);
+  return `${prefix.map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
 }
 
 /** Seconds from a client, as the milliseconds the rooms use; the rooms check the range. */
@@ -178,7 +191,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   // Per-IP limit on room lifecycle events: sockets share it, so reconnecting does not reset it.
   const clientIp = (headers: IncomingMessage['headers'], address: string | undefined): string => {
     const real = headers['x-real-ip'];
-    return (trustProxy && typeof real === 'string' ? real : address) || 'unknown';
+    return visitorKey((trustProxy && typeof real === 'string' ? real : address) || 'unknown');
   };
   const consumeIpKey = (
     headers: IncomingMessage['headers'],
@@ -420,6 +433,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
       now,
     });
+    // Its own, per socket only: the client does not retry a leave, so rejecting a real one would
+    // strand the seat. Getting into a room is already limited per IP.
+    const leaveBucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
 
     socket.on('error', () => {
       // Prevent unhandled socket error events from crashing the process.
@@ -444,6 +460,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           body['private'] === true,
           turnMsFrom(body['turnSeconds']),
           parseClientId(body['clientId']),
+          clientIp(socket.handshake.headers, socket.handshake.address),
         );
         detachSocket(socket, true);
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
@@ -531,6 +548,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('room:leave', (payload: unknown, ack?: unknown) => {
       try {
+        if (!leaveBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
         const binding = bindings.get(socket.id);
         if (!binding) {
           throw new RoomError('not-in-room', 'Socket is not in a room');
@@ -710,6 +730,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     socket.on('room:start', async (payload: unknown, ack?: unknown) => {
       const actualAck = typeof payload === 'function' && ack === undefined ? payload : ack;
       try {
+        // Per socket only: hosting already cost an IP token, which friends behind one address share.
+        if (!botBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
         if (payload !== undefined && typeof payload !== 'function') {
           assertPlainObject(payload);
         }

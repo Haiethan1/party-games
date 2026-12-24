@@ -25,7 +25,7 @@ docker compose up --build
 
 No accounts: open the site, type a display name, create a room and share its link or 4-letter code. Scores belong to the lobby; there is no group leaderboard.
 
-Anyone who has the address can play. Rooms are limited per visitor address and capped at 500, and idle rooms are dropped after 30 minutes.
+Anyone who has the address can play. Each visitor address (an IPv6 /64) is rate limited and can have 10 rooms it created open at once; the server holds 500, and idle rooms are dropped after 30 minutes.
 
 ## Tailnet-only exposure (Tailscale Serve)
 

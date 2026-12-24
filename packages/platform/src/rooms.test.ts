@@ -39,6 +39,24 @@ describe('RoomManager', () => {
     });
   });
 
+  it('caps the rooms one visitor holds until they really close', () => {
+    const manager = new RoomManager({ challenge24 }, { maxRoomsPerVisitor: 2 });
+    const create = (source?: string) =>
+      manager.createRoom('challenge24', 'A', undefined, false, undefined, undefined, source);
+    const first = create('x');
+    create('x');
+    expect(() => create('x')).toThrow(expect.objectContaining({ code: 'too-many-rooms' }));
+    create('y');
+    create(); // no source, no cap
+    // Handing the room to someone else does not free the creator's slot.
+    manager.join(first.code, 'B');
+    manager.leave(first.code, first.playerId);
+    expect(() => create('x')).toThrow(expect.objectContaining({ code: 'too-many-rooms' }));
+    // Closing it does.
+    manager.leave(first.code, 'p2');
+    create('x');
+  });
+
   it('handles code collisions deterministically with injected randomBytes', () => {
     const sequence = [
       new Uint8Array([0, 0, 0, 0]), // AAAA

@@ -92,6 +92,7 @@ export function formatServerError(error: { code: string; message: string }): str
     case 'invalid-name':
     case 'invalid-config':
     case 'server-full':
+    case 'too-many-rooms':
     case 'timeout':
       return error.message;
     default:
