@@ -699,6 +699,15 @@ describe('RoomManager play again', () => {
     expect(manager.gameSetup(code).scores).toEqual({ p1: 1, p2: -1 });
   });
 
+  it('starts a returning player at zero after leaving the lobby', () => {
+    const { manager, code, a, b } = finished();
+    manager.playAgain(code, a.playerId);
+    expect(manager.lobbyInfo(code).players.find((p) => p.id === b.playerId)?.score).toBe(-1);
+    expect(manager.leave(code, b.playerId)).toBe(true);
+    const returning = manager.join(code, 'Ben');
+    expect(manager.lobbyInfo(code).players.find((p) => p.id === returning.playerId)?.score).toBe(0);
+  });
+
   it('uses settings changed between games for the next setup and timer', () => {
     const { manager, code, a } = finished();
     manager.playAgain(code, a.playerId);

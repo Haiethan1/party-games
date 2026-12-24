@@ -35,6 +35,19 @@ const VIEW: Challenge24View = {
 };
 
 describe('GameOverScreen', () => {
+  it('shows wins in the standings and lobby totals in a separate scoreboard', () => {
+    const room = makeRoom();
+    room.players = room.players.map((player, index) => ({ ...player, score: index === 0 ? 2 : 9 }));
+    render(<GameOverScreen room={room} playerId="p1" view={VIEW} onBackToHub={vi.fn()} />);
+    const standings = screen.getByTestId('final-standings');
+    expect(standings).toHaveTextContent('6 wins');
+    expect(standings.querySelector('li')).toHaveTextContent('Alice');
+    const stacks = screen.getByTestId('scoreboard');
+    expect(stacks).toHaveTextContent('Point stacks');
+    expect(stacks.querySelector('li')).toHaveTextContent('Bob');
+    expect(stacks.querySelector('li')).toHaveTextContent('9');
+  });
+
   it('shows Play again for the host and surfaces playAgainError', () => {
     const onPlayAgain = vi.fn();
     const onBackToHub = vi.fn();

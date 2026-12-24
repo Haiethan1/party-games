@@ -1,6 +1,6 @@
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
-import { Badge, Panel, PlayerChip, TrophyIcon } from '@party-games/ui-kit';
+import { Badge, Panel, PlayerChip, Scoreboard, TrophyIcon } from '@party-games/ui-kit';
 import { GameOverActions } from './GameOverActions.js';
 
 export interface GameOverScreenProps {
@@ -78,12 +78,27 @@ export function GameOverScreen({
                 />
               </div>
               <span className="font-display text-lg font-bold text-[#ffcf4a] tabular-nums shrink-0">
-                {player.score} {player.score === 1 ? 'pt' : 'pts'}
+                {player.score} {player.score === 1 ? 'win' : 'wins'}
               </span>
             </li>
           ))}
         </ol>
       </Panel>
+
+      {room.players.some((player) => player.score !== undefined) ? (
+        <Scoreboard
+          title="Point stacks"
+          entries={room.players
+            .filter((player) => player.score !== undefined)
+            .map((player) => ({
+              id: player.id,
+              name: player.name,
+              score: player.score!,
+              isSelf: player.id === playerId,
+              connected: player.connected,
+            }))}
+        />
+      ) : null}
 
       <GameOverActions
         room={room}
