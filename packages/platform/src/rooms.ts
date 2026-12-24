@@ -438,10 +438,7 @@ export class RoomManager {
       source !== undefined &&
       [...this.rooms.values()].filter((r) => r.source === source).length >= this.maxRoomsPerVisitor
     ) {
-      throw new RoomError(
-        'too-many-rooms',
-        'You have too many rooms open. Leave one, or try again in half an hour.',
-      );
+      throw new RoomError('too-many-rooms', 'You have too many rooms open. Try again later.');
     }
     const code = this.generateCode();
     const room: InternalRoom = {

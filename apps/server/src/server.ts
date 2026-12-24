@@ -4,7 +4,7 @@ import {
   type Server as HttpServer,
   type ServerResponse,
 } from 'node:http';
-import { isIPv6 } from 'node:net';
+import { isIPv6, SocketAddress } from 'node:net';
 import {
   DEFAULT_IDLE_MS,
   RoomError,
@@ -38,9 +38,12 @@ function parseClientId(raw: unknown): string | undefined {
 
 /** One IPv6 visitor holds a whole /64, so limits count the prefix, not the address. */
 function visitorKey(address: string): string {
-  // IPv4, including IPv4-mapped, stays whole.
-  if (!isIPv6(address) || address.includes('.')) return address;
-  const [head, tail] = address.split('::');
+  if (!isIPv6(address)) return address;
+  // Canonical spelling: an IPv4-mapped address comes out dotted however it was written.
+  const canonical = new SocketAddress({ address, family: 'ipv6' }).address;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(canonical);
+  if (mapped) return mapped[1]!;
+  const [head, tail] = canonical.split('::');
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const zeros = Array<string>(8 - left.length - right.length).fill('0');
@@ -433,6 +436,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
       now,
     });
+    // Its own, so a host's lobby edits do not use up Start.
+    const startBucket = new TokenBucket({
+      capacity: ROOM_RATE_LIMIT_CAPACITY,
+      refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
+      now,
+    });
     // Its own, per socket only: the client does not retry a leave, so rejecting a real one would
     // strand the seat. Getting into a room is already limited per IP.
     const leaveBucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
@@ -707,7 +716,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       const actualAck = typeof payload === 'function' && ack === undefined ? payload : ack;
       try {
         // Per socket only: hosting already cost an IP token, which friends behind one address share.
-        if (!botBucket.consume()) {
+        if (!startBucket.consume()) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
         if (payload !== undefined && typeof payload !== 'function') {

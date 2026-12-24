@@ -409,9 +409,14 @@ describe('Socket.IO room server', () => {
     for (const s of sockets) s.close();
     expect((await create('2001:db8::1:aaaa:bbbb:cccc:dddd')).error.code).toBe('too-many-rooms');
     expect((await create('2001:db8:0:2::1')).ok).toBe(true);
-    // IPv4-mapped addresses are not lumped together.
-    expect((await create('::ffff:203.0.113.5')).ok).toBe(true);
-    expect(srv.manager.activeRoomCount).toBe(12);
+    // IPv4-mapped addresses are not lumped together, even written in hex (cb00:7105 is 203.0.113.5).
+    for (let i = 0; i < 10; i++) expect((await create('::ffff:cb00:7105')).ok).toBe(true);
+    expect((await create('::ffff:cb00:7106')).ok).toBe(true);
+    // Every spelling of one IPv4 address is one visitor.
+    for (const same of ['203.0.113.5', '::ffff:203.0.113.5', '0:0:0:0:0:FFFF:CB00:7105']) {
+      expect((await create(same)).error.code).toBe('too-many-rooms');
+    }
+    expect(srv.manager.activeRoomCount).toBe(22);
   });
 
   it('rate limits room:start, and room:leave without the other lobby events using it up', async () => {
