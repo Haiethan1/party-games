@@ -47,6 +47,14 @@ function readC24Config(config: unknown): { rounds: number; maxNumber: number } {
   };
 }
 
+function parseSetting(value: string): number | undefined | null {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
 function formatPoints(score: number): string {
   return `${score} ${Math.abs(score) === 1 ? 'point' : 'points'}`;
 }
@@ -112,18 +120,37 @@ export function LobbyView({
     );
   }, [settingsKey]);
 
+  const rounds = parseSetting(roundsInput);
+  const maxNumber = parseSetting(maxNumberInput);
+  const turnSeconds = parseSetting(turnSecondsInput);
+  const inputError =
+    room.gameId === 'thirteen'
+      ? turnTimerEnabled && (turnSeconds === null || turnSeconds === undefined)
+        ? 'Enter whole numbers for the settings.'
+        : null
+      : rounds === null || maxNumber === null || turnSeconds === null
+        ? 'Enter whole numbers for the settings.'
+        : null;
+  const unsaved =
+    Boolean(inputError) ||
+    (room.gameId === 'thirteen'
+      ? (turnTimerEnabled ? turnSeconds : undefined) !== currentTurnSeconds
+      : (rounds ?? C24_DEFAULT_ROUNDS) !== c24.rounds ||
+        (maxNumber ?? C24_DEFAULT_MAX_NUMBER) !== c24.maxNumber ||
+        turnSeconds !== currentTurnSeconds);
+
   const handleSaveSettings = () => {
-    if (!onUpdateSettings) return;
+    if (!onUpdateSettings || inputError) return;
     if (room.gameId === 'thirteen') {
-      onUpdateSettings(turnTimerEnabled ? { turnSeconds: Number(turnSecondsInput) } : {});
+      onUpdateSettings(turnTimerEnabled ? { turnSeconds: turnSeconds as number } : {});
       return;
     }
     const config: Record<string, unknown> = {};
-    if (roundsInput.trim() !== '') config['rounds'] = Number(roundsInput);
-    if (maxNumberInput.trim() !== '') config['maxNumber'] = Number(maxNumberInput);
+    if (rounds !== undefined && rounds !== null) config['rounds'] = rounds;
+    if (maxNumber !== undefined && maxNumber !== null) config['maxNumber'] = maxNumber;
     const payload: { config?: Record<string, unknown>; turnSeconds?: number } = {};
     if (Object.keys(config).length > 0) payload.config = config;
-    if (turnSecondsInput.trim() !== '') payload.turnSeconds = Number(turnSecondsInput);
+    if (turnSeconds !== undefined && turnSeconds !== null) payload.turnSeconds = turnSeconds;
     onUpdateSettings(payload);
   };
   const isPrivate = Boolean(room.password);
@@ -356,9 +383,7 @@ export function LobbyView({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <TextField
                   label="Rounds"
-                  type="number"
-                  min={1}
-                  max={100}
+                  type="text"
                   inputMode="numeric"
                   disabled={settingsBusy}
                   value={roundsInput}
@@ -366,9 +391,7 @@ export function LobbyView({
                 />
                 <TextField
                   label="Max number"
-                  type="number"
-                  min={3}
-                  max={13}
+                  type="text"
                   inputMode="numeric"
                   disabled={settingsBusy}
                   value={maxNumberInput}
@@ -376,9 +399,7 @@ export function LobbyView({
                 />
                 <TextField
                   label="Turn seconds"
-                  type="number"
-                  min={5}
-                  max={300}
+                  type="text"
                   inputMode="numeric"
                   placeholder="Off"
                   disabled={settingsBusy}
@@ -401,9 +422,7 @@ export function LobbyView({
                 {turnTimerEnabled ? (
                   <label className="flex items-center gap-2">
                     <input
-                      type="number"
-                      min={5}
-                      max={300}
+                      type="text"
                       aria-label="Seconds per turn"
                       className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
                       disabled={settingsBusy}
@@ -416,12 +435,12 @@ export function LobbyView({
                 ) : null}
               </div>
             )}
-            {settingsError ? (
+            {(inputError ?? settingsError) ? (
               <p
                 role="alert"
                 className="rounded-[14px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-4 py-3 text-sm font-medium text-[#ff9ead]"
               >
-                {settingsError}
+                {inputError ?? settingsError}
               </p>
             ) : null}
             <div className="flex justify-end">
@@ -456,12 +475,16 @@ export function LobbyView({
         </p>
       ) : null}
 
+      {isHost && onUpdateSettings && unsaved ? (
+        <p className="text-sm text-[#cfd4f0]">Unsaved changes. Save settings before starting.</p>
+      ) : null}
+
       {isHost ? (
         <Button
           variant="primary"
           size="lg"
           fullWidth
-          disabled={!canStart}
+          disabled={!canStart || Boolean(onUpdateSettings && unsaved) || settingsBusy}
           loading={starting}
           onClick={onStart}
         >

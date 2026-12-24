@@ -241,6 +241,7 @@ export function RoomPage() {
         setPlayAgainError(null);
       } else {
         setSeatError(null);
+        setSettingsError(null);
       }
       setRoomState(info);
     };

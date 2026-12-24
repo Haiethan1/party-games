@@ -38,8 +38,8 @@ function parseClientId(raw: unknown): string | undefined {
 /** Seconds from a client, as the milliseconds the rooms use; the rooms check the range. */
 function turnMsFrom(seconds: unknown): number | undefined {
   if (seconds === undefined) return undefined;
-  if (typeof seconds !== 'number') {
-    throw new RoomError('invalid-payload', 'turnSeconds must be a number');
+  if (typeof seconds !== 'number' || !Number.isInteger(seconds)) {
+    throw new RoomError('invalid-payload', 'turnSeconds must be a whole number');
   }
   return Math.round(seconds * 1000);
 }
@@ -637,7 +637,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     /** Lobby changes that only need the room, the caller's seat and a broadcast. */
     const onSeatEvent = (
-      event: 'room:playAgain' | 'room:cancel' | 'room:shuffleSeats' | 'room:moveSeat',
+      event:
+        'room:playAgain' | 'room:cancel' | 'room:shuffleSeats' | 'room:moveSeat' | 'room:settings',
       change: (code: string, playerId: string, body: Record<string, unknown>) => void,
     ): void => {
       socket.on(event, (payload: unknown, ack?: unknown) => {
@@ -678,33 +679,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       manager.moveSeat(code, playerId, target, offset);
     });
 
-    socket.on('room:settings', (payload: unknown, ack?: unknown) => {
-      try {
-        if (!botBucket.consume() || !consumeIp(socket)) {
-          throw new RoomError('rate-limited', 'Rate limit exceeded');
-        }
-        const binding = bindings.get(socket.id);
-        if (!binding) {
-          throw new RoomError('not-in-room', 'Socket is not in a room');
-        }
-        const body = assertPlainObject(payload);
-        manager.updateSettings(
-          binding.code,
-          binding.playerId,
-          body['config'],
-          turnMsFrom(body['turnSeconds']),
-        );
-        emitRoomUpdate(binding.code);
-        logger.info('room.settings', {
-          code: binding.code,
-          playerId: binding.playerId,
-        });
-        sendAck(ack, { ok: true });
-      } catch (err) {
-        const errorAck = toErrorAck(err);
-        logger.warn('room.error', { event: 'room:settings', reason: errorAck.error.code });
-        sendAck(ack, errorAck);
-      }
+    onSeatEvent('room:settings', (code, playerId, body) => {
+      manager.updateSettings(code, playerId, body['config'], turnMsFrom(body['turnSeconds']));
     });
 
     socket.on('room:start', async (payload: unknown, ack?: unknown) => {

@@ -958,12 +958,24 @@ export class RoomManager {
       state = plugin.apply(state as never, action as never, playerId, ctx);
     });
 
+    let lobbyConfig = config;
+    if (
+      plugin.winnerOf &&
+      config !== null &&
+      typeof config === 'object' &&
+      !Array.isArray(config)
+    ) {
+      const rest = { ...(config as Record<string, unknown>) };
+      delete rest['leader'];
+      lobbyConfig = Object.keys(rest).length ? rest : undefined;
+    }
+
     this.rooms.set(setup.code, {
       id: setup.roomId,
       code: setup.code,
       gameId: setup.gameId,
       plugin,
-      config,
+      config: lobbyConfig,
       gameConfig: config,
       scores: setup.scores,
       hostId: setup.hostId,
