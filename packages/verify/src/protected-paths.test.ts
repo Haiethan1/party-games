@@ -224,5 +224,4 @@ describe('repo protected paths', () => {
     ];
     expect(matchProtected(files, globs)).toEqual(files);
   });
-
 });
