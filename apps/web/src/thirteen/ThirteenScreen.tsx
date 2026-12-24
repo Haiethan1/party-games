@@ -436,7 +436,7 @@ export function ThirteenScreen({ room, playerId, view, version, onAction }: Thir
           !playerMap.get(view.currentTurn)?.isBot ? (
             <Timer
               deadlineMs={turnDeadline}
-              durationMs={room.turnMs}
+              durationMs={Math.max(room.turnMs, room.turnLeftMs)}
               size={44}
               data-testid="thirteen-turn-timer"
             />

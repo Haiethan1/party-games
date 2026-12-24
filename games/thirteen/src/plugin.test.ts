@@ -72,6 +72,10 @@ function playStep(
 }
 
 describe('thirteen server registry', () => {
+  it('adds 15 seconds to the first timed turn', () => {
+    expect(thirteen.firstTurnExtraMs).toBe(15_000);
+  });
+
   it('registers thirteen under gameId "thirteen"', () => {
     const registry = createRegistry();
     expect(registry['thirteen']).toBe(thirteen);

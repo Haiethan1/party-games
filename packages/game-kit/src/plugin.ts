@@ -42,6 +42,8 @@ export interface GamePlugin<State, Action extends { type: string }, View, Config
   secretsOf(state: State, player: PlayerId): string[];
   /** True if `system/timeout` passes a stalled turn, so rooms may run a turn timer. */
   turnTimeout?: boolean;
+  /** Extra time added to the first turn of a timed game. */
+  firstTurnExtraMs?: number;
   /** Optional bot action selector using only the bot's own view and legal actions. */
   bot?: (view: View, legalActions: Action[], rng: Rng) => Action;
 }
