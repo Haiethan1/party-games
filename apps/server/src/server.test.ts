@@ -689,6 +689,7 @@ describe('Socket.IO room server', () => {
 
     // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
     await waitForCondition(() => botTimers.length > 0);
+    await emitAck(alice, 'room:leave', {}); // only rooms with no connected human are swept
     nowMs += 200;
     await waitForCondition(() => srv.manager.activeRoomCount === 0);
     for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
@@ -1184,6 +1185,13 @@ describe('turn timer', () => {
       const bobStates: LobbyInfo[] = [];
       bob.on('room:state', (info: LobbyInfo) => bobStates.push(info));
 
+      const fractionalCreate = await emitAck<AckError>(alice, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        turnSeconds: 30.5,
+      });
+      expect(fractionalCreate.error.code).toBe('invalid-payload');
+
       const created = await emitAck<{
         ok: true;
         code: string;
@@ -1227,6 +1235,11 @@ describe('turn timer', () => {
       });
       expect(invalidTurnAck.ok).toBe(false);
       expect(invalidTurnAck.error.code).toBe('invalid-payload');
+
+      const fractionalSettings = await emitAck<AckError>(alice, 'room:settings', {
+        turnSeconds: 30.5,
+      });
+      expect(fractionalSettings.error.code).toBe('invalid-payload');
 
       // Success: host updates settings and non-host receives room:state update
       const beforeCount = bobStates.length;

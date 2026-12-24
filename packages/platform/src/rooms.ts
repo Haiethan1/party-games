@@ -958,12 +958,24 @@ export class RoomManager {
       state = plugin.apply(state as never, action as never, playerId, ctx);
     });
 
+    let lobbyConfig = config;
+    if (
+      plugin.winnerOf &&
+      config !== null &&
+      typeof config === 'object' &&
+      !Array.isArray(config)
+    ) {
+      const rest = { ...(config as Record<string, unknown>) };
+      delete rest['leader'];
+      lobbyConfig = Object.keys(rest).length ? rest : undefined;
+    }
+
     this.rooms.set(setup.code, {
       id: setup.roomId,
       code: setup.code,
       gameId: setup.gameId,
       plugin,
-      config,
+      config: lobbyConfig,
       gameConfig: config,
       scores: setup.scores,
       hostId: setup.hostId,
@@ -1113,11 +1125,12 @@ export class RoomManager {
     };
   }
 
+  /** Drops rooms idle for `idleMs` with no connected human; returns how many. */
   sweepIdle(): number {
     const cutoff = this.now() - this.idleMs;
     let swept = 0;
     for (const [code, room] of this.rooms) {
-      if (room.lastActiveAt <= cutoff) {
+      if (room.lastActiveAt <= cutoff && !room.players.some((p) => !p.isBot && p.connected)) {
         for (const player of room.players) {
           if (player.seatToken !== null) {
             this.seatIndex.delete(player.seatToken);

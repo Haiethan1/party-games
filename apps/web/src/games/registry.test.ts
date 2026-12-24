@@ -49,4 +49,61 @@ describe('game registry', () => {
     expect(thirteen.savePayload(thirteen.initial(undefined, 45))).toEqual({ turnSeconds: 45 });
     expect(thirteen.summary(undefined, undefined)).toBe('Turn timer: Off');
   });
+
+  it('validates lobby inputs and detects unsaved settings', () => {
+    const c24 = getGame('challenge24')!.lobby;
+    const defaults = c24.initial(undefined, undefined);
+    expect(c24.inputError(defaults)).toBeNull();
+    expect(
+      c24.unsaved({ ...defaults, roundsInput: ' ', maxNumberInput: '' }, undefined, undefined),
+    ).toBe(false);
+    expect(c24.unsaved({ ...defaults, roundsInput: '11' }, undefined, undefined)).toBe(true);
+    for (const value of ['1.5', '-1', '1e2', '9007199254740992']) {
+      expect(c24.inputError({ ...defaults, roundsInput: value })).toBe(
+        'Enter whole numbers for the settings.',
+      );
+      expect(c24.unsaved({ ...defaults, roundsInput: value }, undefined, undefined)).toBe(true);
+    }
+    expect(
+      c24.savePayload({
+        ...defaults,
+        roundsInput: ' 12 ',
+        maxNumberInput: '',
+        turnSecondsInput: ' 45 ',
+      }),
+    ).toEqual({ config: { rounds: 12 }, turnSeconds: 45 });
+    const thirteen = getGame('thirteen')!.lobby;
+    const off = thirteen.initial(undefined, undefined);
+    expect(thirteen.inputError({ ...off, turnSecondsInput: 'bad' })).toBeNull();
+    expect(thirteen.unsaved(off, undefined, undefined)).toBe(false);
+    expect(thirteen.unsaved({ ...off, turnTimerEnabled: true }, undefined, undefined)).toBe(true);
+    expect(thirteen.unsaved(thirteen.initial(undefined, 45), undefined, 45)).toBe(false);
+    expect(
+      thirteen.unsaved(
+        { ...thirteen.initial(undefined, 45), turnTimerEnabled: false },
+        undefined,
+        45,
+      ),
+    ).toBe(true);
+    for (const value of ['', '1.5', '9007199254740992']) {
+      expect(thirteen.inputError({ ...off, turnTimerEnabled: true, turnSecondsInput: value })).toBe(
+        'Enter whole numbers for the settings.',
+      );
+    }
+  });
+
+  it('reports room update effects', () => {
+    const names = new Map([['p1', 'Alex']]);
+    const c24 = getGame('challenge24')!.room;
+    const previous = { wins: { p1: 0 }, over: false } as never;
+    const next = { wins: { p1: 1 }, over: false } as never;
+    expect(c24.update(null, next, names)).toEqual({});
+    expect(c24.update(previous, next, names)).toEqual({
+      winner: { playerId: 'p1', toast: { title: 'Alex got it!', variant: 'success' } },
+    });
+    expect(c24.update(previous, { wins: { p1: 1 }, over: true } as never, names)).toEqual({
+      winner: { playerId: 'p1' },
+    });
+    expect(getGame('thirteen')!.room.update(null, {} as never, names)).toEqual({ toasts: [] });
+  });
 });

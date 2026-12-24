@@ -53,6 +53,8 @@ export interface Game<V extends GameView> {
   lobby: {
     initial: (config: unknown, turnSeconds: number | undefined) => Values;
     Fields: ComponentType<ValuesProps>;
+    inputError: (values: Values) => string | null;
+    unsaved: (values: Values, config: unknown, turnSeconds: number | undefined) => boolean;
     savePayload: (state: Values) => {
       config?: Record<string, unknown>;
       turnSeconds?: number;

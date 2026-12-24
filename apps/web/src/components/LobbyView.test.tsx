@@ -457,6 +457,89 @@ describe('LobbyView private invite', () => {
 });
 
 describe('LobbyView settings panel', () => {
+  it('validates numeric text and blocks start for unsaved changes', () => {
+    const update = vi.fn();
+    const room = makeLobby({
+      gameId: 'challenge24',
+      players: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: false },
+      ],
+    });
+    const props = {
+      room,
+      playerId: 'p1',
+      onStart: vi.fn(),
+      starting: false,
+      startError: null,
+      onUpdateSettings: update,
+      onCopied: vi.fn(),
+      onLeave: vi.fn(),
+    };
+    const { rerender } = render(<LobbyView {...props} />);
+    const start = screen.getByRole('button', { name: 'Start game' });
+    const rounds = screen.getByLabelText('Rounds');
+    expect(start).toBeEnabled();
+    fireEvent.change(rounds, { target: { value: '010' } });
+    expect(start).toBeEnabled();
+    fireEvent.change(rounds, { target: { value: '' } });
+    expect(start).toBeEnabled();
+    for (const label of ['Rounds', 'Max number', 'Turn seconds']) {
+      const input = screen.getByLabelText(label);
+      for (const value of ['1e', '1.5', '-1']) {
+        fireEvent.change(input, { target: { value } });
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        expect(start).toBeDisabled();
+        expect(screen.getByText(/unsaved changes/i)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+        expect(update).not.toHaveBeenCalled();
+      }
+      fireEvent.change(input, {
+        target: { value: label === 'Rounds' ? '10' : label === 'Max number' ? '9' : '' },
+      });
+    }
+    fireEvent.change(rounds, { target: { value: '8' } });
+    expect(start).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    rerender(<LobbyView {...props} room={{ ...room, config: { rounds: 8 } }} />);
+    expect(start).toBeEnabled();
+  });
+
+  it('requires valid seconds when the Thirteen timer is enabled and ignores them when off', () => {
+    const update = vi.fn();
+    const players = ['p1', 'p2', 'p3', 'p4'].map((id) => ({
+      id,
+      name: id,
+      connected: true,
+      isBot: false,
+    }));
+    render(
+      <LobbyView
+        room={makeLobby({ gameId: 'thirteen', players })}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onUpdateSettings={update}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    const start = screen.getByRole('button', { name: 'Start game' });
+    const toggle = screen.getByLabelText(/Turn timer/i);
+    fireEvent.click(toggle);
+    for (const value of ['', '1e', '30.5']) {
+      fireEvent.change(screen.getByLabelText('Seconds per turn'), { target: { value } });
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(start).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      expect(update).not.toHaveBeenCalled();
+    }
+    fireEvent.click(toggle);
+    expect(start).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('lets host edit and save Challenge 24 settings and shows server errors', () => {
     const onUpdateSettings = vi.fn();
     render(
@@ -481,9 +564,9 @@ describe('LobbyView settings panel', () => {
     const roundsInput = screen.getByLabelText('Rounds');
     const maxInput = screen.getByLabelText('Max number');
     const turnInput = screen.getByLabelText('Turn seconds');
-    expect(roundsInput).toHaveValue(8);
-    expect(maxInput).toHaveValue(10);
-    expect(turnInput).toHaveValue(120);
+    expect(roundsInput).toHaveValue('8');
+    expect(maxInput).toHaveValue('10');
+    expect(turnInput).toHaveValue('120');
     expect(screen.getByRole('alert')).toHaveTextContent('Invalid rounds');
 
     fireEvent.change(roundsInput, { target: { value: '15' } });
@@ -521,7 +604,7 @@ describe('LobbyView settings panel', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
     expect(screen.getByText(/10/)).toBeInTheDocument();
-    expect(screen.getByText(/9/)).toBeInTheDocument();
+    expect(screen.getByText(/Max number: 9\b/)).toBeInTheDocument();
     expect(screen.getByText(/90s/)).toBeInTheDocument();
   });
 

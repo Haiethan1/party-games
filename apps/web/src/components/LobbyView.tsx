@@ -76,8 +76,11 @@ export function LobbyView({
     setValues(settings.initial(room.config, nextTurnSec));
   }, [settingsKey]);
 
+  const inputError = settings.inputError(values);
+  const unsaved = settings.unsaved(values, room.config, currentTurnSeconds);
+
   const handleSaveSettings = () => {
-    if (!onUpdateSettings) return;
+    if (!onUpdateSettings || inputError) return;
     onUpdateSettings(settings.savePayload(values));
   };
   const isPrivate = Boolean(room.password);
@@ -311,12 +314,12 @@ export function LobbyView({
               set={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
               busy={settingsBusy}
             />
-            {settingsError ? (
+            {(inputError ?? settingsError) ? (
               <p
                 role="alert"
                 className="rounded-[14px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-4 py-3 text-sm font-medium text-[#ff9ead]"
               >
-                {settingsError}
+                {inputError ?? settingsError}
               </p>
             ) : null}
             <div className="flex justify-end">
@@ -347,12 +350,16 @@ export function LobbyView({
         </p>
       ) : null}
 
+      {isHost && onUpdateSettings && unsaved ? (
+        <p className="text-sm text-[#cfd4f0]">Unsaved changes. Save settings before starting.</p>
+      ) : null}
+
       {isHost ? (
         <Button
           variant="primary"
           size="lg"
           fullWidth
-          disabled={!canStart}
+          disabled={!canStart || Boolean(onUpdateSettings && unsaved) || settingsBusy}
           loading={starting}
           onClick={onStart}
         >

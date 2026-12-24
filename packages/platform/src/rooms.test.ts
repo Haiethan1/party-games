@@ -362,12 +362,33 @@ describe('RoomManager', () => {
     }
   });
 
+  it('keeps a room with a connected human, and counts idle time from the last disconnect', () => {
+    let nowMs = 1_000;
+    const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const guest = manager.join(host.code, 'Bob');
+    manager.setConnected(host.code, host.playerId, false);
+
+    nowMs = 60_000;
+    expect(manager.sweepIdle()).toBe(0);
+    expect(manager.lobbyInfo(host.code).code).toBe(host.code);
+
+    manager.setConnected(host.code, guest.playerId, false);
+    nowMs = 69_999;
+    expect(manager.sweepIdle()).toBe(0);
+    nowMs = 70_000;
+    expect(manager.sweepIdle()).toBe(1);
+    expect(() => manager.reconnect(guest.seatToken)).toThrow(RoomError);
+  });
+
   it('sweeps idle rooms and invalidates their seat tokens', () => {
     let nowMs = 1_000;
     const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
     const r1 = manager.createRoom('challenge24', 'Alice');
+    manager.setConnected(r1.code, r1.playerId, false);
     nowMs = 6_000;
     const r2 = manager.createRoom('challenge24', 'Bob');
+    manager.setConnected(r2.code, r2.playerId, false);
 
     // At 11_000, r1 (lastActiveAt=1_000) is idle (10_000ms), r2 (lastActiveAt=6_000) is active (5_000ms)
     nowMs = 11_000;
@@ -383,8 +404,10 @@ describe('RoomManager', () => {
       { challenge24 },
       { now: () => nowMs, idleMs: 5_000, maxRooms: 2 },
     );
-    capped.createRoom('challenge24', 'Alice');
-    capped.createRoom('challenge24', 'Bob');
+    for (const name of ['Alice', 'Bob']) {
+      const r = capped.createRoom('challenge24', name);
+      capped.setConnected(r.code, r.playerId, false);
+    }
 
     try {
       capped.createRoom('challenge24', 'Charlie');
@@ -526,6 +549,9 @@ describe('RoomManager', () => {
     }
 
     // Bots do not keep room alive past idleMs
+    manager.setConnected(c24.code, c24.playerId, false);
+    manager.setConnected(r.code, r.playerId, false);
+    manager.setConnected(r.code, guest.playerId, false);
     nowMs = 15_000;
     expect(manager.sweepIdle()).toBe(2);
     expect(manager.activeRoomCount).toBe(0);
@@ -580,6 +606,7 @@ describe('RoomManager', () => {
     expect(settleCalls).toBe(1);
 
     // Sweeping and creating a new room with the same code produces a distinct settlementId
+    for (const p of manager.lobbyInfo(r1.code).players) manager.setConnected(r1.code, p.id, false);
     nowMs += 2_000;
     expect(manager.sweepIdle()).toBe(1);
     const r2 = manager.createRoom('spy-settle', 'Alice');
@@ -652,6 +679,35 @@ describe('RoomManager play again', () => {
     manager.start(code, a.playerId);
     expect(manager.gameSetup(code).roomId).not.toBe(firstId);
     expect(manager.gameSetup(code).scores).toEqual({ p1: 1, p2: -1 });
+  });
+
+  it('uses settings changed between games for the next setup and timer', () => {
+    const { manager, code, a } = finished();
+    manager.playAgain(code, a.playerId);
+    manager.updateSettings(code, a.playerId, { rounds: 5, maxNumber: 12 }, 45_000);
+    manager.start(code, a.playerId);
+    expect(manager.gameSetup(code).config).toEqual({ rounds: 5, maxNumber: 12 });
+    expect(manager.turnTimer(code)?.ms).toBe(45_000);
+  });
+
+  it('restores a second game without exposing its carried leader in lobby config', () => {
+    const plugin = { ...challenge24, winnerOf: () => 'p1' };
+    const manager = new RoomManager({ challenge24: plugin });
+    const a = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    manager.join(a.code, 'Ben');
+    manager.start(a.code, a.playerId);
+    const { hand } = manager.viewFor(a.code, a.playerId).view as { hand: number[] };
+    manager.submit(a.code, a.playerId, { type: 'answer', expression: solve(hand as never) }, 0);
+    manager.settleIfTerminal(a.code);
+    manager.playAgain(a.code, a.playerId);
+    manager.start(a.code, a.playerId);
+    const setup = manager.gameSetup(a.code);
+    expect(setup.config).toEqual({ rounds: 1, leader: 'p1' });
+    const restored = new RoomManager({ challenge24: plugin });
+    restored.restore({ setup, moves: [] });
+    expect(restored.lobbyInfo(a.code).config).toEqual({ rounds: 1 });
+    expect(restored.gameSetup(a.code).config).toEqual(setup.config);
+    expect(restored.viewFor(a.code, a.playerId)).toEqual(manager.viewFor(a.code, a.playerId));
   });
 
   it('refuses while the game is still running', () => {

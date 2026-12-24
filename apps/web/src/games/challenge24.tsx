@@ -2,7 +2,8 @@ import type { Challenge24View } from '@party-games/challenge24';
 import { TextField } from '@party-games/ui-kit';
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
-import type { Game, ValuesProps, ScreenProps } from './types.js';
+import type { Game, Values, ValuesProps, ScreenProps } from './types.js';
+import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
 const C24_DEFAULT_ROUNDS = 10;
 const C24_DEFAULT_MAX_NUMBER = 9;
 
@@ -15,14 +16,20 @@ function readC24Config(config: unknown): { rounds: number; maxNumber: number } {
   };
 }
 
+function inputError(values: Values): string | null {
+  return [values.roundsInput, values.maxNumberInput, values.turnSecondsInput].some(
+    (value) => parseSetting(String(value)) === null,
+  )
+    ? SETTINGS_INPUT_ERROR
+    : null;
+}
+
 function Fields({ values, set, busy }: ValuesProps) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <TextField
         label="Rounds"
-        type="number"
-        min={1}
-        max={100}
+        type="text"
         inputMode="numeric"
         disabled={busy}
         value={String(values.roundsInput)}
@@ -30,9 +37,7 @@ function Fields({ values, set, busy }: ValuesProps) {
       />
       <TextField
         label="Max number"
-        type="number"
-        min={3}
-        max={13}
+        type="text"
         inputMode="numeric"
         disabled={busy}
         value={String(values.maxNumberInput)}
@@ -40,9 +45,7 @@ function Fields({ values, set, busy }: ValuesProps) {
       />
       <TextField
         label="Turn seconds"
-        type="number"
-        min={5}
-        max={300}
+        type="text"
         inputMode="numeric"
         placeholder="Off"
         disabled={busy}
@@ -94,16 +97,27 @@ export const challenge24: Game<Challenge24View> = {
       };
     },
     Fields,
+    inputError,
+    unsaved: (values, config, seconds) => {
+      const current = readC24Config(config);
+      return (
+        Boolean(inputError(values)) ||
+        (parseSetting(String(values.roundsInput)) ?? C24_DEFAULT_ROUNDS) !== current.rounds ||
+        (parseSetting(String(values.maxNumberInput)) ?? C24_DEFAULT_MAX_NUMBER) !==
+          current.maxNumber ||
+        parseSetting(String(values.turnSecondsInput)) !== seconds
+      );
+    },
     savePayload: (values) => {
-      const roundsInput = String(values.roundsInput);
-      const maxNumberInput = String(values.maxNumberInput);
-      const turnSecondsInput = String(values.turnSecondsInput);
+      const roundsInput = parseSetting(String(values.roundsInput));
+      const maxNumberInput = parseSetting(String(values.maxNumberInput));
+      const turnSecondsInput = parseSetting(String(values.turnSecondsInput));
       const config: Record<string, unknown> = {};
-      if (roundsInput.trim() !== '') config['rounds'] = Number(roundsInput);
-      if (maxNumberInput.trim() !== '') config['maxNumber'] = Number(maxNumberInput);
+      if (roundsInput != null) config['rounds'] = roundsInput;
+      if (maxNumberInput != null) config['maxNumber'] = maxNumberInput;
       const payload: { config?: Record<string, unknown>; turnSeconds?: number } = {};
       if (Object.keys(config).length > 0) payload.config = config;
-      if (turnSecondsInput.trim() !== '') payload.turnSeconds = Number(turnSecondsInput);
+      if (turnSecondsInput != null) payload.turnSeconds = turnSecondsInput;
       return payload;
     },
     summary: (config, seconds) => {

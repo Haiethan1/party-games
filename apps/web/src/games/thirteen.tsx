@@ -2,7 +2,8 @@ import type { ThirteenView } from '@party-games/thirteen';
 import { ThirteenScreen } from '../thirteen/ThirteenScreen.js';
 import { ThirteenGameOver } from '../thirteen/ThirteenGameOver.js';
 import { detectBreakerToast, detectKnockoutToast } from '../thirteen/events.js';
-import type { Game, ValuesProps } from './types.js';
+import type { Game, Values, ValuesProps } from './types.js';
+import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
 
 function Options({ values, set, busy }: ValuesProps) {
   const hardMode = values.hardMode === true;
@@ -37,6 +38,11 @@ function Options({ values, set, busy }: ValuesProps) {
     </div>
   );
 }
+function inputError(values: Values): string | null {
+  return values.turnTimerEnabled && parseSetting(String(values.turnSecondsInput)) == null
+    ? SETTINGS_INPUT_ERROR
+    : null;
+}
 function Fields({ values, set, busy }: ValuesProps) {
   const turnTimerEnabled = values.turnTimerEnabled === true;
   return (
@@ -54,9 +60,7 @@ function Fields({ values, set, busy }: ValuesProps) {
       {turnTimerEnabled ? (
         <label className="flex items-center gap-2">
           <input
-            type="number"
-            min={5}
-            max={300}
+            type="text"
             aria-label="Seconds per turn"
             className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
             disabled={busy}
@@ -92,8 +96,13 @@ export const thirteen: Game<ThirteenView> = {
       turnSecondsInput: seconds !== undefined ? String(seconds) : '30',
     }),
     Fields,
+    inputError,
+    unsaved: (values, _config, seconds) =>
+      Boolean(inputError(values)) ||
+      (values.turnTimerEnabled ? parseSetting(String(values.turnSecondsInput)) : undefined) !==
+        seconds,
     savePayload: ({ turnTimerEnabled, turnSecondsInput }) =>
-      turnTimerEnabled ? { turnSeconds: Number(turnSecondsInput) } : {},
+      turnTimerEnabled ? { turnSeconds: parseSetting(String(turnSecondsInput)) as number } : {},
     summary: (_config, seconds) => `Turn timer: ${seconds !== undefined ? `${seconds}s` : 'Off'}`,
   },
   room: {
