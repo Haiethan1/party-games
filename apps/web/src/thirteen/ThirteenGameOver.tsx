@@ -44,7 +44,7 @@ export function ThirteenGameOver({
     return {
       id,
       name: `${player?.name ?? id}${isKo ? ' (KO)' : ''}`,
-      score: delta,
+      score: player?.score ?? delta,
       delta,
       isSelf: id === playerId,
       connected: player?.connected ?? true,
@@ -86,7 +86,7 @@ export function ThirteenGameOver({
         ) : null}
       </Panel>
 
-      <Scoreboard title="Final Rankings" entries={entries} sortByScore={false} />
+      <Scoreboard title="Rankings and point stacks" entries={entries} sortByScore={false} />
 
       {view.transfers.length > 0 ? (
         <Panel className="flex flex-col gap-2">

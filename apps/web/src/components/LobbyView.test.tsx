@@ -279,6 +279,25 @@ describe('LobbyView invite link', () => {
 });
 
 describe('LobbyView scores and seat controls', () => {
+  it('explains when points carry over and reset', () => {
+    render(
+      <LobbyView
+        room={makeLobby()}
+        playerId="p1"
+        onStart={vi.fn()}
+        starting={false}
+        startError={null}
+        onCopied={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Points carry over when you play again in this lobby. They reset in a new lobby, or if you leave and rejoin.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows running totals when score is defined and omits them otherwise', () => {
     const { rerender } = render(
       <LobbyView

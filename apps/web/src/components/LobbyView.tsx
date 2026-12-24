@@ -210,6 +210,10 @@ export function LobbyView({
           </div>
         </div>
 
+        <p className="text-sm text-[#9aa3c7]">
+          Points carry over when you play again in this lobby. They reset in a new lobby, or if you
+          leave and rejoin.
+        </p>
         <ol className="flex flex-col gap-2" data-testid="lobby-players">
           {room.players.map((player, index) => (
             <li

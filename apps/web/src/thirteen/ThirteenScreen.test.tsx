@@ -72,6 +72,27 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('shows the lobby point stack alongside the hand delta in rank order', () => {
+    const room = {
+      ...ROOM,
+      players: ROOM.players.map((p) => (p.id === 'p1' ? { ...p, score: 5 } : p)),
+    };
+    render(
+      <ThirteenGameOver
+        room={room}
+        playerId="p1"
+        view={makeView({ rankings: ['p1', 'p2'], pointDeltas: { p1: 2, p2: -2 }, over: true })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+    const scoreboard = screen.getByTestId('scoreboard');
+    expect(scoreboard).toHaveTextContent('Rankings and point stacks');
+    const first = scoreboard.querySelector('li');
+    expect(first).toHaveTextContent('Alice');
+    expect(first).toHaveTextContent('+2');
+    expect(first).toHaveTextContent('5');
+  });
+
   it('renders 3 opponent Seats, empty table message, Hand sort, Play disabled reason, and submits legal play', async () => {
     const onAction = vi
       .fn<(action: ThirteenAction, expectedVersion: number) => Promise<{ ok: boolean }>>()
