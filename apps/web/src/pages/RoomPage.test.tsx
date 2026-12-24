@@ -659,4 +659,24 @@ describe('RoomPage spectating', () => {
     });
     expect(mockSocket.emit.mock.calls.map((c) => c[0])).toEqual(['room:reconnect']);
   });
+
+  it('waits for the watch ack without flashing an error when room:state comes first', async () => {
+    mockSocket.connected = true;
+    renderRoomPage();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    });
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [],
+      });
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+  });
 });

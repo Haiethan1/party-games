@@ -166,6 +166,8 @@ export function RoomPage() {
         } else {
           setWatching(roomCode, false);
           setSpectating(false);
+          setReconnectError(null);
+          setReconnectRetryCount(0);
           setRoomState(null);
           setGameView(null);
           setNeedsJoinPrompt(true);
@@ -626,6 +628,8 @@ export function RoomPage() {
   );
   useWakeLock(Boolean(roomState?.started && gameView && !gameView.view.over));
 
+  const inRoom = roomState !== null && (playerId !== null || spectating);
+
   return (
     <main
       className={[
@@ -652,14 +656,14 @@ export function RoomPage() {
       />
       <AppHeader compact />
 
-      {resolvingSeat && !roomState ? (
+      {resolvingSeat && !inRoom ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
           <SpinnerIcon size={22} className="text-[#7c5cff]" />
           <span className="text-sm font-medium text-[#9aa3c7]">
             Connecting to room {roomCode}...
           </span>
         </Panel>
-      ) : needsJoinPrompt && !roomState ? (
+      ) : needsJoinPrompt && !inRoom ? (
         <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
           <div className="flex items-center justify-between gap-2">
             <Badge variant="primary">Room {roomCode}</Badge>
@@ -705,7 +709,7 @@ export function RoomPage() {
             </Button>
           </form>
         </Panel>
-      ) : roomState && (playerId || spectating) ? (
+      ) : roomState && inRoom ? (
         spectating ? (
           <>
             <div className="flex items-center justify-between gap-2">

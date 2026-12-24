@@ -83,7 +83,8 @@ describe('ThirteenScreen', () => {
         onAction={vi.fn()}
       />,
     );
-    expect(screen.getByRole('group', { name: /Alice, 6 cards, current turn/ })).toBeInTheDocument();
+    const bottom = screen.getByRole('group', { name: /Alice, 6 cards, current turn/ });
+    expect(bottom).toHaveAttribute('aria-current', 'step');
     expect(screen.getAllByTestId('player-seat')).toHaveLength(3);
     expect(screen.getByRole('group', { name: /Bob, 10 cards, passed/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Play|Pass)/ })).not.toBeInTheDocument();

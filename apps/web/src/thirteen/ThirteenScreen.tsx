@@ -593,15 +593,27 @@ export function ThirteenScreen({
                 view.currentTurn === anchorId ? 'current turn' : '',
                 view.passed.includes(anchorId) ? 'passed' : '',
                 view.knockedOut.includes(anchorId) ? 'knocked out' : '',
+                playerMap.get(anchorId)?.connected === false ? 'disconnected' : '',
                 getPlayerRank(view, anchorId) !== undefined
                   ? `finished ${formatOrdinalRank(getPlayerRank(view, anchorId)!)}`
                   : '',
               ]
                 .filter(Boolean)
                 .join(', ')}
+              aria-current={view.currentTurn === anchorId ? 'step' : undefined}
               className="flex flex-col items-center gap-1 p-2 text-sm text-white"
             >
-              <span>
+              <span
+                className={[
+                  'rounded-full border px-2.5 py-1',
+                  view.currentTurn === anchorId
+                    ? 'border-[#ffcf4a] bg-[#ffcf4a]/20 text-[#fff7d6]'
+                    : 'border-transparent',
+                  playerMap.get(anchorId)?.connected === false
+                    ? 'border-dashed border-white/30 opacity-55'
+                    : '',
+                ].join(' ')}
+              >
                 {playerMap.get(anchorId)?.name ?? anchorId} ·{' '}
                 {cardsLabel(view.handCounts[anchorId] ?? 0)}
                 {view.passed.includes(anchorId) ? ' · Passed' : ''}

@@ -212,7 +212,6 @@ export function Challenge24Screen({
               <span
                 key={`${view.round}-${idx}`}
                 className="flex min-h-[60px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] text-2xl font-bold text-[#eef0ff]"
-                aria-label={`Number ${num}`}
               >
                 {num}
               </span>
