@@ -681,6 +681,35 @@ describe('RoomManager play again', () => {
     expect(manager.gameSetup(code).scores).toEqual({ p1: 1, p2: -1 });
   });
 
+  it('uses settings changed between games for the next setup and timer', () => {
+    const { manager, code, a } = finished();
+    manager.playAgain(code, a.playerId);
+    manager.updateSettings(code, a.playerId, { rounds: 5, maxNumber: 12 }, 45_000);
+    manager.start(code, a.playerId);
+    expect(manager.gameSetup(code).config).toEqual({ rounds: 5, maxNumber: 12 });
+    expect(manager.turnTimer(code)?.ms).toBe(45_000);
+  });
+
+  it('restores a second game without exposing its carried leader in lobby config', () => {
+    const plugin = { ...challenge24, winnerOf: () => 'p1' };
+    const manager = new RoomManager({ challenge24: plugin });
+    const a = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    manager.join(a.code, 'Ben');
+    manager.start(a.code, a.playerId);
+    const { hand } = manager.viewFor(a.code, a.playerId).view as { hand: number[] };
+    manager.submit(a.code, a.playerId, { type: 'answer', expression: solve(hand as never) }, 0);
+    manager.settleIfTerminal(a.code);
+    manager.playAgain(a.code, a.playerId);
+    manager.start(a.code, a.playerId);
+    const setup = manager.gameSetup(a.code);
+    expect(setup.config).toEqual({ rounds: 1, leader: 'p1' });
+    const restored = new RoomManager({ challenge24: plugin });
+    restored.restore({ setup, moves: [] });
+    expect(restored.lobbyInfo(a.code).config).toEqual({ rounds: 1 });
+    expect(restored.gameSetup(a.code).config).toEqual(setup.config);
+    expect(restored.viewFor(a.code, a.playerId)).toEqual(manager.viewFor(a.code, a.playerId));
+  });
+
   it('refuses while the game is still running', () => {
     const manager = new RoomManager({ challenge24 });
     const a = manager.createRoom('challenge24', 'Ann');
