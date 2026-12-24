@@ -20,6 +20,8 @@ const MIN_TURN_MS = 5_000;
 const MAX_TURN_MS = 300_000;
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
+// A household behind one address is one visitor, so this leaves room for a few tables.
+const DEFAULT_MAX_ROOMS_PER_VISITOR = 10;
 const MAX_NAME_LENGTH = 24;
 const MAX_CODE_ATTEMPTS = 1024;
 
@@ -31,6 +33,7 @@ export type RoomErrorCode =
   | 'duplicate-name'
   | 'room-full'
   | 'server-full'
+  | 'too-many-rooms'
   | 'invalid-token'
   | 'not-host'
   | 'not-enough-players'
@@ -81,6 +84,8 @@ export interface RoomManagerOptions {
   randomBytes?: ((n: number) => Uint8Array) | undefined;
   idleMs?: number | undefined;
   maxRooms?: number | undefined;
+  /** Rooms one `createRoom` source may hold at once. */
+  maxRoomsPerVisitor?: number | undefined;
 }
 
 export interface LobbyPlayerInfo {
@@ -202,6 +207,9 @@ interface InternalPlayer {
 interface InternalRoom {
   id: string;
   code: string;
+  /** Who created the room. Never logged or sent out. */
+  // shortcut: not saved, so games restored after a restart do not count against anyone
+  source?: string | undefined;
   gameId: string;
   plugin: GamePluginLike;
   config: unknown;
@@ -273,6 +281,7 @@ export class RoomManager {
   private readonly randomBytes: (n: number) => Uint8Array;
   private readonly idleMs: number;
   private readonly maxRooms: number;
+  private readonly maxRoomsPerVisitor: number;
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly seatIndex = new Map<string, { code: string; playerId: PlayerId }>();
 
@@ -288,6 +297,7 @@ export class RoomManager {
     if (!Number.isInteger(this.maxRooms) || this.maxRooms < 0) {
       throw new RangeError(`maxRooms must be a non-negative integer, got ${this.maxRooms}`);
     }
+    this.maxRoomsPerVisitor = opts.maxRoomsPerVisitor ?? DEFAULT_MAX_ROOMS_PER_VISITOR;
   }
 
   private generateCode(): string {
@@ -409,6 +419,7 @@ export class RoomManager {
     isPrivate = false,
     turnMs?: number,
     clientId?: string,
+    source?: string,
   ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
@@ -424,10 +435,17 @@ export class RoomManager {
     if (this.rooms.size >= this.maxRooms) {
       throw new RoomError('server-full', `Maximum number of rooms (${this.maxRooms}) reached`);
     }
+    if (
+      source !== undefined &&
+      [...this.rooms.values()].filter((r) => r.source === source).length >= this.maxRoomsPerVisitor
+    ) {
+      throw new RoomError('too-many-rooms', 'You have too many rooms open. Try again later.');
+    }
     const code = this.generateCode();
     const room: InternalRoom = {
       id: randomUUID(),
       code,
+      source,
       gameId,
       plugin,
       config,
