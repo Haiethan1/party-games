@@ -33,6 +33,18 @@ jobs:
           pnpm -s coverage | tee coverage.txt
           { echo '### Test coverage'; echo '```'; sed -n '/Coverage summary/,$p' coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+  # Its own job, so a new advisory turns the PR red without blocking image builds or releases.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm audit --prod --audit-level high
+
   # Test-weakening guard (packages/verify): flags removed assertions, new skips, deleted tests, snapshot changes.
   # Warns only; a reviewer decides whether each finding is intended.
   test-guard:
