@@ -10,7 +10,13 @@ const botDelayMs =
   rawBotDelay !== undefined && rawBotDelay.trim() !== '' ? Number(rawBotDelay) : undefined;
 
 async function main(): Promise<void> {
-  const server = await createServer({ port, botDelayMs });
+  // Playwright tests share one loopback IP and can otherwise exhaust production limits.
+  const server = await createServer({
+    port,
+    botDelayMs,
+    maxRoomsPerVisitor: 1000,
+    ipRateLimitCapacity: 10000,
+  });
   console.log(`e2e server listening on http://localhost:${port}`);
 
   const shutdown = () => {

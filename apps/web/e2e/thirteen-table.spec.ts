@@ -228,29 +228,39 @@ test('desktop & mobile top-down Thirteen table layout, live bot card-back counts
       page.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
     ).toBeVisible();
 
-    // If a rare instant-win deal happened immediately, start a fresh deal via Play again
-    if (await page.getByTestId('thirteen-game-over').isVisible()) {
+    // If an instant-win deal happened immediately, start a fresh deal via Play again
+    while (await page.getByTestId('thirteen-game-over').isVisible()) {
       await page.getByRole('button', { name: 'Play again' }).click();
       await expect(page.getByRole('button', { name: 'Start game' })).toBeEnabled();
       await page.getByRole('button', { name: 'Start game' }).click();
-      await expect(page.getByTestId('thirteen-screen')).toBeVisible();
+      await expect(
+        page.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
+      ).toBeVisible();
     }
 
     // 1. Desktop (1280x800) layout & bounding-box geometry
     await expect(page.getByTestId('card-table')).toBeVisible();
     await assertLayoutBoundsAndNoOverlap(page, 'desktop');
 
-    // If the human player was dealt 3 of spades and has the opening turn, play 3S so bots act
-    const { isMyTurn, isFirstPlay } = await page.evaluate(() => {
+    // Lead a card if the human goes first, so bots can act
+    const { isMyTurn, isFirstPlay, hasCardsOnTable } = await page.evaluate(() => {
       const el = document.querySelector('[data-testid="thirteen-screen"]');
       return {
         isMyTurn: el?.getAttribute('data-is-my-turn') === 'true',
         isFirstPlay: el?.getAttribute('data-first-play') === 'true',
+        hasCardsOnTable: !!document.querySelector(
+          '[data-testid="thirteen-last-play"] [data-card-id]',
+        ),
       };
     });
-    if (isMyTurn && isFirstPlay) {
+    if (isMyTurn && !hasCardsOnTable) {
       await page
-        .locator('[data-testid="card-hand-track"] button[data-card-id="3S"]')
+        .locator(
+          isFirstPlay
+            ? '[data-testid="card-hand-track"] button[data-card-id="3S"]'
+            : '[data-testid="card-hand-track"] button[data-card-id]',
+        )
+        .first()
         .click({ position: { x: 8, y: 24 } });
       const playButton = page.getByRole('button', { name: /^Play/ });
       await expect(playButton).toBeEnabled();

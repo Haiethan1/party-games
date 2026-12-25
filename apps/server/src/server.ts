@@ -72,6 +72,8 @@ export interface CreateServerOptions {
   /** How long a disconnected player has before the game is cancelled or a lobby host replaced. */
   disconnectGraceMs?: number | undefined;
   maxRooms?: number | undefined;
+  maxRoomsPerVisitor?: number | undefined;
+  ipRateLimitCapacity?: number | undefined;
   botDelayMs?: number | undefined;
   /** Read client IP from X-Real-IP (only safe behind a proxy that overwrites it, like deploy/nginx.conf). */
   trustProxy?: boolean | undefined;
@@ -191,6 +193,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     now,
     ...(opts.idleMs !== undefined ? { idleMs: opts.idleMs } : {}),
     ...(opts.maxRooms !== undefined ? { maxRooms: opts.maxRooms } : {}),
+    ...(opts.maxRoomsPerVisitor !== undefined
+      ? { maxRoomsPerVisitor: opts.maxRoomsPerVisitor }
+      : {}),
   });
   const trustProxy = opts.trustProxy ?? process.env['TRUST_PROXY'] === '1';
   const ipBuckets = new Map<string, TokenBucket>();
@@ -207,7 +212,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     let b = ipBuckets.get(ip);
     if (!b) {
       b = new TokenBucket({
-        capacity: IP_RATE_LIMIT_CAPACITY,
+        capacity: opts.ipRateLimitCapacity ?? IP_RATE_LIMIT_CAPACITY,
         refillPerSec: IP_RATE_LIMIT_REFILL_PER_SEC,
         now,
       });
