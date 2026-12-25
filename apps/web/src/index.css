@@ -28,3 +28,106 @@ html {
 body {
   margin: 0;
 }
+
+.pg-effect {
+  position: absolute;
+  opacity: 0;
+  font-size: 2.5rem;
+}
+.pg-effect-pass,
+.pg-effect-chop {
+  top: 45%;
+  left: 0;
+  animation: pg-cross 800ms ease-in forwards;
+}
+.pg-effect-chop {
+  animation-name: pg-chop-cross;
+  font-size: 4rem;
+}
+.pg-effect-deal {
+  top: 45%;
+  left: 45%;
+  animation: pg-deal 850ms ease-out forwards;
+}
+.pg-effect-win {
+  top: 35%;
+  left: 40%;
+  animation: pg-burst 1100ms ease-out forwards;
+}
+.pg-effect-turn,
+.pg-effect-play {
+  top: 15%;
+  right: 12%;
+  color: #ffcf4a;
+  animation: pg-burst 800ms ease-out forwards;
+}
+.pg-effect-turn {
+  right: 30%;
+}
+@keyframes pg-cross {
+  0% {
+    opacity: 0;
+    transform: translateX(-10vw);
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(105vw);
+  }
+}
+@keyframes pg-chop-cross {
+  0% {
+    opacity: 0;
+    transform: translateX(-15vw) rotate(-45deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  65% {
+    transform: translateX(50vw) rotate(35deg) scale(1.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(105vw) rotate(80deg);
+  }
+}
+@keyframes pg-deal {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3) translateY(20vh);
+  }
+}
+@keyframes pg-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pg-effects-overlay {
+    display: none;
+  }
+  .pg-animate-play-to-center {
+    animation-delay: 0ms !important;
+  }
+}

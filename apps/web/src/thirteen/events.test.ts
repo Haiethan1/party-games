@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThirteenView } from '@party-games/thirteen';
-import { detectBreakerToast, detectKnockoutToast } from './events.js';
+import { detectBreakerToast, detectKnockoutToast, detectCues } from './events.js';
 
 function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
   return {
@@ -31,6 +31,55 @@ const NAMES = new Map([
   ['p3', 'Cara'],
   ['p4', 'Dan'],
 ]);
+
+describe('sound and visual cues', () => {
+  const play = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
+  const breaker = {
+    player: 'p3',
+    cards: ['9S', '9C', '9D', '9H'],
+    comboKind: 'quad' as const,
+    length: 4,
+  };
+  it('detects trick-ending and repeated passes without relying on passed', () => {
+    const prev = makeView({ lastPlay: play, currentTurn: 'p3', passed: ['p4'] });
+    expect(detectCues(prev, makeView({ currentTurn: 'p2', passed: [] }), null)).toEqual(['pass']);
+    expect(
+      detectCues(prev, makeView({ lastPlay: play, currentTurn: 'p4', passed: ['p4'] }), null),
+    ).toEqual(['pass']);
+    expect(detectCues(prev, prev, null)).toEqual([]);
+  });
+  it('detects a play even when the trick resets, and distinguishes chops and led breakers', () => {
+    const prev = makeView({ lastPlay: play });
+    const counts = { p1: 1, p2: 1, p3: 0, p4: 1 };
+    expect(detectCues(prev, makeView({ handCounts: counts }), null)).toEqual(['play']);
+    expect(detectCues(prev, makeView({ handCounts: counts, lastPlay: breaker }), null)).toEqual([
+      'chop',
+    ]);
+    expect(
+      detectCues(makeView(), makeView({ handCounts: counts, lastPlay: breaker }), null),
+    ).toEqual(['play']);
+    const before = makeView({
+      lastPlay: breaker,
+      transfers: [{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' }],
+    });
+    const after = makeView({
+      handCounts: counts,
+      transfers: [{ from: 'p3', to: 'p4', amount: 3, reason: 'breaker-on-2' }],
+    });
+    expect(detectCues(before, after, null)).toEqual(['chop']);
+  });
+  it('handles fresh deals with carried leads, spectators, reconnects and game over', () => {
+    const deal = makeView({
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      isFirstPlayOfGame: false,
+    });
+    expect(detectCues(null, deal, 'p1')).toEqual(['deal', 'turn']);
+    expect(detectCues(makeView({ over: true }), deal, null)).toEqual(['deal']);
+    expect(detectCues(null, makeView(), null)).toEqual([]);
+    expect(detectCues(null, makeView(), 'p1')).toEqual(['turn']);
+    expect(detectCues(makeView(), makeView({ over: true }), 'p1')).toEqual(['win']);
+  });
+});
 
 describe('thirteen events', () => {
   it('emits breaker toast when a 2 is broken with a transfer', () => {
