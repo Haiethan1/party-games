@@ -521,6 +521,7 @@ export function ThirteenScreen({
 
       {/* Top-down green felt table */}
       <CardTable
+        className="max-sm:p-0.5"
         opponentsTestId="thirteen-opponents"
         topSeat={topSeat}
         leftSeat={leftSeat}
@@ -686,7 +687,7 @@ export function ThirteenScreen({
                 !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
               ].join(' ')}
             >
-              <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2">
+              <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2 max-sm:px-0.5">
                 <div className="flex min-h-[44px] items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
@@ -728,6 +729,7 @@ export function ThirteenScreen({
                       size="md"
                       disabled={!passEval.canPass || submitting}
                       onClick={handlePass}
+                      className="max-sm:px-2 max-sm:text-xs"
                     >
                       Pass
                     </Button>
@@ -737,7 +739,7 @@ export function ThirteenScreen({
                       disabled={!playEval.canPlay || submitting}
                       loading={submitting}
                       onClick={handlePlay}
-                      className="col-span-2"
+                      className="col-span-2 max-sm:px-2 max-sm:text-xs"
                     >
                       {playEval.combo
                         ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`

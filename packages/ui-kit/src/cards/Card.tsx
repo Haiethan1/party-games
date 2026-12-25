@@ -1,3 +1,4 @@
+import { CheckIcon } from '../icons.js';
 import { forwardRef, useId, type ButtonHTMLAttributes } from 'react';
 import { formatCardLabel, isRedSuit, type PlayingCard } from './model.js';
 import { SuitIcon } from './SuitIcon.js';
@@ -184,13 +185,21 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
       className={[
         sharedClasses,
         'cursor-pointer touch-manipulation',
-        'hover:not-disabled:-translate-y-1',
+        selected ? '' : 'hover:not-disabled:-translate-y-1',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
       ].join(' ')}
       {...dataAttrs}
       {...rest}
     >
       {isFaceDown || !card ? <CardBack /> : <CardFace card={card} size={size} />}
+      {selected ? (
+        <span
+          aria-hidden="true"
+          className="absolute right-1 top-1 rounded-full bg-[#161a2e] text-white"
+        >
+          <CheckIcon size={14} />
+        </span>
+      ) : null}
     </button>
   );
 });
