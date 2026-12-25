@@ -7,6 +7,7 @@ import { migrate } from '../../../packages/platform/src/ledger/migrations.js';
 import { createPgliteExecutor } from '../../../packages/platform/src/ledger/pgliteExecutor.js';
 import { createNoopLogger } from './log.js';
 import { createServer, type ServerInstance } from './server.js';
+import { replayCli } from './replay-cli.js';
 
 interface ViewEvent {
   version: number;
@@ -100,6 +101,21 @@ describe('recovery after a restart', () => {
     await waitFor(() => after.at(-1)!.view.over);
     await servers.splice(0)[0]!.close();
     expect(await gameLog.load(60_000)).toHaveLength(1);
+    const saved = await db.query<{ id: number; record: unknown }>(
+      'SELECT id, record FROM finished_games',
+    );
+    expect(saved.rows).toHaveLength(1);
+    const serialized = JSON.stringify(saved.rows[0]!.record);
+    for (const secret of [host.seatToken, guest.seatToken, 'Ann', 'Ben', host.code]) {
+      expect(serialized).not.toContain(secret);
+    }
+    const output: string[] = [];
+    await replayCli(db, String(saved.rows[0]!.id), (line) => output.push(line));
+    expect(output.join('\n')).toContain('answer');
+    expect(output.join('\n')).toContain('p1');
+    expect(output.join('\n')).toContain('"p1":0');
+    expect(output.join('\n')).toContain('"p2":0');
+    await expect(replayCli(db, '999999', () => {})).rejects.toThrow();
 
     const third = await boot();
     expect(third.manager.activeRoomCount).toBe(1);
@@ -207,6 +223,7 @@ describe('recovery after a restart', () => {
         await gameLog.start(setup);
       },
       append: (...args) => gameLog.append(...args),
+      archive: (roomId) => gameLog.archive(roomId),
       remove: (roomId) => gameLog.remove(roomId),
       load: (maxAge) => gameLog.load(maxAge),
     };
@@ -361,6 +378,86 @@ describe('recovery after a restart', () => {
     expect(await gameLog.load(60_000)).toEqual([]);
   });
 
+  it('archives two games played in one room', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const server = await createServer({
+      port: 0,
+      gameLog: new SqlGameLog(db),
+      logger: createNoopLogger(),
+    });
+    servers.push(server);
+    const views: ViewEvent[] = [];
+    const ann = await connect(server, views);
+    const ben = await connect(server);
+    const host = await emit<Seat>(ann, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      config: { rounds: 1 },
+    });
+    await emit(ben, 'room:join', { code: host.code, name: 'Ben' });
+    for (let i = 0; i < 2; i++) {
+      const before = views.length;
+      expect((await emit<{ ok: boolean }>(ann, 'room:start', {})).ok).toBe(true);
+      await waitFor(() => views.length > before);
+      const view = views.at(-1)!;
+      expect(
+        (
+          await emit<{ ok: boolean }>(ann, 'game:action', {
+            action: { type: 'answer', expression: solve(view.view.hand) },
+            expectedVersion: view.version,
+          })
+        ).ok,
+      ).toBe(true);
+      if (i === 0) expect((await emit<{ ok: boolean }>(ann, 'room:playAgain', {})).ok).toBe(true);
+    }
+    await servers.splice(0)[0]!.close();
+    expect((await db.query('SELECT id FROM finished_games')).rows).toHaveLength(2);
+  });
+
+  it('saves the lobby even when archiving fails', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const real = new SqlGameLog(db);
+    let archiveFailed = false;
+    let savedAfterFailure!: () => void;
+    const lobbySaved = new Promise<void>((resolve) => {
+      savedAfterFailure = resolve;
+    });
+    const gameLog: GameLog = {
+      start: async (setup) => {
+        await real.start(setup);
+        if (archiveFailed && setup.seed === null) savedAfterFailure();
+      },
+      append: (...args) => real.append(...args),
+      archive: async () => {
+        archiveFailed = true;
+        throw new Error('archive failed');
+      },
+      remove: (roomId) => real.remove(roomId),
+      load: (age) => real.load(age),
+    };
+    const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(server);
+    const views: ViewEvent[] = [];
+    const ann = await connect(server, views);
+    const ben = await connect(server);
+    const host = await emit<Seat>(ann, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      config: { rounds: 1 },
+    });
+    await emit(ben, 'room:join', { code: host.code, name: 'Ben' });
+    await emit(ann, 'room:start', {});
+    await waitFor(() => views.length > 0);
+    await emit(ann, 'game:action', {
+      action: { type: 'answer', expression: solve(views[0]!.view.hand) },
+      expectedVersion: views[0]!.version,
+    });
+    await lobbySaved;
+    expect((await real.load(60_000))[0]?.setup.seed).toBeNull();
+  });
+
   async function startGame(server: ServerInstance): Promise<void> {
     const ann = await connect(server);
     const ben = await connect(server);
@@ -378,6 +475,7 @@ describe('recovery after a restart', () => {
       append: async () => {
         throw new Error('disk full');
       },
+      archive: (roomId) => real.archive(roomId),
       remove: (roomId) => real.remove(roomId),
       load: (maxIdleMs) => real.load(maxIdleMs),
     };
@@ -397,6 +495,42 @@ describe('recovery after a restart', () => {
     });
     expect(ack.ok).toBe(true);
     expect(await real.load(60_000)).toEqual([]);
+  });
+
+  it('does not archive a game with a failed write', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const real = new SqlGameLog(db);
+    const gameLog: GameLog = {
+      start: (setup) => real.start(setup),
+      append: async () => {
+        throw new Error('disk full');
+      },
+      archive: (roomId) => real.archive(roomId),
+      remove: (roomId) => real.remove(roomId),
+      load: (maxIdleMs) => real.load(maxIdleMs),
+    };
+    const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(server);
+    const views: ViewEvent[] = [];
+    const ann = await connect(server, views);
+    const ben = await connect(server);
+    const host = await emit<Seat>(ann, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      config: { rounds: 1 },
+    });
+    await emit(ben, 'room:join', { code: host.code, name: 'Ben' });
+    await emit(ann, 'room:start', {});
+    await waitFor(() => views.length === 1);
+    expect(await real.load(60_000)).toHaveLength(1);
+    const ack = await emit<{ ok: boolean }>(ann, 'game:action', {
+      action: { type: 'answer', expression: solve(views[0]!.view.hand) },
+      expectedVersion: 0,
+    });
+    expect(ack.ok).toBe(true);
+    await servers.splice(0)[0]!.close();
+    expect((await db.query('SELECT * FROM finished_games')).rows).toEqual([]);
   });
 
   it('deletes the log of a room swept for being idle', async () => {

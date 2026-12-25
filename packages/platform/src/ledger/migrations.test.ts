@@ -12,6 +12,7 @@ it('applies migrations idempotently and tracks schema_migrations', async () => {
     '004_shared_names.sql',
     '005_game_log.sql',
     '006_passwords.sql',
+    '007_finished_games.sql',
   ];
   try {
     expect(await migrate(executor)).toEqual(all);

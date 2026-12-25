@@ -1,11 +1,14 @@
 import type { SqlExecutor } from './ledger/types.js';
 import type { GameMove, GameSetup, SavedGame } from './rooms.js';
 
+const FINISHED_GAME_LIMIT = 100;
+
 export interface GameLog {
   /** Replaces the room's whole log. A null `seed` is a saved lobby, with no moves. */
   start(setup: GameSetup): Promise<void>;
   /** `step` counts from 1. */
   append(roomId: string, step: number, move: GameMove): Promise<void>;
+  archive(roomId: string): Promise<void>;
   remove(roomId: string): Promise<void>;
   /** Games whose last move is newer than `maxIdleMs`; older ones are deleted. */
   load(maxIdleMs: number): Promise<SavedGame[]>;
@@ -25,6 +28,36 @@ export class SqlGameLog implements GameLog {
 
   async append(roomId: string, step: number, move: GameMove): Promise<void> {
     await this.insert(roomId, step, move);
+  }
+
+  async archive(roomId: string): Promise<void> {
+    const { rows } = await this.db.query<{ step: number; entry: unknown }>(
+      'SELECT step, entry FROM game_log WHERE room_id = $1 ORDER BY step',
+      [roomId],
+    );
+    if (!rows.length || rows.some((row, index) => row.step !== index)) return;
+    const setup = rows[0]!.entry as GameSetup;
+    if (!setup.seed) return;
+    const record = {
+      gameId: setup.gameId,
+      seed: setup.seed,
+      ...(setup.config === undefined ? {} : { config: setup.config }),
+      players: setup.players.map((player) => player.id),
+      log: rows.slice(1).map(({ entry }) => {
+        const move = entry as GameMove;
+        return { actor: move.playerId, action: move.action, at: move.at };
+      }),
+    };
+    await this.db.transaction(async (tx) => {
+      await tx.query(
+        'INSERT INTO finished_games (seed, record) VALUES ($1, $2::jsonb) ON CONFLICT (seed) DO NOTHING',
+        [setup.seed, JSON.stringify(record)],
+      );
+      await tx.query(
+        'DELETE FROM finished_games WHERE id NOT IN (SELECT id FROM finished_games ORDER BY finished_at DESC, id DESC LIMIT $1)',
+        [FINISHED_GAME_LIMIT],
+      );
+    });
   }
 
   async remove(roomId: string): Promise<void> {
