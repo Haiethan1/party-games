@@ -73,6 +73,25 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('shows all four public seats without spectator actions', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId=""
+        spectating
+        view={makeView({ hand: [], passed: ['p2'] })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    const bottom = screen.getByRole('group', { name: /Alice, 6 cards, current turn/ });
+    expect(bottom).toHaveAttribute('aria-current', 'step');
+    expect(screen.getAllByTestId('player-seat')).toHaveLength(3);
+    expect(screen.getByRole('group', { name: /Bob, 10 cards, passed/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Play|Pass)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your hand|Your turn/)).not.toBeInTheDocument();
+  });
+
   it('shows the lobby point stack alongside the hand delta in rank order', () => {
     const room = {
       ...ROOM,

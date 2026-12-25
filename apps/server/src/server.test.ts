@@ -1397,3 +1397,137 @@ describe('turn timer', () => {
     }
   });
 });
+
+describe('spectators', () => {
+  const servers: ServerInstance[] = [];
+  const sockets: ClientSocket[] = [];
+
+  afterEach(async () => {
+    for (const s of sockets.splice(0)) s.close();
+    for (const srv of servers.splice(0)) await srv.close();
+  });
+
+  const start = async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    return async () => {
+      const captured: unknown[] = [];
+      const socket = await connectClient(serverUrl(srv), captured);
+      sockets.push(socket);
+      const views: { version: number; view: ThirteenView }[] = [];
+      const left: unknown[] = [];
+      socket.on('game:view', (v: { version: number; view: ThirteenView }) => views.push(v));
+      socket.on('room:left', (v: unknown) => left.push(v));
+      return { socket, captured, views, left };
+    };
+  };
+
+  it('sees only public state and cannot act', async () => {
+    const connect = await start();
+    const host = await connect();
+    const created = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'thirteen',
+      name: 'Ann',
+    });
+    const players = [host];
+    for (const name of ['Bo', 'Cy', 'Di']) {
+      const player = await connect();
+      await emitAck(player.socket, 'room:join', { code: created.code, name });
+      players.push(player);
+    }
+    // Some deals win instantly; redeal until there is a turn to watch.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      for (const p of players) p.views.length = 0;
+      await emitAck(host.socket, 'room:start', {});
+      await waitForCondition(() => players.every((p) => p.views.length > 0));
+      if (!host.views[0]!.view.over) break;
+      await emitAck(host.socket, 'room:playAgain', {});
+    }
+
+    const watcher = await connect();
+    expect(await emitAck(watcher.socket, 'room:watch', { code: created.code })).toEqual({
+      ok: true,
+      code: created.code,
+    });
+    await waitForCondition(() => watcher.views.length > 0);
+
+    // Lead one card so there is a move for the watcher to receive.
+    const turn = host.views[0]!.view.currentTurn!;
+    const actor = players[Number(turn.slice(1)) - 1]!;
+    const hands = players.map((p) => p.views[0]!.view.hand);
+    const card = hands[Number(turn.slice(1)) - 1]!.includes(THREE_OF_SPADES)
+      ? THREE_OF_SPADES
+      : hands[Number(turn.slice(1)) - 1]![0]!;
+    const played = await emitAck<{ ok: boolean }>(actor.socket, 'game:action', {
+      action: { type: 'play', cards: [card] },
+      expectedVersion: host.views[0]!.version,
+    });
+    expect(played.ok).toBe(true);
+    await waitForCondition(() => watcher.views.length > 1);
+    expect(watcher.views[1]!.view.lastPlay?.cards).toEqual([card]);
+
+    const hidden = hands.flat().filter((id) => id !== card);
+    const seen = JSON.stringify(watcher.captured);
+    expect(hidden.filter((id) => seen.includes(`"${id}"`))).toEqual([]);
+    expect(seen).not.toContain('seatToken');
+    for (const v of watcher.views) expect(v.view.hand).toEqual([]);
+
+    const version = watcher.views[1]!.version;
+    for (const [event, payload] of [
+      ['game:action', { action: { type: 'pass' }, expectedVersion: version }],
+      ['room:start', {}],
+      ['room:cancel', {}],
+      ['room:playAgain', {}],
+      ['room:kick', { playerId: 'p2' }],
+      ['room:addBot', {}],
+    ] as const) {
+      expect(await emitAck(watcher.socket, event, payload), event).toMatchObject({
+        ok: false,
+        error: { code: 'not-in-room' },
+      });
+    }
+    expect(watcher.views.at(-1)!.version).toBe(version);
+
+    expect(await emitAck(watcher.socket, 'room:leave', {})).toEqual({ ok: true });
+    const count = watcher.views.length;
+    await emitAck(host.socket, 'room:cancel', {});
+    await emitAck(host.socket, 'room:start', {});
+    await waitForCondition(() => host.views.length > 2);
+    expect(watcher.views).toHaveLength(count);
+  });
+
+  it('gives up the seat on watching, and is sent home when the room closes', async () => {
+    const connect = await start();
+    const host = await connect();
+    const created = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    const watcher = await connect();
+    await emitAck(watcher.socket, 'room:create', { gameId: 'challenge24', name: 'Zed' });
+    await emitAck(watcher.socket, 'room:watch', { code: created.code });
+    expect(await emitAck(watcher.socket, 'room:start', {})).toMatchObject({
+      error: { code: 'not-in-room' },
+    });
+
+    await emitAck(host.socket, 'room:leave', {});
+    await waitForCondition(() => watcher.left.length > 0);
+    expect(watcher.left).toEqual([{ code: created.code, reason: 'closed' }]);
+  });
+
+  it('refuses a private room without its password', async () => {
+    const connect = await start();
+    const host = await connect();
+    const created = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      private: true,
+    });
+    const watcher = await connect();
+    expect(await emitAck(watcher.socket, 'room:watch', { code: created.code })).toMatchObject({
+      ok: false,
+      error: { code: 'wrong-password' },
+    });
+    expect(watcher.captured).toEqual([]);
+  });
+});

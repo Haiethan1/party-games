@@ -1422,3 +1422,49 @@ describe('RoomManager play again', () => {
     });
   });
 });
+
+describe('spectators', () => {
+  const setup = (isPrivate = false) => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'A', undefined, isPrivate, undefined, 'host-id');
+    manager.join(host.code, 'B', manager.lobbyInfo(host.code).password, 'local', 'b-id');
+    return { manager, host };
+  };
+
+  it('shows the public view without taking a seat', () => {
+    const { manager, host } = setup();
+    manager.start(host.code, host.playerId);
+    const room = manager.watch(host.code);
+
+    const seen = manager.spectate(room);
+
+    expect(seen?.info).toEqual(manager.lobbyInfo(host.code));
+    expect(seen?.game).toEqual(manager.viewFor(host.code, host.playerId));
+    expect(manager.lobbyInfo(host.code).players).toHaveLength(2);
+  });
+
+  it('asks for the password and keeps removed players out', () => {
+    const { manager, host } = setup(true);
+    const { password } = manager.lobbyInfo(host.code);
+    expect(() => manager.watch(host.code)).toThrow(
+      expect.objectContaining({ code: 'wrong-password' }),
+    );
+    manager.kick(host.code, host.playerId, 'p2');
+    expect(() => manager.watch(host.code, password, 'local', 'b-id')).toThrow(
+      expect.objectContaining({ code: 'removed' }),
+    );
+    expect(manager.watch(host.code, password).code).toBe(host.code);
+  });
+
+  it('forgets a closed room, even once its code is used again', () => {
+    const manager = new RoomManager({ challenge24 }, { randomBytes: (n) => new Uint8Array(n) });
+    const first = manager.createRoom('challenge24', 'A');
+    const room = manager.watch(first.code);
+    manager.leave(first.code, first.playerId);
+    expect(manager.spectate(room)).toBeNull();
+
+    const second = manager.createRoom('challenge24', 'B');
+    expect(second.code).toBe(first.code);
+    expect(manager.spectate(room)).toBeNull();
+  });
+});

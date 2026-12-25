@@ -15,7 +15,15 @@ import { AppHeader } from '../components/AppHeader.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
-import { clearSeat, getClientId, loadSeat, loadSeats, saveSeat } from '../lib/storage.js';
+import {
+  clearSeat,
+  getClientId,
+  isWatching,
+  loadSeat,
+  loadSeats,
+  saveSeat,
+  setWatching,
+} from '../lib/storage.js';
 import { useWakeLock } from '../lib/useWakeLock.js';
 import { getGameForView } from '../games/registry.js';
 import type { GameAction, GameView, GameViewPayload } from '../games/types.js';
@@ -34,6 +42,7 @@ export function RoomPage() {
   const { socket, connected, everConnected } = useRoomSocket();
   const { toasts, pushToast, dismissToast } = useToasts();
 
+  const [spectating, setSpectating] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
   const [gameView, setGameView] = useState<GameViewPayload | null>(null);
@@ -117,6 +126,55 @@ export function RoomPage() {
         return;
       }
 
+      const retryLater = () => {
+        setReconnectRetryCount(retryIndex);
+        const delayMs = RECONNECT_RETRY_BASE_MS * 2 ** retryIndex;
+        reconnectRetryTimerRef.current = window.setTimeout(() => {
+          reconnectRetryTimerRef.current = null;
+          if (seq !== reconnectSeqRef.current) {
+            return;
+          }
+          void attemptReconnect(retryIndex + 1);
+        }, delayMs);
+      };
+
+      if (isWatching(roomCode)) {
+        setReconnectingSeat(true);
+        const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
+          code: roomCode,
+          password: window.location.hash.slice(1),
+          clientId: getClientId(),
+        });
+        if (seq !== reconnectSeqRef.current) return;
+        setReconnectingSeat(false);
+        setResolvingSeat(false);
+        if (ack.ok) {
+          setSpectating(true);
+          setNeedsJoinPrompt(false);
+          setJoinError(null);
+          setReconnectError(null);
+          setReconnectRetryCount(0);
+        } else if (
+          ['rate-limited', 'timeout'].includes(ack.error.code) &&
+          retryIndex < MAX_RECONNECT_RETRIES
+        ) {
+          // Passing trouble: stay a spectator and ask again.
+          const message = formatServerError(ack.error);
+          if (roomStateRef.current) setReconnectError(message);
+          else setJoinError(message);
+          retryLater();
+        } else {
+          setWatching(roomCode, false);
+          setSpectating(false);
+          setReconnectError(null);
+          setReconnectRetryCount(0);
+          setRoomState(null);
+          setGameView(null);
+          setNeedsJoinPrompt(true);
+          setJoinError(formatServerError(ack.error));
+        }
+        return;
+      }
       const stored = loadSeat(roomCode);
       if (!stored) {
         setResolvingSeat(false);
@@ -169,16 +227,7 @@ export function RoomPage() {
       }
 
       if (retryIndex < MAX_RECONNECT_RETRIES) {
-        const nextRetry = retryIndex + 1;
-        setReconnectRetryCount(retryIndex);
-        const delayMs = RECONNECT_RETRY_BASE_MS * 2 ** retryIndex;
-        reconnectRetryTimerRef.current = window.setTimeout(() => {
-          reconnectRetryTimerRef.current = null;
-          if (seq !== reconnectSeqRef.current) {
-            return;
-          }
-          void attemptReconnect(nextRetry);
-        }, delayMs);
+        retryLater();
       } else {
         setReconnectRetryCount(MAX_RECONNECT_RETRIES);
       }
@@ -194,6 +243,7 @@ export function RoomPage() {
     setRoomState(null);
     setGameView(null);
     setPlayerId(null);
+    setSpectating(false);
     resolvingSeatRef.current = true;
     setResolvingSeat(true);
     setNeedsJoinPrompt(false);
@@ -277,9 +327,15 @@ export function RoomPage() {
     const onRoomLeft = (info: { code: string; reason?: string }) => {
       if (info.code !== roomCode) return;
       clearSeat(roomCode);
+      setWatching(roomCode, false);
       void navigateRef.current('/', {
         replace: true,
-        state: info.reason === 'kicked' ? { notice: 'You were removed by the host.' } : null,
+        state:
+          info.reason === 'kicked'
+            ? { notice: 'You were removed by the host.' }
+            : info.reason === 'closed'
+              ? { notice: 'That room has closed.' }
+              : null,
       });
     };
 
@@ -372,8 +428,27 @@ export function RoomPage() {
       return;
     }
 
+    setSpectating(false);
     saveSeat({ seatToken: ack.seatToken, code: ack.code, name: trimmed });
     setPlayerId(ack.playerId);
+    setNeedsJoinPrompt(false);
+  };
+
+  const handleWatch = async () => {
+    setJoinError(null);
+    setJoining(true);
+    const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
+      code: roomCode,
+      password: window.location.hash.slice(1),
+      clientId: getClientId(),
+    });
+    setJoining(false);
+    if (!ack.ok) {
+      setJoinError(formatServerError(ack.error));
+      return;
+    }
+    setWatching(roomCode, true);
+    setSpectating(true);
     setNeedsJoinPrompt(false);
   };
 
@@ -512,7 +587,9 @@ export function RoomPage() {
   const handleLeave = () => {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
-    clearSeat(roomCode);
+    // A spectator holds no seat; one saved here belongs to another tab.
+    if (!spectating) clearSeat(roomCode);
+    setWatching(roomCode, false);
     socket.emit('room:leave', {}, () => {});
     void navigate('/');
   };
@@ -523,6 +600,7 @@ export function RoomPage() {
     const screen = (
       <Screen
         room={room}
+        spectating={spectating}
         playerId={selfId}
         view={payload.view}
         version={payload.version}
@@ -534,7 +612,7 @@ export function RoomPage() {
         onBackToHub={handleLeave}
       />
     );
-    return payload.view.over ? screen : withCancelBar(room, screen);
+    return payload.view.over || spectating ? screen : withCancelBar(room, screen);
   };
 
   const showDisconnectBanner =
@@ -551,6 +629,8 @@ export function RoomPage() {
     !gameView.view.over,
   );
   useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
+
+  const inRoom = roomState !== null && (playerId !== null || spectating);
 
   return (
     <main
@@ -578,14 +658,14 @@ export function RoomPage() {
       />
       <AppHeader compact />
 
-      {resolvingSeat && !roomState ? (
+      {resolvingSeat && !inRoom ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
           <SpinnerIcon size={22} className="text-[#7c5cff]" />
           <span className="text-sm font-medium text-[#9aa3c7]">
             Connecting to room {roomCode}...
           </span>
         </Panel>
-      ) : needsJoinPrompt && !roomState ? (
+      ) : needsJoinPrompt && !inRoom ? (
         <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
           <div className="flex items-center justify-between gap-2">
             <Badge variant="primary">Room {roomCode}</Badge>
@@ -619,13 +699,46 @@ export function RoomPage() {
             <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
               Join room
             </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              fullWidth
+              disabled={joining}
+              onClick={() => void handleWatch()}
+            >
+              Watch
+            </Button>
           </form>
         </Panel>
-      ) : roomState && playerId ? (
-        !roomState.started ? (
+      ) : roomState && inRoom ? (
+        spectating ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <Badge variant="primary">Spectating</Badge>
+              <Button variant="ghost" onClick={handleLeave}>
+                Leave
+              </Button>
+            </div>
+            {!roomState.started ? (
+              <Panel className="flex flex-col gap-3">
+                <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
+                <ul aria-label="Players">
+                  {roomState.players.map((p) => (
+                    <li key={p.id}>{p.name}</li>
+                  ))}
+                </ul>
+              </Panel>
+            ) : gameView ? (
+              renderStartedGame(roomState, '', gameView)
+            ) : (
+              <Panel>Loading match...</Panel>
+            )}
+          </>
+        ) : !roomState.started ? (
           <LobbyView
             room={roomState}
-            playerId={playerId}
+            playerId={playerId!}
             onStart={() => void handleStartGame()}
             starting={starting}
             startError={startError}
@@ -659,7 +772,7 @@ export function RoomPage() {
             </Button>
           </Panel>
         ) : gameView ? (
-          renderStartedGame(roomState, playerId, gameView)
+          renderStartedGame(roomState, playerId!, gameView)
         ) : (
           <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
             <SpinnerIcon size={22} className="text-[#7c5cff]" />

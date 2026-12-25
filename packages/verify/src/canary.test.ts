@@ -398,3 +398,24 @@ describe('contract canary bugs', () => {
     );
   });
 });
+
+describe('spectator view canary', () => {
+  it('catches a game that hides hands from players but not from onlookers', () => {
+    const leaky: GamePlugin<HighCardState, HighCardAction, HighCardView> = {
+      ...highcard,
+      viewFor: (state, player) =>
+        state.players.includes(player)
+          ? highcard.viewFor(state, player)
+          : { ...highcard.viewFor(state, player), hands: { ...state.hands } },
+    };
+
+    const failures = checkPlugin(leaky, { games: 3 });
+
+    expect(failures).toContainEqual(
+      expect.objectContaining({
+        code: 'view-leaks-secret',
+        message: expect.stringContaining('spectator'),
+      }),
+    );
+  });
+});

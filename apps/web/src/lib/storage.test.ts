@@ -137,3 +137,16 @@ describe('clientId storage', () => {
     setSpy.mockRestore();
   });
 });
+
+describe('watch storage', () => {
+  it('tracks each normalized room independently in this tab', async () => {
+    const { isWatching, setWatching } = await import('./storage.js');
+    window.sessionStorage.clear();
+    setWatching(' abcd ', true);
+    setWatching('WXYZ', true);
+    expect(isWatching('ABCD')).toBe(true);
+    setWatching('abcd', false);
+    expect(isWatching('ABCD')).toBe(false);
+    expect(isWatching('wxyz')).toBe(true);
+  });
+});

@@ -1,0 +1,46 @@
+import { expect, test } from '@playwright/test';
+
+test('watch a running Thirteen game across a refresh', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const host = await browser.newContext();
+  const watcher = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const page = await host.newPage();
+    // Earlier specs share the server's per-IP room event limit.
+    await page.waitForTimeout(20_000);
+    await page.goto('/');
+    await page.getByTestId('game-card-thirteen').click();
+    await page.getByLabel('Your name').fill('Alice');
+    await page.getByRole('button', { name: 'Create room' }).click();
+    await page.waitForURL(/\/r\/[A-Z]{4}$/);
+    const code = page.url().match(/\/r\/([A-Z]{4})$/)![1];
+    for (let i = 1; i <= 3; i++) {
+      await page.getByRole('button', { name: 'Add bot' }).click();
+      await expect(page.getByTestId('lobby-players')).toContainText(`Bot ${i}`);
+    }
+    const table = page.getByTestId('thirteen-screen');
+    const over = page.getByTestId('thirteen-game-over');
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await expect(table.or(over)).toBeVisible();
+    // Some deals win instantly; redeal until there is a game to watch.
+    while (await over.isVisible()) {
+      await page.getByRole('button', { name: 'Play again' }).click();
+      await page.getByRole('button', { name: 'Start game' }).click();
+      await expect(table.or(over)).toBeVisible();
+    }
+    const spectator = await watcher.newPage();
+    await spectator.goto(`/r/${code}`);
+    await spectator.getByRole('button', { name: 'Watch' }).click();
+    await expect(spectator.getByText('Spectating')).toBeVisible();
+    await expect(spectator.getByTestId('thirteen-table')).toBeVisible();
+    await expect(spectator.getByRole('button', { name: /^(Play|Pass)/ })).toHaveCount(0);
+    await spectator.reload();
+    await expect(spectator.getByText('Spectating')).toBeVisible();
+    await expect(spectator.getByTestId('thirteen-table')).toBeVisible();
+    await spectator.getByRole('button', { name: 'Leave' }).click();
+    await expect(spectator).toHaveURL('/');
+  } finally {
+    await host.close();
+    await watcher.close();
+  }
+});

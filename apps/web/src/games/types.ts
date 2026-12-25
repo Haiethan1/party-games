@@ -18,6 +18,7 @@ export interface ValuesProps {
 }
 export interface ScreenProps<V> {
   room: LobbyInfo;
+  spectating?: boolean;
   playerId: string;
   view: V;
   version: number;

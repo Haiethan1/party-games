@@ -6,6 +6,7 @@ import {
   type PlayerId,
   type Rng,
   type ValidationResult,
+  SPECTATOR_ID,
 } from '@party-games/game-kit';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -47,6 +48,11 @@ export type RoomErrorCode =
   | 'rate-limited'
   | 'wrong-password'
   | 'removed';
+
+/** One open room, as handed to an onlooker. A later room under the same code is a different one. */
+export interface SpectatedRoom {
+  readonly code: string;
+}
 
 export class RoomError extends Error {
   readonly code: RoomErrorCode;
@@ -525,6 +531,26 @@ export class RoomManager {
     room.lastActiveAt = this.now();
     this.reopenForStrandedWaiter(room.code);
     return { playerId: player.id, seatToken: player.seatToken! };
+  }
+
+  /** Look on without a seat: the same password and removal checks as joining. */
+  watch(code: string, password?: string, source = 'local', clientId?: string): SpectatedRoom {
+    const room = this.getRoom(code);
+    if (room.password) this.checkPassword(room, password, source);
+    if (clientId !== undefined && room.removedClientIds.has(clientId)) {
+      throw new RoomError('removed', 'You were removed from this room');
+    }
+    return room;
+  }
+
+  /** What an onlooker may see now; null once that room has closed. */
+  spectate(watched: SpectatedRoom): { info: LobbyInfo; game?: ViewResult } | null {
+    const room = this.rooms.get(watched.code);
+    if (!room || room !== watched) return null;
+    const info = this.lobbyInfo(room.code);
+    if (!room.started) return { info };
+    const view = room.plugin.viewFor(room.state as never, SPECTATOR_ID);
+    return { info, game: { version: room.version, view } };
   }
 
   /**

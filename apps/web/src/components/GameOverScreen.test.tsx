@@ -99,3 +99,12 @@ describe('GameOverScreen', () => {
     expect(screen.queryByText(/Waiting for the host/i)).toBeNull();
   });
 });
+
+describe('GameOverScreen while spectating', () => {
+  it('offers no play again', () => {
+    render(
+      <GameOverScreen room={makeRoom()} playerId="" spectating view={VIEW} onBackToHub={vi.fn()} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Play again' })).not.toBeInTheDocument();
+  });
+});

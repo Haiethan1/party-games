@@ -1,4 +1,5 @@
 import {
+  SPECTATOR_ID,
   createRng,
   replay,
   type Ctx,
@@ -171,6 +172,23 @@ export function checkPlugin<State, Action extends { type: string }, View, Config
             }
           }
         }
+      }
+      const publicLeaves = viewLeaves(plugin.viewFor(st, SPECTATOR_ID));
+      for (const [q, qSecrets] of secretsByPlayer) {
+        for (const secret of qSecrets) {
+          if (secret.length > 0 && publicLeaves.has(secret)) {
+            recordFailure(
+              'view-leaks-secret',
+              `step ${stepIndex}: spectator view contains secret "${secret}" of ${q}`,
+              seed,
+            );
+            return true;
+          }
+        }
+      }
+      if (plugin.legalActions(st, SPECTATOR_ID).length > 0) {
+        recordFailure('garbage-accepted', `step ${stepIndex}: spectator has legal actions`, seed);
+        return true;
       }
       return false;
     };

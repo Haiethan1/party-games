@@ -6,6 +6,7 @@ import { GameOverActions } from './GameOverActions.js';
 export interface GameOverScreenProps {
   room: LobbyInfo;
   playerId: string;
+  spectating?: boolean;
   view: Challenge24View;
   onPlayAgain?: (() => void) | undefined;
   playingAgain?: boolean | undefined;
@@ -17,6 +18,7 @@ export interface GameOverScreenProps {
 export function GameOverScreen({
   room,
   playerId,
+  spectating,
   view,
   onPlayAgain,
   playingAgain,
@@ -100,14 +102,16 @@ export function GameOverScreen({
         />
       ) : null}
 
-      <GameOverActions
-        room={room}
-        playerId={playerId}
-        onPlayAgain={onPlayAgain}
-        playingAgain={playingAgain}
-        playAgainError={playAgainError}
-        onBackToHub={onBackToHub}
-      />
+      {!spectating && (
+        <GameOverActions
+          room={room}
+          playerId={playerId}
+          onPlayAgain={onPlayAgain}
+          playingAgain={playingAgain}
+          playAgainError={playAgainError}
+          onBackToHub={onBackToHub}
+        />
+      )}
     </div>
   );
 }

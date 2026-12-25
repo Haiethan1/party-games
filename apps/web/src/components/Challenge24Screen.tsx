@@ -23,6 +23,7 @@ import {
 export interface Challenge24ScreenProps {
   room: LobbyInfo;
   playerId: string;
+  spectating?: boolean | undefined;
   view: Challenge24View;
   version: number;
   bumpedPlayerId: string | null;
@@ -51,6 +52,7 @@ const OPERATORS: readonly OperatorButtonSpec[] = [
 export function Challenge24Screen({
   room,
   playerId,
+  spectating,
   view,
   version,
   bumpedPlayerId,
@@ -136,6 +138,7 @@ export function Challenge24Screen({
         dispatch({ type: 'tapOperator', op: e.key });
       }
     };
+    if (spectating) return;
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
@@ -205,7 +208,14 @@ export function Challenge24Screen({
         >
           {view.hand.map((num, idx) => {
             const used = isTileUsed(builder, idx);
-            return (
+            return spectating ? (
+              <span
+                key={`${view.round}-${idx}`}
+                className="flex min-h-[60px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] text-2xl font-bold text-[#eef0ff]"
+              >
+                {num}
+              </span>
+            ) : (
               <NumberTile
                 key={`${view.round}-${idx}`}
                 value={num}
@@ -224,101 +234,105 @@ export function Challenge24Screen({
           })}
         </div>
 
-        {/* Expression Bar */}
-        <div className="flex flex-col gap-1.5">
-          <div
-            key={shakeCount}
-            data-testid="expression-bar"
-            aria-label="Expression"
-            className={[
-              'flex min-h-[60px] items-center justify-center rounded-[16px] border px-3.5 py-3 text-center',
-              'bg-[#12141f]/90 font-display text-2xl sm:text-3xl font-semibold tracking-wide break-all',
-              errorReason
-                ? 'border-[#ff6b81] text-[#eef0ff] pg-animate-shake'
-                : builder.tokens.length > 0
-                  ? 'border-[#7c5cff]/55 text-[#eef0ff]'
-                  : 'border-white/12 text-[#9aa3c7]',
-            ].join(' ')}
-          >
-            {displayExpression ? (
-              <span>{displayExpression}</span>
-            ) : (
-              <span className="font-sans text-sm font-normal text-[#9aa3c7]">
-                Tap numbers and operators to make 24
-              </span>
-            )}
-          </div>
-
-          {errorReason ? (
-            <p
-              role="alert"
-              data-testid="answer-error"
-              className="text-center text-xs sm:text-sm font-medium text-[#ff8fa0]"
-            >
-              {errorReason}
-            </p>
-          ) : null}
-        </div>
-
-        {/* Keypad */}
-        <div className="flex flex-col gap-2.5" role="group" aria-label="Expression keypad">
-          <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
-            {OPERATORS.map(({ op, label, ariaLabel }) => (
-              <button
-                key={op}
-                type="button"
-                aria-label={ariaLabel}
-                onClick={() => {
-                  setErrorReason(null);
-                  dispatch({ type: 'tapOperator', op });
-                }}
-                className="flex min-h-[48px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] font-display text-xl sm:text-2xl font-bold text-[#eef0ff] shadow-sm transition-colors duration-150 hover:bg-[#2d3556] hover:border-[#7c5cff]/60 active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] cursor-pointer select-none"
+        {!spectating && (
+          <>
+            {/* Expression Bar */}
+            <div className="flex flex-col gap-1.5">
+              <div
+                key={shakeCount}
+                data-testid="expression-bar"
+                aria-label="Expression"
+                className={[
+                  'flex min-h-[60px] items-center justify-center rounded-[16px] border px-3.5 py-3 text-center',
+                  'bg-[#12141f]/90 font-display text-2xl sm:text-3xl font-semibold tracking-wide break-all',
+                  errorReason
+                    ? 'border-[#ff6b81] text-[#eef0ff] pg-animate-shake'
+                    : builder.tokens.length > 0
+                      ? 'border-[#7c5cff]/55 text-[#eef0ff]'
+                      : 'border-white/12 text-[#9aa3c7]',
+                ].join(' ')}
               >
-                {label}
-              </button>
-            ))}
-          </div>
+                {displayExpression ? (
+                  <span>{displayExpression}</span>
+                ) : (
+                  <span className="font-sans text-sm font-normal text-[#9aa3c7]">
+                    Tap numbers and operators to make 24
+                  </span>
+                )}
+              </div>
 
-          <div className="grid grid-cols-4 gap-2">
-            <Button
-              variant="secondary"
-              size="md"
-              aria-label="Backspace"
-              disabled={builder.tokens.length === 0}
-              onClick={() => {
-                setErrorReason(null);
-                dispatch({ type: 'backspace' });
-              }}
-            >
-              <BackspaceIcon size={19} />
-              <span className="sr-only sm:not-sr-only">Back</span>
-            </Button>
+              {errorReason ? (
+                <p
+                  role="alert"
+                  data-testid="answer-error"
+                  className="text-center text-xs sm:text-sm font-medium text-[#ff8fa0]"
+                >
+                  {errorReason}
+                </p>
+              ) : null}
+            </div>
 
-            <Button
-              variant="ghost"
-              size="md"
-              disabled={builder.tokens.length === 0}
-              onClick={() => {
-                setErrorReason(null);
-                dispatch({ type: 'clear' });
-              }}
-              className="border border-white/12"
-            >
-              Clear
-            </Button>
+            {/* Keypad */}
+            <div className="flex flex-col gap-2.5" role="group" aria-label="Expression keypad">
+              <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
+                {OPERATORS.map(({ op, label, ariaLabel }) => (
+                  <button
+                    key={op}
+                    type="button"
+                    aria-label={ariaLabel}
+                    onClick={() => {
+                      setErrorReason(null);
+                      dispatch({ type: 'tapOperator', op });
+                    }}
+                    className="flex min-h-[48px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] font-display text-xl sm:text-2xl font-bold text-[#eef0ff] shadow-sm transition-colors duration-150 hover:bg-[#2d3556] hover:border-[#7c5cff]/60 active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] cursor-pointer select-none"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-            <Button
-              variant="primary"
-              size="lg"
-              loading={submitting}
-              disabled={!canSubmit}
-              onClick={() => void triggerSubmit()}
-              className="col-span-2"
-            >
-              Submit
-            </Button>
-          </div>
-        </div>
+              <div className="grid grid-cols-4 gap-2">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  aria-label="Backspace"
+                  disabled={builder.tokens.length === 0}
+                  onClick={() => {
+                    setErrorReason(null);
+                    dispatch({ type: 'backspace' });
+                  }}
+                >
+                  <BackspaceIcon size={19} />
+                  <span className="sr-only sm:not-sr-only">Back</span>
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="md"
+                  disabled={builder.tokens.length === 0}
+                  onClick={() => {
+                    setErrorReason(null);
+                    dispatch({ type: 'clear' });
+                  }}
+                  className="border border-white/12"
+                >
+                  Clear
+                </Button>
+
+                <Button
+                  variant="primary"
+                  size="lg"
+                  loading={submitting}
+                  disabled={!canSubmit}
+                  onClick={() => void triggerSubmit()}
+                  className="col-span-2"
+                >
+                  Submit
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
       </Panel>
     </div>
   );
