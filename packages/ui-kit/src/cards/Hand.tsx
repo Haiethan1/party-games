@@ -335,7 +335,7 @@ export function Hand({
       role="region"
       aria-label={label}
       data-testid="card-hand"
-      className={['flex w-full min-w-0 flex-col gap-3', className].filter(Boolean).join(' ')}
+      className={['flex w-full min-w-0 flex-col gap-2', className].filter(Boolean).join(' ')}
       {...props}
     >
       {showControls ? (
@@ -355,41 +355,47 @@ export function Hand({
             ))}
           </div>
 
-          {count > 1 ? (
-            <div className="flex items-center gap-1.5" role="group" aria-label="Reorder card">
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label="Move card left"
-                title="Move card left (Shift+Left)"
-                disabled={!canMoveLeft}
-                onClick={() => handleMoveButton(-1)}
-                className="min-w-[44px] px-2.5"
-              >
-                <ChevronLeftIcon size={18} />
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label="Move card right"
-                title="Move card right (Shift+Right)"
-                disabled={!canMoveRight}
-                onClick={() => handleMoveButton(1)}
-                className="min-w-[44px] px-2.5"
-              >
-                <ChevronRightIcon size={18} />
-              </Button>
-            </div>
-          ) : null}
+          <div
+            className={`flex items-center gap-1.5 ${count > 1 ? '' : 'invisible'}`}
+            role="group"
+            aria-label="Reorder card"
+            aria-hidden={count <= 1}
+          >
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label="Move card left"
+              title="Move card left (Shift+Left)"
+              disabled={!canMoveLeft}
+              onClick={() => handleMoveButton(-1)}
+              className="min-w-[44px] px-2.5"
+            >
+              <ChevronLeftIcon size={18} />
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label="Move card right"
+              title="Move card right (Shift+Right)"
+              disabled={!canMoveRight}
+              onClick={() => handleMoveButton(1)}
+              className="min-w-[44px] px-2.5"
+            >
+              <ChevronRightIcon size={18} />
+            </Button>
+          </div>
         </div>
       ) : null}
 
       {count === 0 ? (
-        <div className="flex min-h-[88px] items-center justify-center rounded-[14px] border border-dashed border-white/15 bg-[#141726]/60 px-4 text-sm text-[#9aa3c7]">
+        <div
+          className="flex items-center justify-center rounded-[14px] border border-dashed border-white/15 bg-[#141726]/60 px-4 text-sm text-[#9aa3c7]"
+          style={{ height: cardHeight + 26 }}
+        >
           No cards in hand
         </div>
       ) : (
-        <div className="flex w-full justify-center pt-3 pb-1">
+        <div className="flex w-full justify-center pt-2 pb-0.5">
           <div
             data-testid="card-hand-track"
             className="relative touch-pan-y select-none"

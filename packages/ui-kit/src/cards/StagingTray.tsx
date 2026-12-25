@@ -56,7 +56,7 @@ export function StagingTray({
       data-testid="staging-tray"
       data-stale={stale ? 'true' : 'false'}
       className={[
-        'flex flex-col gap-3 rounded-[16px] border p-3.5 transition-colors duration-150',
+        'flex flex-col justify-between gap-2 rounded-[16px] border p-3 transition-colors duration-150',
         stale
           ? 'border-[#ff6b81]/60 bg-[#ff6b81]/10'
           : hasCards
@@ -68,32 +68,38 @@ export function StagingTray({
         .join(' ')}
       {...props}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="font-display text-base font-semibold text-[#eef0ff]">Staging tray</h3>
-          <span className="text-xs font-medium text-[#9aa3c7] tabular-nums">
+      <div className="flex h-[28px] flex-nowrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="truncate whitespace-nowrap font-display text-base font-semibold text-[#eef0ff]">
+            Staging tray
+          </h3>
+          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-[#9aa3c7] tabular-nums">
             Board v{stateVersion}
           </span>
         </div>
 
-        {!hasCards ? (
-          <Badge variant="default">Empty</Badge>
-        ) : stale ? (
-          <Badge variant="danger">Re-check</Badge>
-        ) : (
-          <Badge variant="success">Staged v{stagedAtVersion ?? stateVersion}</Badge>
-        )}
+        <div className="shrink-0">
+          {!hasCards ? (
+            <Badge variant="default">Empty</Badge>
+          ) : stale ? (
+            <Badge variant="danger">Re-check</Badge>
+          ) : (
+            <Badge variant="success">Staged v{stagedAtVersion ?? stateVersion}</Badge>
+          )}
+        </div>
       </div>
 
       {!hasCards ? (
-        <div className="flex min-h-[76px] items-center justify-center rounded-[12px] border border-dashed border-white/15 px-3 text-center text-xs sm:text-sm text-[#9aa3c7]">
+        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-white/15 px-3 text-center text-xs sm:text-sm text-[#9aa3c7]">
           {emptyMessage}
         </div>
       ) : (
         <div
           className={[
-            'flex flex-wrap items-center gap-2 rounded-[12px] p-2',
-            stale ? 'border border-dashed border-[#ff6b81]/50 bg-[#141726]/70 opacity-75' : '',
+            'flex h-[90px] flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden rounded-[12px] border p-2',
+            stale
+              ? 'border-dashed border-[#ff6b81]/50 bg-[#141726]/70 opacity-75'
+              : 'border-transparent',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -104,36 +110,53 @@ export function StagingTray({
         </div>
       )}
 
-      {stale ? (
-        <p role="status" className="text-xs sm:text-sm font-medium text-[#ff9ead]">
-          Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
-          before submitting.
-        </p>
-      ) : statusMessage ? (
-        <p role="status" className="text-xs text-[#9aa3c7]">
-          {statusMessage}
-        </p>
-      ) : null}
+      <div className="flex h-[52px] items-center overflow-hidden">
+        {stale ? (
+          <p role="status" className="line-clamp-3 text-xs font-medium leading-snug text-[#ff9ead]">
+            Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
+            before submitting.
+          </p>
+        ) : statusMessage ? (
+          <p role="status" className="line-clamp-3 text-xs leading-snug text-[#9aa3c7]">
+            {statusMessage}
+          </p>
+        ) : null}
+      </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="grid grid-cols-2 gap-2">
         {stale ? (
           <Button
             size="sm"
             variant="secondary"
             disabled={disabled || !onRecheck}
             onClick={onRecheck}
+            className="w-full"
           >
             <RefreshIcon size={16} />
             <span>{recheckLabel}</span>
           </Button>
-        ) : null}
+        ) : (
+          <div aria-hidden="true" className="min-h-[44px]" />
+        )}
 
-        <Button size="sm" variant="ghost" disabled={disabled || !hasCards} onClick={onClear}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={disabled || !hasCards}
+          onClick={onClear}
+          className="w-full"
+        >
           <CloseIcon size={16} />
           <span>{clearLabel}</span>
         </Button>
 
-        <Button size="sm" variant="primary" disabled={!canSubmit} onClick={handleSubmit}>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={!canSubmit}
+          onClick={handleSubmit}
+          className="col-span-2 w-full"
+        >
           <CheckIcon size={16} />
           <span>{submitLabel}</span>
         </Button>
