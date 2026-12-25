@@ -90,7 +90,6 @@ function formatOrdinalRank(rank: number): string {
 }
 
 const LAST_PLAY_CARD_WIDTH = 50;
-const MIN_OVERLAP_STEP_PX = 18;
 
 /** Top-down card table Thirteen gameplay screen with face-down opponent fans, Hand, Play/Pass, and StagingTray. */
 export function ThirteenScreen({
@@ -317,9 +316,10 @@ export function ThirteenScreen({
         ? 'flex-col items-center gap-1 md:gap-1.5 lg:flex-row lg:gap-2'
         : position === 'right'
           ? 'flex-col items-center gap-1 md:gap-1.5 lg:flex-row-reverse lg:gap-2'
-          : 'flex-col items-center gap-1 md:gap-1.5';
+          : 'flex-col items-center gap-1 md:flex-row md:justify-center md:gap-2';
 
-    const seatWidthClass = position === 'top' ? 'w-full md:max-w-[360px]' : 'w-full md:w-auto';
+    const seatWidthClass =
+      position === 'top' ? 'w-full md:w-auto md:max-w-[420px]' : 'w-full md:w-auto';
     const nameplateWidthClass =
       position === 'top'
         ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[120px]'
@@ -353,7 +353,7 @@ export function ThirteenScreen({
         data-finished-rank={rank !== undefined ? String(rank) : undefined}
         aria-current={isActiveTurn ? 'step' : undefined}
         aria-label={statusParts.join(', ')}
-        className={['flex min-w-0 p-1.5 md:p-2', seatWidthClass, seatLayoutClass].join(' ')}
+        className={['flex min-w-0 p-1', seatWidthClass, seatLayoutClass].join(' ')}
       >
         <span
           data-testid="opponent-name"
@@ -382,6 +382,7 @@ export function ThirteenScreen({
           orientation={handOrientation}
           size={handSize}
           label={`${name}'s hand`}
+          className={isSideDesktop ? undefined : 'min-h-[50px] md:min-h-[72px]'}
         />
       </div>
     );
@@ -428,7 +429,6 @@ export function ThirteenScreen({
     lastPlayCount <= 1
       ? LAST_PLAY_CARD_WIDTH
       : Math.floor((usableLastPlayWidth - LAST_PLAY_CARD_WIDTH) / (lastPlayCount - 1));
-  const shouldWrapLastPlay = lastPlayCount > 1 && maxLastPlayStep < MIN_OVERLAP_STEP_PX;
   const lastPlayStep =
     lastPlayCount <= 1 ? LAST_PLAY_CARD_WIDTH : Math.min(desiredLastPlayStep, maxLastPlayStep);
 
@@ -439,26 +439,29 @@ export function ThirteenScreen({
       data-first-play={view.isFirstPlayOfGame ? 'true' : 'false'}
       data-self-passed={selfPassed ? 'true' : 'false'}
       data-version={version}
-      className="flex flex-col gap-3 pg-animate-fade-in"
+      className="flex flex-col gap-2 pg-animate-fade-in"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-[44px] items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge variant="primary">13</Badge>
           <span className="text-xs font-medium tracking-wider text-[#9aa3c7]">{room.code}</span>
           <span className="text-xs text-[#9aa3c7] tabular-nums">v{version}</span>
         </div>
-        <div className="flex items-center gap-2">
-          {room.turnMs &&
-          room.turnLeftMs !== undefined &&
-          view.currentTurn &&
-          !playerMap.get(view.currentTurn)?.isBot ? (
-            <Timer
-              deadlineMs={turnDeadline}
-              durationMs={Math.max(room.turnMs, room.turnLeftMs)}
-              size={44}
-              data-testid="thirteen-turn-timer"
-            />
+        <div className="flex min-h-[44px] items-center gap-2">
+          {room.turnMs ? (
+            <div className="flex h-[44px] w-[44px] shrink-0 items-center justify-center">
+              {room.turnLeftMs !== undefined &&
+              view.currentTurn &&
+              !playerMap.get(view.currentTurn)?.isBot ? (
+                <Timer
+                  deadlineMs={turnDeadline}
+                  durationMs={Math.max(room.turnMs, room.turnLeftMs)}
+                  size={44}
+                  data-testid="thirteen-turn-timer"
+                />
+              ) : null}
+            </div>
           ) : null}
           <Badge variant={isMyTurn ? 'accent' : 'default'} data-testid="thirteen-turn-indicator">
             {isMyTurn
@@ -480,24 +483,31 @@ export function ThirteenScreen({
           <div
             ref={tableRef}
             data-testid="thirteen-table"
-            className="flex w-full min-w-0 flex-col items-center gap-2.5 py-1 text-center"
+            className="flex w-full min-w-0 flex-col items-center gap-1.5 text-center"
           >
-            {view.lastPlay ? (
-              <>
-                <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs sm:text-sm">
-                  <span className="font-semibold text-[#eef0ff]">{lastPlayPlayerName}</span>
-                  <span className="text-[#d5f5e3]">played</span>
-                  <Badge variant="primary">
-                    {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
-                  </Badge>
-                </div>
+            <div className="flex min-h-[100px] w-full min-w-0 flex-col items-center justify-center gap-0.5">
+              <div className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm">
+                {view.lastPlay ? (
+                  <>
+                    <span className="truncate font-semibold text-[#eef0ff]">
+                      {lastPlayPlayerName}
+                    </span>
+                    <span className="shrink-0 text-[#d5f5e3]">played</span>
+                    <Badge variant="primary" className="shrink-0">
+                      {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
+                    </Badge>
+                  </>
+                ) : view.isFirstPlayOfGame ? (
+                  <p className="truncate text-xs text-[#ffcf4a]">
+                    Opening play must include 3 of spades
+                  </p>
+                ) : null}
+              </div>
+
+              {view.lastPlay ? (
                 <div
                   data-testid="thirteen-last-play"
-                  className={
-                    shouldWrapLastPlay
-                      ? 'flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5 py-1'
-                      : 'flex w-full min-w-0 flex-nowrap items-center justify-center py-1'
-                  }
+                  className="flex h-[80px] w-full min-w-0 items-center justify-center py-1"
                 >
                   {lastPlayCards.map((card, index) => (
                     <Card
@@ -510,9 +520,7 @@ export function ThirteenScreen({
                         {
                           zIndex: index + 1,
                           marginLeft:
-                            shouldWrapLastPlay || index === 0
-                              ? undefined
-                              : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
+                            index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
                           animationDelay: `${Math.min(index, 6) * 24}ms`,
                           '--pg-play-from-x': lastPlayOrigin.x,
                           '--pg-play-from-y': lastPlayOrigin.y,
@@ -521,66 +529,62 @@ export function ThirteenScreen({
                     />
                   ))}
                 </div>
-              </>
-            ) : (
-              <div
-                data-testid="thirteen-last-play"
-                className="flex min-h-[72px] w-full max-w-md flex-col items-center justify-center gap-1 rounded-[14px] border border-dashed border-white/25 bg-[#0b2b18]/55 px-4 py-3"
-              >
-                <p className="font-display text-sm sm:text-base font-semibold text-[#eef0ff]">
-                  Lead any combo
-                </p>
-                {view.isFirstPlayOfGame ? (
-                  <p className="text-xs text-[#ffcf4a]">Opening play must include 3 of spades</p>
-                ) : null}
-              </div>
-            )}
+              ) : (
+                <div
+                  data-testid="thirteen-last-play"
+                  className="flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-white/25 bg-[#0b2b18]/55 px-4 py-2"
+                >
+                  <p className="font-display text-sm sm:text-base font-semibold text-[#eef0ff]">
+                    Lead any combo
+                  </p>
+                </div>
+              )}
+            </div>
 
             <p
-              className={
+              className={[
+                'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
                 isMyTurn
-                  ? 'max-w-md rounded-[12px] border border-[#facc15] bg-[#fde047] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#12141f] shadow-[0_6px_18px_rgba(0,0,0,0.28)]'
-                  : 'rounded-full border border-white/15 bg-[#0b2b18]/80 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-[#d5f5e3]'
-              }
+                  ? 'border-[#facc15] bg-[#fde047] font-semibold text-[#12141f] shadow-[0_6px_18px_rgba(0,0,0,0.28)]'
+                  : 'border-white/15 bg-[#0b2b18]/80 font-medium text-[#d5f5e3]',
+              ].join(' ')}
             >
               {turnPrompt}
             </p>
 
-            {latestTransfer ? (
-              <p className="rounded-full bg-[#0b2b18]/75 px-3 py-1 text-xs font-medium text-[#ffcf4a]">
-                Breaker bonus: {playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +
-                {latestTransfer.amount} pts from{' '}
-                {playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}
-              </p>
-            ) : null}
-
-            {selfKnockedOut ? (
-              <p
-                role="status"
-                data-testid="thirteen-self-status"
-                className="rounded-[12px] border border-[#ff6b81]/55 bg-[#2a121b]/85 px-3 py-1.5 text-xs font-medium text-[#ffd6dc]"
-              >
-                Knocked out — you did not play a card before 1st place finished
-              </p>
-            ) : selfRank !== undefined ? (
-              <p
-                role="status"
-                data-testid="thirteen-self-status"
-                className="rounded-[12px] border border-[#35c48b]/55 bg-[#0b2b18]/85 px-3 py-1.5 text-xs font-medium text-[#86ecc2]"
-              >
-                You finished #{selfRank}! Waiting for remaining players...
-              </p>
-            ) : null}
-
-            {errorReason ? (
-              <p
-                role="alert"
-                data-testid="thirteen-action-error"
-                className="rounded-[10px] bg-[#2a121b]/85 px-3 py-1 text-xs font-medium text-[#ff9ead]"
-              >
-                {errorReason}
-              </p>
-            ) : null}
+            <div className="flex h-[44px] w-full items-center justify-center">
+              {errorReason ? (
+                <p
+                  role="alert"
+                  data-testid="thirteen-action-error"
+                  className="max-h-full overflow-y-auto break-words rounded-[10px] bg-[#2a121b]/85 px-3 py-0.5 text-xs font-medium text-[#ff9ead]"
+                >
+                  {errorReason}
+                </p>
+              ) : selfKnockedOut ? (
+                <p
+                  role="status"
+                  data-testid="thirteen-self-status"
+                  className="rounded-[12px] border border-[#ff6b81]/55 bg-[#2a121b]/85 px-3 py-1 text-xs font-medium text-[#ffd6dc]"
+                >
+                  Knocked out — you did not play a card before 1st place finished
+                </p>
+              ) : selfRank !== undefined ? (
+                <p
+                  role="status"
+                  data-testid="thirteen-self-status"
+                  className="rounded-[12px] border border-[#35c48b]/55 bg-[#0b2b18]/85 px-3 py-1 text-xs font-medium text-[#86ecc2]"
+                >
+                  You finished #{selfRank}! Waiting for remaining players...
+                </p>
+              ) : latestTransfer ? (
+                <p className="max-w-full truncate rounded-full bg-[#0b2b18]/75 px-3 py-0.5 text-xs font-medium text-[#ffcf4a]">
+                  Breaker bonus: {playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +
+                  {latestTransfer.amount} pts from{' '}
+                  {playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}
+                </p>
+              ) : null}
+            </div>
           </div>
         }
         bottom={
@@ -630,105 +634,116 @@ export function ThirteenScreen({
               />
             </div>
           ) : (
-            <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2.5 sm:p-3.5">
-              <div className="flex min-h-[44px] items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
-                    Your hand ({view.hand.length})
-                  </h2>
-                  {selfPassed ? <Badge variant="default">Passed</Badge> : null}
-                  {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
-                  {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
-                </div>
-                {selectedIds.length > 0 ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setSelectedIds([])}
-                    className="shrink-0 whitespace-nowrap"
-                  >
-                    Clear ({selectedIds.length})
-                  </Button>
-                ) : null}
-              </div>
-
-              <Hand
-                cards={handCards}
-                selectedIds={selectedIds}
-                onSelect={setSelectedIds}
-                onChange={setHandCards}
-                sortOptions={THIRTEEN_SORT_OPTIONS}
-                disabled={submitting || selfInactive}
-              />
-
-              {/* Action Controls */}
-              <div className="flex flex-col gap-1.5">
-                <div className="grid grid-cols-3 gap-2">
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    disabled={!passEval.canPass || submitting}
-                    onClick={handlePass}
-                  >
-                    Pass
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    disabled={!playEval.canPlay || submitting}
-                    loading={submitting}
-                    onClick={handlePlay}
-                    className="col-span-2"
-                  >
-                    {playEval.combo
-                      ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
-                      : 'Play'}
-                  </Button>
-                </div>
-
-                <div className="flex min-h-[20px] items-center justify-between gap-2">
-                  {!playEval.canPlay && playEval.disabledReason ? (
-                    <p data-testid="play-disabled-reason" className="text-xs text-[#d5f5e3]/90">
-                      {playEval.disabledReason}
-                    </p>
-                  ) : (
-                    <span className="text-xs font-medium text-[#86ecc2]">
-                      {playEval.canPlay ? 'Ready to play' : ''}
-                    </span>
-                  )}
-
-                  {!isMyTurn && !selfInactive ? (
+            <div
+              className={[
+                'flex w-full min-w-0 flex-col gap-2',
+                !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
+              ].join(' ')}
+            >
+              <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2">
+                <div className="flex min-h-[44px] items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
+                      Your hand ({view.hand.length})
+                    </h2>
+                    {selfPassed ? <Badge variant="default">Passed</Badge> : null}
+                    {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
+                    {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
+                  </div>
+                  {selectedIds.length > 0 ? (
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={selectedIds.length === 0 || submitting}
-                      onClick={handleStageSelected}
-                      className="shrink-0 border border-white/20"
+                      onClick={() => setSelectedIds([])}
+                      className="shrink-0 whitespace-nowrap"
                     >
-                      Stage pre-move
+                      Clear ({selectedIds.length})
                     </Button>
                   ) : null}
                 </div>
+
+                <Hand
+                  cards={handCards}
+                  selectedIds={selectedIds}
+                  onSelect={setSelectedIds}
+                  onChange={setHandCards}
+                  sortOptions={THIRTEEN_SORT_OPTIONS}
+                  disabled={submitting || selfInactive}
+                />
+
+                {/* Action Controls */}
+                <div className="flex flex-col gap-1">
+                  <div className="grid grid-cols-3 gap-2">
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      disabled={!passEval.canPass || submitting}
+                      onClick={handlePass}
+                    >
+                      Pass
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={!playEval.canPlay || submitting}
+                      loading={submitting}
+                      onClick={handlePlay}
+                      className="col-span-2"
+                    >
+                      {playEval.combo
+                        ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
+                        : 'Play'}
+                    </Button>
+                  </div>
+
+                  <div className="flex h-[44px] items-center justify-between gap-2">
+                    {!playEval.canPlay && playEval.disabledReason ? (
+                      <p
+                        data-testid="play-disabled-reason"
+                        className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
+                      >
+                        {playEval.disabledReason}
+                      </p>
+                    ) : (
+                      <span className="truncate text-xs font-medium text-[#86ecc2]">
+                        {playEval.canPlay ? 'Ready to play' : ''}
+                      </span>
+                    )}
+
+                    {!isMyTurn && !selfInactive ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={selectedIds.length === 0 || submitting}
+                        onClick={handleStageSelected}
+                        className="shrink-0 border border-white/20"
+                      >
+                        Stage pre-move
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
+
+              {/* Pre-move Staging Tray */}
+              {!selfInactive ? (
+                <StagingTray
+                  cards={stagedCards}
+                  stateVersion={version}
+                  stagedAtVersion={staging.stagedAtVersion}
+                  submitDisabled={!stagingEval.canSubmit || submitting}
+                  statusMessage={stagingEval.statusMessage}
+                  emptyMessage="While waiting, select cards and tap Stage pre-move"
+                  onSubmit={handleSubmitStaged}
+                  onClear={() => setStaging(clearStaging())}
+                  onRecheck={() => setStaging((prev) => recheckStaging(prev, view.hand, version))}
+                  className="h-full"
+                />
+              ) : null}
             </div>
           )
         }
       />
-
-      {/* Pre-move Staging Tray */}
-      {!spectating && !selfInactive ? (
-        <StagingTray
-          cards={stagedCards}
-          stateVersion={version}
-          stagedAtVersion={staging.stagedAtVersion}
-          submitDisabled={!stagingEval.canSubmit || submitting}
-          statusMessage={stagingEval.statusMessage}
-          emptyMessage="While waiting, select cards and tap Stage pre-move"
-          onSubmit={handleSubmitStaged}
-          onClear={() => setStaging(clearStaging())}
-          onRecheck={() => setStaging((prev) => recheckStaging(prev, view.hand, version))}
-        />
-      ) : null}
     </div>
   );
 }

@@ -33,7 +33,14 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     await spectator.getByRole('button', { name: 'Watch' }).click();
     await expect(spectator.getByText('Spectating')).toBeVisible();
     await expect(spectator.getByTestId('thirteen-table')).toBeVisible();
+    await expect(spectator.getByRole('region', { name: "Alice's cards" })).toBeVisible();
     await expect(spectator.getByRole('button', { name: /^(Play|Pass)/ })).toHaveCount(0);
+    await expect(spectator.getByRole('button', { name: 'Quit to lobby' })).toHaveCount(0);
+    await expect(spectator.getByTestId('card-hand')).toHaveCount(0);
+    await expect(spectator.getByTestId('staging-tray')).toHaveCount(0);
+    expect(
+      await spectator.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
     await spectator.reload();
     await expect(spectator.getByText('Spectating')).toBeVisible();
     await expect(spectator.getByTestId('thirteen-table')).toBeVisible();

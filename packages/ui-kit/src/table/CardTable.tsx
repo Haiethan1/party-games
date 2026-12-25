@@ -37,8 +37,8 @@ export function CardTable({
     <div
       data-testid="card-table"
       className={[
-        'flex w-full min-w-0 flex-col gap-2.5 rounded-[24px] border-2 border-[#35c48b]/25 bg-gradient-to-b from-[#146b34] via-[#115a2c] to-[#0b4220] p-2.5 shadow-[inset_0_2px_24px_rgba(0,0,0,0.35),0_18px_44px_rgba(5,7,15,0.6)]',
-        'md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_auto_auto] md:items-center md:gap-4 md:rounded-[34px] md:p-5',
+        'flex w-full min-w-0 flex-col gap-2 rounded-[24px] border-2 border-[#35c48b]/25 bg-gradient-to-b from-[#146b34] via-[#115a2c] to-[#0b4220] p-2.5 shadow-[inset_0_2px_24px_rgba(0,0,0,0.35),0_18px_44px_rgba(5,7,15,0.6)]',
+        'md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_auto_auto] md:items-center md:gap-1.5 md:rounded-[30px] md:p-2.5',
         className,
       ]
         .filter(Boolean)
@@ -53,7 +53,7 @@ export function CardTable({
           className={[
             'grid w-full min-w-0 items-start gap-1.5',
             mobileColsClass,
-            'md:col-start-1 md:col-end-4 md:row-start-1 md:row-end-3 md:grid md:grid-cols-subgrid md:grid-rows-subgrid md:items-center md:gap-4 md:pointer-events-none',
+            'md:col-start-1 md:col-end-4 md:row-start-1 md:row-end-3 md:grid md:grid-cols-subgrid md:grid-rows-subgrid md:items-center md:gap-1.5 md:pointer-events-none',
           ].join(' ')}
         >
           {showLeft ? (

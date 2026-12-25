@@ -195,6 +195,11 @@ test('full 4-player Thirteen flow with lobby 4-player gate, random legal play lo
 
     // Capture mid-game screenshot unless the deal was an instant win
     if (!initialState.over) {
+      await hostPage.setViewportSize({ width: 1280, height: 800 });
+      await expect(hostPage.getByRole('button', { name: 'Quit to lobby' })).toBeVisible();
+      await expect
+        .poll(() => hostPage.evaluate(() => document.documentElement.scrollHeight))
+        .toBeLessThanOrEqual(800);
       await hostPage.setViewportSize({ width: 360, height: 844 });
       await assertNoHorizontalOverflow(hostPage);
       await captureMobileScreenshot(hostPage, 'thirteen-midgame-mobile.png');
@@ -248,6 +253,9 @@ test('full 4-player Thirteen flow with lobby 4-player gate, random legal play lo
       pages.map(async (p) => {
         await expect(p.getByTestId('thirteen-game-over')).toBeVisible();
         await expect(p.getByTestId('scoreboard')).toBeVisible();
+        await expect(
+          p.getByRole('button', { name: /^(Quit to lobby|Skip the wait)$/ }),
+        ).toHaveCount(0);
         const text = (await p.getByTestId('thirteen-game-over').textContent()) ?? '';
         expect(text).not.toMatch(/[$€£¥]/);
       }),

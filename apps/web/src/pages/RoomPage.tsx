@@ -565,24 +565,30 @@ export function RoomPage() {
   };
 
   /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
-  const withCancelBar = (room: LobbyInfo, screen: ReactNode) => {
+  const renderCancelBar = (room: LobbyInfo, compact = false) => {
     const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
     return (
-      <>
-        <div className="flex flex-wrap items-center justify-end gap-2 p-2 text-sm">
-          {gone.length > 0 ? (
-            <span role="status">
-              {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
-            </span>
-          ) : null}
-          <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
-            {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
-          </Button>
-        </div>
-        {screen}
-      </>
+      <div
+        className={`flex flex-wrap items-center justify-end gap-2 text-sm ${compact ? '' : 'p-2'}`}
+      >
+        {gone.length > 0 ? (
+          <span role="status">
+            {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
+          </span>
+        ) : null}
+        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
+          {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
+        </Button>
+      </div>
     );
   };
+
+  const withCancelBar = (room: LobbyInfo, screen: ReactNode) => (
+    <>
+      {renderCancelBar(room)}
+      {screen}
+    </>
+  );
 
   const handleLeave = () => {
     clearReconnectRetryTimer();
@@ -612,7 +618,9 @@ export function RoomPage() {
         onBackToHub={handleLeave}
       />
     );
-    return payload.view.over || spectating ? screen : withCancelBar(room, screen);
+    return payload.view.over || spectating || isThirteenActive
+      ? screen
+      : withCancelBar(room, screen);
   };
 
   const showDisconnectBanner =
@@ -631,11 +639,15 @@ export function RoomPage() {
   useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
 
   const inRoom = roomState !== null && (playerId !== null || spectating);
+  const isThirteenActive = inRoom && isWideActive && roomState.gameId === 'thirteen';
 
   return (
     <main
       className={[
-        'mx-auto flex w-full flex-col gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
+        'mx-auto flex w-full flex-col',
+        isThirteenActive
+          ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
+          : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
         isWideActive ? 'max-w-5xl' : 'max-w-xl',
       ].join(' ')}
     >
@@ -656,7 +668,14 @@ export function RoomPage() {
         retryLabel="Retry"
         retrying={reconnectingSeat}
       />
-      <AppHeader compact />
+      {isThirteenActive && !spectating ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <AppHeader compact />
+          {renderCancelBar(roomState, true)}
+        </div>
+      ) : (
+        <AppHeader compact />
+      )}
 
       {resolvingSeat && !inRoom ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
