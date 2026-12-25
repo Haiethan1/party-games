@@ -1,6 +1,47 @@
 import { isBreakerKind, parseCardId, type ThirteenView } from '@party-games/thirteen';
 import { formatCardLabel, type ToastVariant } from '@party-games/ui-kit';
 import { formatComboName } from './logic.js';
+import type { Cue } from '../games/types.js';
+
+export function detectCues(
+  prev: ThirteenView | null,
+  next: ThirteenView,
+  selfId: string | null,
+): Cue[] {
+  const cues: Cue[] = [];
+  const deal =
+    !next.over &&
+    !next.lastPlay &&
+    Object.values(next.handCounts).length > 0 &&
+    Object.values(next.handCounts).every((count) => count === 13) &&
+    (!prev || prev.over);
+  if (deal) cues.push('deal');
+  if (prev && !deal && !prev.over) {
+    const total = (view: ThirteenView) =>
+      Object.values(view.handCounts).reduce((sum, n) => sum + n, 0);
+    const played = total(next) < total(prev);
+    const chopped =
+      JSON.stringify(prev.transfers) !== JSON.stringify(next.transfers) ||
+      (played && !!prev.lastPlay && !!next.lastPlay && isBreakerKind(next.lastPlay.comboKind));
+    if (chopped) cues.push('chop');
+    else if (played) cues.push('play');
+    else if (
+      total(next) === total(prev) &&
+      prev.lastPlay &&
+      (!next.lastPlay || prev.currentTurn !== next.currentTurn)
+    )
+      cues.push('pass');
+    if (next.over) cues.push('win');
+  }
+  if (
+    selfId &&
+    !next.over &&
+    next.currentTurn === selfId &&
+    (!prev || prev.over || prev.currentTurn !== selfId)
+  )
+    cues.push('turn');
+  return cues;
+}
 
 export interface ThirteenToastNotice {
   readonly title: string;

@@ -73,6 +73,13 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('animates the turn badge only on the player’s turn', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const { rerender } = render(<ThirteenScreen {...props} view={makeView()} />);
+    expect(screen.getByTestId('thirteen-turn-indicator')).toHaveClass('pg-animate-score-bump');
+    rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p2' })} />);
+    expect(screen.getByTestId('thirteen-turn-indicator')).not.toHaveClass('pg-animate-score-bump');
+  });
   it('shows all four public seats without spectator actions', () => {
     render(
       <ThirteenScreen
@@ -773,6 +780,23 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
 
   it('animates newly played cards into center from the playing seat direction without re-triggering on hand selection', () => {
     setDesktopMatchMedia(true);
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const left = this.dataset.playerId === 'p2' ? 10 : 100;
+        const top = this.hasAttribute('data-hand-origin') ? 300 : 100;
+        return {
+          left,
+          top,
+          width: 100,
+          height: 100,
+          right: left + 100,
+          bottom: top + 100,
+          x: left,
+          y: top,
+          toJSON: () => ({}),
+        };
+      });
     const { rerender } = render(
       <ThirteenScreen
         room={ROOM}
@@ -790,8 +814,12 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .getByTestId('thirteen-last-play')
       .querySelector('[data-card-id="3S"]') as HTMLElement;
     expect(firstCardEl).toHaveClass('pg-animate-play-to-center');
-    expect(firstCardEl.style.getPropertyValue('--pg-play-from-x')).toBe('0px');
-    expect(firstCardEl.style.getPropertyValue('--pg-play-from-y')).toBe('44px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+    ).toBe('0px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+    ).toBe('200px');
 
     // Selecting a card in hand must not remount the center card element
     fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
@@ -800,7 +828,7 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .querySelector('[data-card-id="3S"]') as HTMLElement;
     expect(sameCardEl).toBe(firstCardEl);
 
-    // Left opponent (p2) plays -> animates from left (-56px, 0px) and mounts new element
+    // Left opponent (p2) plays from its measured seat and mounts new elements.
     rerender(
       <ThirteenScreen
         room={ROOM}
@@ -819,10 +847,15 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .querySelectorAll<HTMLElement>('[data-card-id]');
     expect(leftPlayCards).toHaveLength(2);
     expect(leftPlayCards[0]).toHaveClass('pg-animate-play-to-center');
-    expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-x')).toBe('-56px');
-    expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-y')).toBe('0px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+    ).toBe('-90px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+    ).toBe('0px');
     expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
     expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');
+    bounds.mockRestore();
   });
 
   it('announces singular card count in player-seat aria-label and attaches ResizeObserver after invalid-to-valid transition', () => {

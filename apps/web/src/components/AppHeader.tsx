@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
 import { SparklesIcon } from '@party-games/ui-kit';
+import { useState } from 'react';
+import { getMuted, setMuted } from '../lib/sound.js';
 
 export interface AppHeaderProps {
   /** Compact single-row bar for room and in-game screens; defaults to the hero header. */
@@ -13,9 +15,10 @@ const LINK_FOCUS_CLASSES =
 
 /** Shared site header linking the "Party Games" title back to the home page. */
 export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
+  const [muted, setMutedState] = useState(getMuted);
   if (compact) {
     return (
-      <header className="flex items-center">
+      <header className="flex shrink-0 items-center">
         <Link
           to="/"
           className={`inline-flex min-h-[44px] items-center gap-2 px-1.5 -ml-1.5 font-display text-lg font-bold tracking-tight text-[#eef0ff] ${LINK_FOCUS_CLASSES}`}
@@ -23,6 +26,18 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
           <SparklesIcon size={18} className="shrink-0 text-[#ffcf4a]" />
           <span>Party Games</span>
         </Link>
+        <button
+          type="button"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+          aria-label="Mute sound"
+          aria-pressed={muted}
+          onClick={() => {
+            setMuted(!muted);
+            setMutedState(!muted);
+          }}
+        >
+          <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+        </button>
       </header>
     );
   }
