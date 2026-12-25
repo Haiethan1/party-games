@@ -169,7 +169,10 @@ export function comparePlugins<S, A extends Action, V, C>(
           candidates.push({ actor: 'system', action: timeout });
         if (candidates.length === 0)
           throw new Error(`Base has no legal action at ${seed}, step ${step}`);
-        const selected = rng.pick(candidates);
+        // Uniform play almost never knocks anyone out, so odd games have one or two players who only pass.
+        const quiet = g % 2 ? players.slice(0, g % 4 === 1 ? 1 : 2) : [];
+        const pass = candidates.find((c) => quiet.includes(c.actor) && c.action.type === 'pass');
+        const selected = pass ?? rng.pick(candidates);
         const verdict = base.validate(baseState, selected.action, selected.actor, ctx);
         if (!verdict.ok) throw new Error(`Base rejected its legal action: ${verdict.reason}`);
         const headVerdict = head.validate(headState, selected.action, selected.actor, ctx);
@@ -251,7 +254,7 @@ async function main(): Promise<number> {
       args: args[0] === '--' ? args.slice(1) : args,
       options: {
         base: { type: 'string', default: 'origin/develop' },
-        games: { type: 'string', default: '200' },
+        games: { type: 'string', default: '1000' },
         ci: { type: 'boolean', default: false },
       },
       strict: true,
