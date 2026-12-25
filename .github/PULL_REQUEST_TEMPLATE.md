@@ -8,5 +8,9 @@ Closes #
 
 ## Needs the owner?
 
-- [ ] Touches rules scenario tables, ledger/settle, hidden-info filtering, auth, or CI config (add the `needs-human` label)
+- [ ] Touches rules scenario tables, CI config or another protected path (add the `needs-human` label)
 - [ ] UI change (attach phone + desktop screenshots)
+
+## Check before release
+
+<!-- For ledger/settle, hidden-info filtering, auth, stored data or deploy changes: what changed, how to check it, any deploy step. Else "Nothing". -->

@@ -8,17 +8,20 @@ scripts/hooks/**
 .claude/settings.json
 .agents/hooks.json
 
-# Verification guards and review rubric
-packages/verify/src/analyze.ts
-packages/verify/src/test-weakening.ts
-packages/verify/src/protected-paths.ts
-packages/verify/src/protected-paths.test.ts
+# The checks, what defines what they run, and the review rubric
+package.json
+apps/web/package.json
+vitest.config.ts
+apps/web/playwright.config.ts
+eslint.config.js
+**/tsconfig*.json
+scripts/test-check-naming.sh
+packages/verify/**
+pnpm-workspace.yaml
+patches/**
 REVIEW.md
 
-# Game rules truth and high-blast-radius platform code
+# Game rules truth
 games/*/scenarios/**
-packages/platform/src/ledger/**
-packages/platform/src/auth/**
-packages/platform/src/views/**
 AGENTS.md
 CLAUDE.md

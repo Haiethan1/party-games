@@ -620,13 +620,15 @@ export function RoomPage() {
   const showReconnectRetryBanner =
     !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
   const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
+  const isWaiting = Boolean(roomState?.waiting?.some((p) => p.id === playerId));
   const isWideActive = Boolean(
+    !isWaiting &&
     roomState?.started &&
     gameView &&
     getGameForView(gameView.view).room.wide &&
     !gameView.view.over,
   );
-  useWakeLock(Boolean(roomState?.started && gameView && !gameView.view.over));
+  useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
 
   const inRoom = roomState !== null && (playerId !== null || spectating);
 
@@ -755,6 +757,20 @@ export function RoomPage() {
             onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
             onLeave={handleLeave}
           />
+        ) : isWaiting ? (
+          <Panel variant="elevated" className="flex flex-col gap-4">
+            <Badge variant="primary">Room {roomCode}</Badge>
+            <h1 className="font-display text-2xl font-bold text-[#eef0ff]">
+              Waiting for the next game
+            </h1>
+            <p className="text-sm text-[#9aa3c7]">You have a seat in the next game.</p>
+            <p className="text-sm text-[#eef0ff]">
+              Waiting: {roomState.waiting?.map((p) => p.name).join(', ')}
+            </p>
+            <Button variant="ghost" onClick={handleLeave}>
+              Leave
+            </Button>
+          </Panel>
         ) : gameView ? (
           renderStartedGame(roomState, playerId!, gameView)
         ) : (
