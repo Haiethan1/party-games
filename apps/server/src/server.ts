@@ -241,8 +241,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     return done.finally(() => finishing.delete(done));
   };
   const forgetIfTerminal = async (code: string, logged: Promise<void>): Promise<void> => {
-    if (!manager.roomGameId(code) || !manager.settleIfTerminal(code) || !gameLog) return;
-    const { roomId } = manager.gameSetup(code);
+    if (!manager.roomGameId(code) || !manager.settleIfTerminal(code)) return;
+    const roomId = gameLog ? manager.gameSetup(code).roomId : undefined;
+    if (manager.reopenForStrandedWaiter(code)) emitRoomUpdate(code);
+    if (!gameLog || !roomId) return;
     await logged;
     await persist(roomId, code, () => forget(roomId));
   };
@@ -307,7 +309,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         continue;
       }
       target.emit('room:state', info);
-      if (info.started) {
+      if (info.started && info.players.some((p) => p.id === binding.playerId)) {
         const viewPayload = manager.viewFor(code, binding.playerId);
         target.emit('game:view', viewPayload);
       }

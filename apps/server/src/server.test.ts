@@ -86,7 +86,7 @@ describe('Socket.IO room server', () => {
     }
   });
 
-  it('plays a full challenge24 round, rejects stale/late-join, handles reconnect, and never leaks seed', async () => {
+  it('plays a full challenge24 round, handles late join and reconnect, and never leaks seed', async () => {
     const srv = await createServer({ port: 0 });
     servers.push(srv);
     const url = serverUrl(srv);
@@ -135,16 +135,18 @@ describe('Socket.IO room server', () => {
     const seed = internalRooms.get(createAck.code)?.seed;
     expect(seed).toMatch(/^[0-9a-f]{32}$/);
 
-    // Third client trying to join after start is rejected
+    // Third client waits for the next game
     const charlie = await connectClient(url, capturedAll);
     sockets.push(charlie);
-    const lateJoinAck = await emitAck<AckError>(charlie, 'room:join', {
+    const charlieViews: ViewEvent[] = [];
+    charlie.on('game:view', (view: ViewEvent) => charlieViews.push(view));
+    const lateJoinAck = await emitAck<{ ok: true }>(charlie, 'room:join', {
       code: createAck.code,
       name: 'Charlie',
     });
     capturedAll.push(lateJoinAck);
-    expect(lateJoinAck.ok).toBe(false);
-    expect(lateJoinAck.error.code).toBe('already-started');
+    expect(lateJoinAck.ok).toBe(true);
+    expect(charlieViews).toHaveLength(0);
 
     // Solve round 0
     const initialView = aliceViews[aliceViews.length - 1]!;
@@ -160,7 +162,10 @@ describe('Socket.IO room server', () => {
     expect(actionAck.ok).toBe(true);
     expect(actionAck.version).toBe(1);
 
-    await waitForCondition(() => aliceViews.some((v) => v.version === 1));
+    await waitForCondition(
+      () => aliceViews.some((v) => v.version === 1) && bobViews.some((v) => v.version === 1),
+    );
+    expect(charlieViews).toHaveLength(0);
 
     // Stale expectedVersion (0) is rejected
     const staleAck = await emitAck<AckError>(bob, 'game:action', {
@@ -221,6 +226,11 @@ describe('Socket.IO room server', () => {
 
     await waitForCondition(() => aliceViews.some((v) => v.version === 2));
     expect(aliceViews[aliceViews.length - 1]?.view.over).toBe(true);
+
+    expect(charlieViews).toHaveLength(0);
+    expect(await emitAck<{ ok: true }>(alice, 'room:playAgain', {})).toEqual({ ok: true });
+    expect(await emitAck<{ ok: true }>(alice, 'room:start', {})).toEqual({ ok: true });
+    await waitForCondition(() => charlieViews.length > 0);
 
     // Verify every captured message and ack payload never contains the game seed
     expect(capturedAll.length).toBeGreaterThan(0);
@@ -286,10 +296,7 @@ describe('Socket.IO room server', () => {
     await disconnectPromise;
 
     // Server remains healthy for existing clients
-    const pingAck = await emitAck<AckError>(bob, 'room:join', {
-      code: createAck.code,
-      name: 'Bob2',
-    });
+    const pingAck = await emitAck<AckError>(alice, 'room:start', {});
     expect(pingAck.ok).toBe(false);
     expect(pingAck.error.code).toBe('already-started');
   });
@@ -1134,6 +1141,54 @@ describe('private rooms', () => {
 });
 
 describe('turn timer', () => {
+  it('broadcasts the reopened lobby to a waiter when an unattended game settles', async () => {
+    let releaseAppend!: () => void;
+    const appendPending = new Promise<void>((resolve) => {
+      releaseAppend = resolve;
+    });
+    const srv = await createServer({
+      port: 0,
+      gameLog: {
+        start: async () => {},
+        append: async () => appendPending,
+        remove: async () => {},
+        load: async () => [],
+      },
+    });
+    const url = serverUrl(srv);
+    const [ann, ben, waiter] = await Promise.all([0, 1, 2].map(() => connectClient(url, [])));
+    const states: LobbyInfo[] = [];
+    waiter!.on('room:state', (info: LobbyInfo) => states.push(info));
+    try {
+      const host = await emitAck<{ code: string }>(ann!, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        config: { rounds: 1 },
+        turnSeconds: 5,
+      });
+      await emitAck(ben!, 'room:join', { code: host.code, name: 'Ben' });
+      await emitAck(ann!, 'room:start', {});
+      const joined = await emitAck<{ playerId: string }>(waiter!, 'room:join', {
+        code: host.code,
+        name: 'Charlie',
+      });
+      ann!.disconnect();
+      ben!.disconnect();
+      await waitForCondition(() =>
+        srv.manager.lobbyInfo(host.code).players.every((p) => !p.connected),
+      );
+      await waitForCondition(() => !srv.manager.lobbyInfo(host.code).started, 8000);
+      await waitForCondition(() => states.some((s) => !s.started && s.host === joined.playerId));
+      expect(states.at(-1)?.players.map((p) => p.id)).toContain(joined.playerId);
+    } finally {
+      releaseAppend();
+      ann!.close();
+      ben!.close();
+      waiter!.close();
+      await srv.close();
+    }
+  }, 15_000);
+
   it('passes a stalled turn on its own and puts the next player on the clock', async () => {
     type S = { n: number };
     const timed = {

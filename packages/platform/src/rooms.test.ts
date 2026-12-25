@@ -163,18 +163,78 @@ describe('RoomManager', () => {
     }
   });
 
-  it('rejects join after game has started', () => {
+  it('keeps late joiners waiting until the lobby reopens', () => {
     const manager = new RoomManager({ challenge24 });
     const host = manager.createRoom('challenge24', 'Alice');
     manager.join(host.code, 'Bob');
     manager.start(host.code, host.playerId);
+    const late = manager.join(host.code, 'Charlie');
+    expect(manager.lobbyInfo(host.code).waiting).toEqual([
+      { id: late.playerId, name: 'Charlie', connected: true, isBot: false },
+    ]);
+    expect(() => manager.viewFor(host.code, late.playerId)).toThrow();
+    manager.cancelGame(host.code, host.playerId);
+    expect(manager.lobbyInfo(host.code).players.map((p) => p.name)).toEqual([
+      'Alice',
+      'Bob',
+      'Charlie',
+    ]);
+    manager.start(host.code, host.playerId);
+    expect(manager.viewFor(host.code, late.playerId)).toBeDefined();
+  });
 
-    try {
-      manager.join(host.code, 'Charlie');
-      expect.fail('Expected already-started error');
-    } catch (err) {
-      expect((err as RoomError).code).toBe('already-started');
-    }
+  it('reuses left seats and invalidates conflicting reconnects', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    expect(() => manager.join(host.code, 'Charlie')).toThrow(
+      expect.objectContaining({ code: 'room-full' }),
+    );
+    manager.leave(host.code, bob.playerId);
+    const late = manager.join(host.code, 'Bob');
+    expect(() => manager.reconnect(bob.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+    manager.setConnected(host.code, late.playerId, false);
+    expect(manager.lobbyInfo(host.code).waiting?.[0]?.connected).toBe(false);
+    expect(manager.connectedPlayerCount).toBe(1);
+    manager.reconnect(late.seatToken);
+    expect(manager.connectedPlayerCount).toBe(2);
+    manager.leave(host.code, late.playerId);
+    expect(() => manager.reconnect(late.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+    expect(manager.lobbyInfo(host.code).waiting).toBeUndefined();
+  });
+
+  it('checks password and removed clients in started rooms', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Alice', undefined, true);
+    const kicked = manager.join(host.code, 'Kicked', host.password, 'local', 'removed-client');
+    manager.kick(host.code, host.playerId, kicked.playerId);
+    manager.join(host.code, 'Bob', host.password);
+    manager.start(host.code, host.playerId);
+    expect(() => manager.join(host.code, 'Charlie', 'wrong')).toThrow(
+      expect.objectContaining({ code: 'wrong-password' }),
+    );
+    expect(() =>
+      manager.join(host.code, 'Kicked', host.password, 'local', 'removed-client'),
+    ).toThrow(expect.objectContaining({ code: 'removed' }));
+  });
+
+  it('promotes waiting players on expiry without closing the room', () => {
+    let now = 1000;
+    const manager = new RoomManager({ challenge24 }, { now: () => now });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.leave(host.code, host.playerId);
+    manager.leave(host.code, bob.playerId);
+    const late = manager.join(host.code, 'Charlie');
+    now += 100;
+    expect(manager.expireDisconnected(100)[0]?.closed).toBe(false);
+    expect(manager.lobbyInfo(host.code)).toMatchObject({ host: late.playerId, started: false });
   });
 
   it('handles setConnected and reconnect seat restoration', () => {
@@ -687,6 +747,64 @@ describe('RoomManager play again', () => {
     return { manager, code: a.code, a, b };
   }
   const scores = (m: RoomManager, code: string) => m.lobbyInfo(code).players.map((p) => p.score);
+
+  it('reopens for a connected waiter after an unattended game settles', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    const other = manager.join(host.code, 'Ben');
+    manager.start(host.code, host.playerId);
+    const { hand } = manager.viewFor(host.code, host.playerId).view as { hand: number[] };
+    const waiter = manager.join(host.code, 'Charlie');
+    manager.setConnected(host.code, host.playerId, false);
+    manager.setConnected(host.code, other.playerId, false);
+    manager.submit(
+      host.code,
+      host.playerId,
+      { type: 'answer', expression: solve(hand as never) },
+      0,
+    );
+    expect(manager.settleIfTerminal(host.code)).not.toBeNull();
+    expect(manager.gameSetup(host.code).roomId).toBeDefined();
+    manager.reopenForStrandedWaiter(host.code);
+    expect(manager.lobbyInfo(host.code)).toMatchObject({ started: false, host: waiter.playerId });
+    expect(manager.lobbyInfo(host.code).players.map((p) => p.id)).toContain(waiter.playerId);
+  });
+
+  it('promotes waiters on play again and when the last seated human disconnects', () => {
+    const first = finished();
+    const late = first.manager.join(first.code, 'Charlie');
+    first.manager.playAgain(first.code, first.a.playerId);
+    expect(first.manager.lobbyInfo(first.code).players.map((p) => p.id)).toContain(late.playerId);
+
+    const second = finished();
+    const waiter = second.manager.join(second.code, 'Charlie');
+    second.manager.setConnected(second.code, second.a.playerId, false);
+    second.manager.setConnected(second.code, second.b.playerId, false);
+    expect(second.manager.lobbyInfo(second.code)).toMatchObject({
+      started: false,
+      host: waiter.playerId,
+    });
+  });
+
+  it('reopens for a waiter when the last seated human leaves or a waiter joins', () => {
+    const first = finished();
+    const waiter = first.manager.join(first.code, 'Charlie');
+    first.manager.leave(first.code, first.a.playerId);
+    first.manager.leave(first.code, first.b.playerId);
+    expect(first.manager.lobbyInfo(first.code)).toMatchObject({
+      started: false,
+      host: waiter.playerId,
+    });
+
+    const second = finished();
+    second.manager.setConnected(second.code, second.a.playerId, false);
+    second.manager.setConnected(second.code, second.b.playerId, false);
+    const late = second.manager.join(second.code, 'Charlie');
+    expect(second.manager.lobbyInfo(second.code)).toMatchObject({
+      started: false,
+      host: late.playerId,
+    });
+  });
 
   it('returns to the lobby, keeps the scores and adds the next game to them', () => {
     const { manager, code, a } = finished();

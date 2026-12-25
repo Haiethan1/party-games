@@ -112,6 +112,7 @@ export interface LobbyInfo {
   /** Time left on the current turn when this was sent. */
   turnLeftMs?: number;
   players: LobbyPlayerInfo[];
+  waiting?: LobbyPlayerInfo[];
 }
 
 export interface CreateRoomResult {
@@ -227,6 +228,8 @@ interface InternalRoom {
   // shortcut: clearing storage or another browser gets around this; there are no accounts
   removedClientIds: Set<string>;
   players: InternalPlayer[];
+  // shortcut: waiting seats are lost on a server restart, since only game setup is logged.
+  waiting: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
   settled: boolean;
@@ -337,10 +340,11 @@ export class RoomManager {
 
   private addPlayerToRoom(room: InternalRoom, name: string, clientId?: string): InternalPlayer {
     const trimmed = normalizeName(name);
-    if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+    const occupied = [...room.players.filter((x) => !x.left), ...room.waiting];
+    if (occupied.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
-    if (room.players.length >= room.plugin.maxPlayers) {
+    if (occupied.length >= room.plugin.maxPlayers) {
       throw new RoomError('room-full', `Room '${room.code}' is full`);
     }
 
@@ -355,8 +359,11 @@ export class RoomManager {
       connected: true,
       isBot: false,
     };
-    room.players.push(player);
-    delete room.leader;
+    if (room.started) room.waiting.push(player);
+    else {
+      room.players.push(player);
+      delete room.leader;
+    }
     this.seatIndex.set(seatToken, { code: room.code, playerId });
     return player;
   }
@@ -456,6 +463,7 @@ export class RoomManager {
       guesses: new Map(),
       removedClientIds: new Set(),
       players: [],
+      waiting: [],
       nextPlayerSeq: 1,
       started: false,
       settled: false,
@@ -509,15 +517,13 @@ export class RoomManager {
     clientId?: string,
   ): JoinRoomResult {
     const room = this.getRoom(code);
-    if (room.started) {
-      throw new RoomError('already-started', `Room '${room.code}' has already started`);
-    }
     if (room.password) this.checkPassword(room, password, source);
     if (clientId !== undefined && room.removedClientIds.has(clientId)) {
       throw new RoomError('removed', 'You were removed from this room');
     }
     const player = this.addPlayerToRoom(room, name, clientId);
     room.lastActiveAt = this.now();
+    this.reopenForStrandedWaiter(room.code);
     return { playerId: player.id, seatToken: player.seatToken! };
   }
 
@@ -527,18 +533,27 @@ export class RoomManager {
    */
   leave(code: string, playerId: PlayerId): boolean {
     const room = this.getRoom(code);
+    const waitingIndex = room.waiting.findIndex((p) => p.id === playerId);
+    if (waitingIndex !== -1) {
+      const [gone] = room.waiting.splice(waitingIndex, 1);
+      if (gone?.seatToken) this.seatIndex.delete(gone.seatToken);
+      room.lastActiveAt = this.now();
+      return true;
+    }
     if (room.started) {
-      this.setConnected(code, playerId, false);
       const leaver = room.players.find((p) => p.id === playerId);
-      if (leaver) leaver.left = true;
-      // A finished game has nothing to rejoin: free the room once no human is left.
+      if (!leaver)
+        throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+      leaver.left = true;
+      this.setConnected(code, playerId, false);
       if (
+        !room.started ||
         !room.plugin.isTerminal(room.state as never) ||
         room.players.some((p) => !p.isBot && p.connected)
-      ) {
+      )
         return true;
-      }
-      for (const p of room.players) if (p.seatToken) this.seatIndex.delete(p.seatToken);
+      for (const p of [...room.players, ...room.waiting])
+        if (p.seatToken) this.seatIndex.delete(p.seatToken);
       this.rooms.delete(room.code);
       return false;
     }
@@ -738,6 +753,11 @@ export class RoomManager {
       delete room.leader;
     }
     room.players = room.players.filter((p) => !p.left);
+    if (room.waiting.length) {
+      room.players.push(...room.waiting);
+      room.waiting = [];
+      delete room.leader;
+    }
     // A host who left or dropped cannot start the next game: a connected human takes over.
     const host = room.players.find((p) => p.id === room.hostId);
     if (!host?.connected) {
@@ -758,6 +778,20 @@ export class RoomManager {
     room.lastActiveAt = this.now();
   }
 
+  reopenForStrandedWaiter(code: string): boolean {
+    const room = this.getRoom(code);
+    if (
+      room.started &&
+      room.settled &&
+      room.waiting.some((p) => p.connected) &&
+      !room.players.some((p) => !p.isBot && p.connected)
+    ) {
+      this.reopenLobby(room);
+      return true;
+    }
+    return false;
+  }
+
   reconnect(seatToken: string): ReconnectResult {
     if (typeof seatToken !== 'string' || seatToken.length === 0) {
       throw new RoomError('invalid-token', 'Invalid seat token');
@@ -771,21 +805,30 @@ export class RoomManager {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Room no longer exists');
     }
-    const player = room.players.find((p) => p.id === entry.playerId);
+    const player = [...room.players, ...room.waiting].find((p) => p.id === entry.playerId);
     if (!player) {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Player no longer in room');
+    }
+    if (
+      player.left &&
+      (room.players.filter((p) => !p.left).length + room.waiting.length >= room.plugin.maxPlayers ||
+        room.waiting.some((p) => p.name.toLowerCase() === player.name.toLowerCase()))
+    ) {
+      this.seatIndex.delete(seatToken);
+      throw new RoomError('invalid-token', 'Seat no longer available');
     }
     player.connected = true;
     delete player.disconnectedAt;
     delete player.left;
     room.lastActiveAt = this.now();
+    this.reopenForStrandedWaiter(room.code);
     return { code: room.code, playerId: player.id };
   }
 
   setConnected(code: string, playerId: PlayerId, connected: boolean): void {
     const room = this.getRoom(code);
-    const player = room.players.find((p) => p.id === playerId);
+    const player = [...room.players, ...room.waiting].find((p) => p.id === playerId);
     if (!player) {
       throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
     }
@@ -795,6 +838,7 @@ export class RoomManager {
     }
     player.connected = connected;
     room.lastActiveAt = this.now();
+    this.reopenForStrandedWaiter(room.code);
   }
 
   start(code: string, playerId: PlayerId): void {
@@ -1007,6 +1051,7 @@ export class RoomManager {
       turnStartedAt: this.now(),
       guesses: new Map(),
       removedClientIds: new Set(setup.removedClientIds ?? []),
+      waiting: [],
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,
@@ -1046,6 +1091,16 @@ export class RoomManager {
       ...(room.turnMs ? { turnMs: room.turnMs } : {}),
       ...(room.turnMs && room.started && !room.plugin.isTerminal(room.state as never)
         ? { turnLeftMs: Math.max(0, room.turnStartedAt + this.turnLimit(room) - this.now()) }
+        : {}),
+      ...(room.waiting.length
+        ? {
+            waiting: room.waiting.map((p) => ({
+              id: p.id,
+              name: p.name,
+              connected: p.connected,
+              isBot: false,
+            })),
+          }
         : {}),
       players: room.players.map((p) => ({
         id: p.id,
@@ -1112,7 +1167,7 @@ export class RoomManager {
   get connectedPlayerCount(): number {
     let count = 0;
     for (const room of this.rooms.values()) {
-      for (const player of room.players) {
+      for (const player of [...room.players, ...room.waiting]) {
         if (player.connected && !player.isBot) {
           count += 1;
         }
@@ -1153,8 +1208,11 @@ export class RoomManager {
     const cutoff = this.now() - this.idleMs;
     let swept = 0;
     for (const [code, room] of this.rooms) {
-      if (room.lastActiveAt <= cutoff && !room.players.some((p) => !p.isBot && p.connected)) {
-        for (const player of room.players) {
+      if (
+        room.lastActiveAt <= cutoff &&
+        ![...room.players, ...room.waiting].some((p) => !p.isBot && p.connected)
+      ) {
+        for (const player of [...room.players, ...room.waiting]) {
           if (player.seatToken !== null) {
             this.seatIndex.delete(player.seatToken);
           }
