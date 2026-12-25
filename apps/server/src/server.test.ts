@@ -381,6 +381,26 @@ describe('Socket.IO room server', () => {
     expect(actionAck).toEqual({ ok: true, version: 1 });
   });
 
+  it('allows a visitor to exceed the default room and IP limits when raised', async () => {
+    const srv = await createServer({
+      port: 0,
+      now: () => 3_000_000,
+      maxRoomsPerVisitor: 40,
+      ipRateLimitCapacity: 40,
+    });
+    servers.push(srv);
+    for (let i = 0; i < 35; i++) {
+      const s = await connectClient(serverUrl(srv), []);
+      sockets.push(s);
+      const result = await emitAck<{ ok: boolean }>(s, 'room:create', {
+        gameId: 'challenge24',
+        name: 'A',
+      });
+      expect(result.ok).toBe(true);
+    }
+    expect(srv.manager.activeRoomCount).toBe(35);
+  });
+
   it('rate limits room joins per IP across fresh connections', async () => {
     const srv = await createServer({ port: 0, now: () => 3_000_000 });
     servers.push(srv);
