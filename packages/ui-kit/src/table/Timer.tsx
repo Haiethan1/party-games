@@ -61,8 +61,16 @@ export function Timer({
   }, [deadlineMs, isExpired]);
 
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
-  const strokeColor = isExpired ? '#9aa3c7' : isUrgent ? '#ff6b81' : '#7c5cff';
-  const textColor = isExpired ? 'text-[#9aa3c7]' : isUrgent ? 'text-[#ff6b81]' : 'text-[#eef0ff]';
+  const strokeColor = isExpired
+    ? 'var(--pg-text-muted)'
+    : isUrgent
+      ? 'var(--pg-danger)'
+      : 'var(--pg-primary)';
+  const textColor = isExpired
+    ? 'text-(--pg-text-muted)'
+    : isUrgent
+      ? 'text-(--pg-danger-icon)'
+      : 'text-(--pg-text)';
   const ariaLabel = isExpired
     ? `${label}: expired`
     : `${label}: ${remainingSeconds} ${remainingSeconds === 1 ? 'second' : 'seconds'} remaining`;
@@ -85,8 +93,8 @@ export function Timer({
           cx="32"
           cy="32"
           r={RING_RADIUS}
-          fill="rgba(20, 23, 38, 0.85)"
-          stroke="rgba(238, 240, 255, 0.14)"
+          fill="var(--pg-timer-fill)"
+          stroke="var(--pg-timer-border)"
           strokeWidth="5"
         />
         <circle

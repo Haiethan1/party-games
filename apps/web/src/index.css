@@ -28,3 +28,21 @@ html {
 body {
   margin: 0;
 }
+
+html[data-theme='light'],
+html[data-theme='warm'] {
+  color-scheme: only light;
+  background-image: radial-gradient(
+    ellipse 80% 50% at 50% -10%,
+    rgba(124, 92, 255, 0.1),
+    transparent 65%
+  );
+}
+
+html[data-theme='warm-dark'] {
+  background-image: radial-gradient(
+    ellipse 80% 50% at 50% -10%,
+    rgba(255, 180, 80, 0.12),
+    transparent 65%
+  );
+}

@@ -30,8 +30,8 @@ export function PlayerChip({
         'inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm',
         'transition-colors duration-150',
         isSelf
-          ? 'bg-[#2a2f4d] border-[#7c5cff]/55 text-[#eef0ff]'
-          : 'bg-[#1b1f33] border-white/12 text-[#eef0ff]',
+          ? 'bg-(--pg-chip-selected) border-(--pg-primary)/55 text-(--pg-text)'
+          : 'bg-(--pg-surface-1) border-(--pg-overlay)/12 text-(--pg-text)',
         !connected ? 'opacity-70' : '',
         className,
       ]
@@ -45,13 +45,15 @@ export function PlayerChip({
         title={connected ? 'Connected' : 'Disconnected'}
         className={[
           'h-2.5 w-2.5 shrink-0 rounded-full',
-          connected ? 'bg-[#35c48b] shadow-[0_0_8px_rgba(53,196,139,0.75)]' : 'bg-[#9aa3c7]/50',
+          connected
+            ? 'bg-(--pg-success) shadow-(--pg-shadow-success-glow)'
+            : 'bg-(--pg-text-muted)/50',
         ].join(' ')}
       />
 
       {isHost ? (
         <span
-          className="inline-flex shrink-0 items-center text-[#ffcf4a]"
+          className="inline-flex shrink-0 items-center text-(--pg-accent-text)"
           title="Host"
           aria-label="Host"
         >
@@ -63,13 +65,15 @@ export function PlayerChip({
 
       {isBot ? <Badge variant="primary">Bot</Badge> : null}
 
-      {isSelf ? <span className="text-[11px] font-medium text-[#c5b8ff]">(you)</span> : null}
+      {isSelf ? (
+        <span className="text-[11px] font-medium text-(--pg-primary-text)">(you)</span>
+      ) : null}
 
       {score !== undefined ? (
         <span
           className={[
             'ml-auto inline-flex min-w-[26px] items-center justify-center rounded-full px-2 py-0.5',
-            'bg-[#12141f] font-display text-sm font-semibold text-[#ffcf4a] tabular-nums',
+            'bg-(--pg-bg) font-display text-sm font-semibold text-(--pg-accent-text) tabular-nums',
             scoreBump ? 'pg-animate-score-bump' : '',
           ]
             .filter(Boolean)

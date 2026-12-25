@@ -389,7 +389,7 @@ export function Hand({
 
       {count === 0 ? (
         <div
-          className="flex items-center justify-center rounded-[14px] border border-dashed border-white/15 bg-[#141726]/60 px-4 text-sm text-[#9aa3c7]"
+          className="flex items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/15 bg-(--pg-inset)/60 px-4 text-sm text-(--pg-text-muted)"
           style={{ height: cardHeight + 26 }}
         >
           No cards in hand

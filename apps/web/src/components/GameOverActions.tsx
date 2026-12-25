@@ -27,7 +27,7 @@ export function GameOverActions({
       {playAgainError ? (
         <p
           role="alert"
-          className="rounded-[14px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-4 py-3 text-sm font-medium text-[#ff9ead]"
+          className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-4 py-3 text-sm font-medium text-(--pg-danger-text)"
         >
           {playAgainError}
         </p>
@@ -38,7 +38,7 @@ export function GameOverActions({
           Play again
         </Button>
       ) : (
-        <Panel variant="inset" className="text-center text-sm text-[#9aa3c7]">
+        <Panel variant="inset" className="text-center text-sm text-(--pg-text-muted)">
           Waiting for the host...
         </Panel>
       )}

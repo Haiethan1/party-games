@@ -8,11 +8,11 @@ import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
 function Options({ values, set, busy }: ValuesProps) {
   const hardMode = values.hardMode === true;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm text-[#cfd4f0]">
+    <div className="flex flex-wrap items-center gap-2 text-sm text-(--pg-text-secondary)">
       <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
         <input
           type="checkbox"
-          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
           disabled={busy}
           checked={hardMode}
           onChange={(e) => set('hardMode', e.target.checked)}
@@ -26,7 +26,7 @@ function Options({ values, set, busy }: ValuesProps) {
             min={5}
             max={300}
             aria-label="Seconds per turn"
-            className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+            className="min-h-[44px] w-20 rounded border border-(--pg-overlay)/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
             disabled={busy}
             inputMode="numeric"
             value={String(values.turnSeconds)}
@@ -46,11 +46,11 @@ function inputError(values: Values): string | null {
 function Fields({ values, set, busy }: ValuesProps) {
   const turnTimerEnabled = values.turnTimerEnabled === true;
   return (
-    <div className="flex flex-wrap items-center gap-3 text-sm text-[#cfd4f0]">
+    <div className="flex flex-wrap items-center gap-3 text-sm text-(--pg-text-secondary)">
       <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
         <input
           type="checkbox"
-          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
           disabled={busy}
           checked={turnTimerEnabled}
           onChange={(e) => set('turnTimerEnabled', e.target.checked)}
@@ -62,7 +62,7 @@ function Fields({ values, set, busy }: ValuesProps) {
           <input
             type="text"
             aria-label="Seconds per turn"
-            className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+            className="min-h-[44px] w-20 rounded border border-(--pg-overlay)/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
             disabled={busy}
             inputMode="numeric"
             value={String(values.turnSecondsInput)}
