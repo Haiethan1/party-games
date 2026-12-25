@@ -173,6 +173,16 @@ describe('screen reader announcements', () => {
       announceThirteen(play, makeView({ ...play, currentTurn: 'p3', passed: ['p2'] }), NAMES, null),
     ).toBe("Bob passed. Cara's turn.");
   });
+  it('announces a play that ends the trick at once', () => {
+    const prev = makeView({
+      currentTurn: 'p4',
+      lastPlay: { player: 'p1', cards: ['3S'], comboKind: 'single', length: 1 },
+      finishedOrder: ['p1'],
+      handCounts: { p1: 0, p2: 2, p3: 2, p4: 2 },
+    });
+    const next = makeView({ ...prev, lastPlay: null, handCounts: { p1: 0, p2: 2, p3: 2, p4: 1 } });
+    expect(announceThirteen(prev, next, NAMES, 'p4')).toBe('You played 1 card. Your turn.');
+  });
   it('announces all instant winners', () => {
     const over = makeView({
       over: true,

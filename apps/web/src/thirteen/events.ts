@@ -58,7 +58,11 @@ export function announceThirteen(
     Object.values(next.handCounts).every((count) => count === 13) &&
     (!prev || prev.over || JSON.stringify(prev.hand) !== JSON.stringify(next.hand));
   if (deal) messages.push('New hand.');
+  // A play that ends the trick at once is already gone from the view; only the counts show it.
+  let endedTrick = false;
   if (prev && !deal && !prev.over) {
+    const actor = prev.currentTurn;
+    const dropped = actor ? (prev.handCounts[actor] ?? 0) - (next.handCounts[actor] ?? 0) : 0;
     if (next.lastPlay && JSON.stringify(next.lastPlay) !== JSON.stringify(prev.lastPlay)) {
       const play = next.lastPlay;
       const cards = play.cards
@@ -70,6 +74,9 @@ export function announceThirteen(
       messages.push(
         `${name(play.player)} played ${formatComboName(play.comboKind, play.length)}: ${cards}.`,
       );
+    } else if (actor && !next.lastPlay && dropped > 0) {
+      endedTrick = true;
+      messages.push(`${name(actor)} played ${dropped} ${dropped === 1 ? 'card' : 'cards'}.`);
     } else if (detectCues(prev, next, selfId).includes('pass') && prev.currentTurn) {
       messages.push(`${name(prev.currentTurn)} passed.`);
     }
@@ -97,7 +104,7 @@ export function announceThirteen(
   } else if (
     !next.over &&
     next.currentTurn &&
-    (deal || !prev || prev.over || prev.currentTurn !== next.currentTurn)
+    (deal || endedTrick || !prev || prev.over || prev.currentTurn !== next.currentTurn)
   ) {
     messages.push(next.currentTurn === selfId ? 'Your turn.' : `${name(next.currentTurn)}'s turn.`);
   }

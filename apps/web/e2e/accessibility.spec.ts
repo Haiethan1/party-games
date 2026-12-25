@@ -73,7 +73,9 @@ test('Thirteen passed labels and card counts meet WCAG A and AA', async ({ brows
     ).findIndex(Boolean);
     const leader = pages[leaderIndex]!;
     await leader
-      .locator('[data-testid="card-hand-track"] button[data-card-id="3S"]')
+      // The lowest card: 3S on an opening hand, any card after a "Play again".
+      .locator('[data-testid="card-hand-track"] button[data-card-id]')
+      .first()
       .click({ position: { x: 8, y: 24 } });
     await leader.getByRole('button', { name: /^Play/ }).click();
     await expect
