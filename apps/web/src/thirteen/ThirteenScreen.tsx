@@ -215,16 +215,24 @@ export function ThirteenScreen({
     setSubmitting(true);
     setErrorReason(null);
     setNotice(null);
-    const res = await onAction(action, version);
-    setSubmitting(false);
-    if (!res.ok) {
-      setErrorReason(res.errorMessage ?? 'Action rejected');
-      if (auto) cancelPreMove(`could not be played: ${res.errorMessage ?? 'Action rejected'}`);
-      return;
-    }
-    if (action.type === 'play') {
-      const played = new Set(action.cards);
-      setSelectedIds((prev) => prev.filter((id) => !played.has(id)));
+    try {
+      const res = await onAction(action, version);
+      if (!res.ok) {
+        const reason = res.errorMessage ?? 'Action rejected';
+        setErrorReason(reason);
+        if (auto) cancelPreMove(`could not be played: ${reason}`, false);
+        return;
+      }
+      if (action.type === 'play') {
+        const played = new Set(action.cards);
+        setSelectedIds((prev) => prev.filter((id) => !played.has(id)));
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Action failed';
+      setErrorReason(reason);
+      if (auto) cancelPreMove(`could not be played: ${reason}`, false);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -251,10 +259,12 @@ export function ThirteenScreen({
     setSelectedIds([]);
   };
 
-  const cancelPreMove = (reason: string) => {
+  const cancelPreMove = (reason: string, clear = true) => {
     console.info(`[pre-move cancelled] ${reason}`);
-    stagingRef.current = clearStaging();
-    setStaging(clearStaging());
+    if (clear) {
+      stagingRef.current = clearStaging();
+      setStaging(clearStaging());
+    }
     setNotice(`Pre-move cancelled: ${reason}`);
   };
 
@@ -266,6 +276,10 @@ export function ThirteenScreen({
       setStaging(result.state);
     }
     if (result.type === 'submit') {
+      if (submitting) {
+        cancelPreMove('another action is still submitting');
+        return;
+      }
       stagingRef.current = clearStaging();
       setStaging(clearStaging());
       void submitAction(result.action, true);
@@ -697,7 +711,10 @@ export function ThirteenScreen({
                 <Hand
                   cards={handCards}
                   selectedIds={selectedIds}
-                  onSelect={setSelectedIds}
+                  onSelect={(ids) => {
+                    setNotice(null);
+                    setSelectedIds(ids);
+                  }}
                   onChange={setHandCards}
                   sortOptions={THIRTEEN_SORT_OPTIONS}
                   disabled={submitting || selfInactive}
@@ -729,25 +746,27 @@ export function ThirteenScreen({
                   </div>
 
                   <div className="flex h-[44px] items-center justify-between gap-2">
-                    {notice && selectedIds.length === 0 ? (
+                    <div className="min-w-0">
                       <p
+                        role="status"
                         data-testid="pre-move-notice"
                         className="line-clamp-2 text-xs leading-tight text-[#ffe29a]"
                       >
                         {notice}
                       </p>
-                    ) : !playEval.canPlay && playEval.disabledReason ? (
-                      <p
-                        data-testid="play-disabled-reason"
-                        className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
-                      >
-                        {playEval.disabledReason}
-                      </p>
-                    ) : (
-                      <span className="truncate text-xs font-medium text-[#86ecc2]">
-                        {playEval.canPlay ? 'Ready to play' : ''}
-                      </span>
-                    )}
+                      {notice ? null : !playEval.canPlay && playEval.disabledReason ? (
+                        <p
+                          data-testid="play-disabled-reason"
+                          className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
+                        >
+                          {playEval.disabledReason}
+                        </p>
+                      ) : (
+                        <span className="truncate text-xs font-medium text-[#86ecc2]">
+                          {playEval.canPlay ? 'Ready to play' : ''}
+                        </span>
+                      )}
+                    </div>
 
                     {!isMyTurn && !selfInactive ? (
                       <Button

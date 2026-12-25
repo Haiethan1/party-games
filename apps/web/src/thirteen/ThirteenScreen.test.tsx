@@ -194,6 +194,87 @@ describe('ThirteenScreen', () => {
     expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 5);
   });
 
+  it('cancels and announces a pre-move when another action is still submitting', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(() => new Promise<{ ok: boolean }>(() => {}));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(status).toHaveTextContent('another action is still submitting');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] another action is still submitting');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    log.mockRestore();
+  });
+
+  it('cancels a pre-move when submission throws and allows another play', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network failed'))
+      .mockResolvedValue({ ok: true });
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Network failed'),
+    );
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Network failed');
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
+
   it('waits through another player turn before playing at the current version', async () => {
     const onAction = vi.fn(async () => ({ ok: true }));
     const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
