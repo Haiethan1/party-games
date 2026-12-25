@@ -29,9 +29,7 @@ import {
 import {
   EMPTY_STAGING_STATE,
   clearStaging,
-  evaluateStaging,
-  recheckStaging,
-  reconcileStaging,
+  advance,
   stageSelection,
   type StagingState,
 } from './staging.js';
@@ -109,6 +107,9 @@ export function ThirteenScreen({
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [staging, setStaging] = useState<StagingState>(EMPTY_STAGING_STATE);
+  const [notice, setNotice] = useState<string | null>(null);
+  const stagingRef = useRef(staging);
+  stagingRef.current = staging;
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
 
@@ -124,7 +125,6 @@ export function ThirteenScreen({
     const handSet = new Set(view.hand);
     setHandCards((prev) => reconcileHandOrder(prev, view.hand));
     setSelectedIds((prev) => prev.filter((id) => handSet.has(id)));
-    setStaging((prev) => reconcileStaging(prev, view.hand));
   }, [handKey]);
 
   // Clear action error when version advances.
@@ -177,10 +177,6 @@ export function ThirteenScreen({
     [view, playerId, selectedIds],
   );
   const passEval = useMemo(() => evaluatePass(view, playerId), [view, playerId]);
-  const stagingEval = useMemo(
-    () => evaluateStaging(staging, view, playerId, version),
-    [staging, view, playerId, version],
-  );
 
   const lastPlayCards = useMemo(
     () => (view.lastPlay ? toPlayingCards(view.lastPlay.cards) : []),
@@ -212,24 +208,23 @@ export function ThirteenScreen({
     ? (playerMap.get(view.lastPlay.player)?.name ?? view.lastPlay.player)
     : null;
 
-  const submitAction = async (action: ThirteenAction, clearStagedOnSuccess: boolean) => {
+  const submitAction = async (action: ThirteenAction, auto = false) => {
     if (submitting) {
       return;
     }
     setSubmitting(true);
     setErrorReason(null);
+    setNotice(null);
     const res = await onAction(action, version);
     setSubmitting(false);
     if (!res.ok) {
       setErrorReason(res.errorMessage ?? 'Action rejected');
+      if (auto) cancelPreMove('the server rejected the pre-move');
       return;
     }
     if (action.type === 'play') {
       const played = new Set(action.cards);
       setSelectedIds((prev) => prev.filter((id) => !played.has(id)));
-    }
-    if (clearStagedOnSuccess) {
-      setStaging(clearStaging());
     }
   };
 
@@ -251,16 +246,31 @@ export function ThirteenScreen({
     if (selectedIds.length === 0 || selfInactive) {
       return;
     }
-    setStaging(stageSelection(selectedIds, view.hand, version));
+    setNotice(null);
+    setStaging(stageSelection(selectedIds, view.hand, version, view.lastPlay !== null));
     setSelectedIds([]);
   };
 
-  const handleSubmitStaged = () => {
-    if (!stagingEval.canSubmit || !stagingEval.action) {
-      return;
-    }
-    void submitAction(stagingEval.action, true);
+  const cancelPreMove = (reason: string) => {
+    console.info(`[pre-move cancelled] ${reason}`);
+    stagingRef.current = clearStaging();
+    setStaging(clearStaging());
+    setNotice(`Pre-move cancelled: ${reason}`);
   };
+
+  useEffect(() => {
+    const result = advance(stagingRef.current, view, playerId, version);
+    if (result.type === 'cancel') cancelPreMove(result.reason);
+    if (result.type === 'keep' && result.state !== stagingRef.current) {
+      stagingRef.current = result.state;
+      setStaging(result.state);
+    }
+    if (result.type === 'submit') {
+      stagingRef.current = clearStaging();
+      setStaging(clearStaging());
+      void submitAction(result.action, true);
+    }
+  }, [version, view, playerId]);
 
   if (!isValidFourPlayerState) {
     return (
@@ -752,13 +762,15 @@ export function ThirteenScreen({
                 <StagingTray
                   cards={stagedCards}
                   stateVersion={version}
-                  stagedAtVersion={staging.stagedAtVersion}
-                  submitDisabled={!stagingEval.canSubmit || submitting}
-                  statusMessage={stagingEval.statusMessage}
-                  emptyMessage="While waiting, select cards and tap Stage pre-move"
-                  onSubmit={handleSubmitStaged}
-                  onClear={() => setStaging(clearStaging())}
-                  onRecheck={() => setStaging((prev) => recheckStaging(prev, view.hand, version))}
+                  stagedAtVersion={null}
+                  statusMessage={
+                    notice ??
+                    (staging.cardIds.length
+                      ? 'Waiting for your turn — plays automatically when your turn arrives'
+                      : undefined)
+                  }
+                  emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
+                  onClear={() => cancelPreMove('cleared by player')}
                   className="h-full"
                 />
               ) : null}
