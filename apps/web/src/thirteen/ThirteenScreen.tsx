@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import {
@@ -101,6 +109,8 @@ export function ThirteenScreen({
   const anchorId = spectating ? (view.players[0] ?? playerId) : playerId;
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const tableRef = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const playRef = useRef<HTMLDivElement>(null);
   const [tableWidth, setTableWidth] = useState<number | null>(null);
   const [handCards, setHandCards] = useState<PlayingCard[]>(() =>
     reconcileHandOrder([], view.hand),
@@ -185,20 +195,28 @@ export function ThirteenScreen({
   const lastPlayKey = view.lastPlay
     ? `${view.lastPlay.player}:${view.lastPlay.cards.join(',')}`
     : 'empty';
-  const lastPlayOrigin = useMemo(() => {
-    if (!view.lastPlay) {
-      return { x: '0px', y: '0px' };
-    }
-    if (view.lastPlay.player === anchorId) {
-      return { x: '0px', y: '44px' };
-    }
-    if (isDesktop) {
-      const seatPos = opponentSlots?.find((s) => s.playerId === view.lastPlay?.player)?.position;
-      if (seatPos === 'left') return { x: '-56px', y: '0px' };
-      if (seatPos === 'right') return { x: '56px', y: '0px' };
-    }
-    return { x: '0px', y: '-44px' };
-  }, [isDesktop, opponentSlots, anchorId, view.lastPlay]);
+  useLayoutEffect(() => {
+    const center = playRef.current;
+    const screen = screenRef.current;
+    if (!center || !screen || !view.lastPlay) return;
+    const origin =
+      view.lastPlay.player === anchorId
+        ? screen.querySelector<HTMLElement>('[data-hand-origin]')
+        : Array.from(screen.querySelectorAll<HTMLElement>('[data-player-id]')).find(
+            (seat) => seat.dataset.playerId === view.lastPlay?.player,
+          );
+    if (!origin) return;
+    const from = origin.getBoundingClientRect();
+    const to = center.getBoundingClientRect();
+    center.style.setProperty(
+      '--pg-play-from-x',
+      `${from.left + from.width / 2 - to.left - to.width / 2}px`,
+    );
+    center.style.setProperty(
+      '--pg-play-from-y',
+      `${from.top + from.height / 2 - to.top - to.height / 2}px`,
+    );
+  }, [anchorId, lastPlayKey, isDesktop]);
   const stagedCards = useMemo(() => toPlayingCards(staging.cardIds), [staging.cardIds]);
 
   const currentTurnName = view.currentTurn
@@ -480,6 +498,7 @@ export function ThirteenScreen({
 
   return (
     <div
+      ref={screenRef}
       data-testid="thirteen-screen"
       data-is-my-turn={isMyTurn ? 'true' : 'false'}
       data-first-play={view.isFirstPlayOfGame ? 'true' : 'false'}
@@ -509,7 +528,11 @@ export function ThirteenScreen({
               ) : null}
             </div>
           ) : null}
-          <Badge variant={isMyTurn ? 'accent' : 'default'} data-testid="thirteen-turn-indicator">
+          <Badge
+            variant={isMyTurn ? 'accent' : 'default'}
+            data-testid="thirteen-turn-indicator"
+            className={isMyTurn ? 'pg-animate-score-bump' : undefined}
+          >
             {isMyTurn
               ? 'Your turn'
               : currentTurnName
@@ -552,6 +575,7 @@ export function ThirteenScreen({
 
               {view.lastPlay ? (
                 <div
+                  ref={playRef}
                   data-testid="thirteen-last-play"
                   className="flex h-[80px] w-full min-w-0 items-center justify-center py-1"
                 >
@@ -568,8 +592,6 @@ export function ThirteenScreen({
                           marginLeft:
                             index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
                           animationDelay: `${Math.min(index, 6) * 24}ms`,
-                          '--pg-play-from-x': lastPlayOrigin.x,
-                          '--pg-play-from-y': lastPlayOrigin.y,
                         } as CSSProperties
                       }
                     />
@@ -636,6 +658,7 @@ export function ThirteenScreen({
         bottom={
           spectating ? (
             <div
+              data-hand-origin
               role="group"
               aria-label={[
                 playerMap.get(anchorId)?.name ?? anchorId,
@@ -686,7 +709,10 @@ export function ThirteenScreen({
                 !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
               ].join(' ')}
             >
-              <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2">
+              <div
+                data-hand-origin
+                className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2"
+              >
                 <div className="flex min-h-[44px] items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
