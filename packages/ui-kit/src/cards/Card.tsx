@@ -48,7 +48,7 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
 
   return (
     <span className={`relative flex h-full w-full flex-col justify-between ${colorClass}`}>
-      {/* Top-left corner index stays visible in tight fan overlaps */}
+      {/* Top-left corner index identifies each card in the hand's rows. */}
       <span className="flex w-[18px] flex-col items-center leading-none">
         <span className={`font-display font-bold tracking-tight ${spec.rank}`}>{card.rank}</span>
         <SuitIcon suit={card.suit} size={spec.pipCorner} className="mt-0.5 shrink-0" />

@@ -196,6 +196,36 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('keeps a short hand in its row when a sideways drag drifts down', () => {
+    const cards = createDeck().slice(0, 7);
+    const onChange = vi.fn();
+    render(<Hand cards={cards} onChange={onChange} />);
+    const pointer = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(screen.getByRole('button', { name: 'Ace of spades' }), pointer('pointerdown', 0, 0));
+    fireEvent(window, pointer('pointermove', 45, 60));
+    fireEvent(window, pointer('pointerup', 45, 60));
+    expect(onChange).toHaveBeenCalledWith([cards[1], cards[0], ...cards.slice(2)]);
+  });
+
+  it('does not report keyboard moves beyond either boundary', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
+    const onChange = vi.fn();
+    render(<Hand cards={cards} onChange={onChange} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: '3 of spades' }), {
+      key: 'ArrowLeft',
+      shiftKey: true,
+    });
+    fireEvent.keyDown(screen.getByRole('button', { name: '4 of clubs' }), {
+      key: 'ArrowRight',
+      altKey: true,
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('gathers selected first and last cards at the front when moved left', () => {
     const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs'), makeCard('5', 'hearts')];
     const onChange = vi.fn();

@@ -52,7 +52,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Fan/overlap card hand supporting 13 cards at 360px, multi-select tap, sort buttons, pointer drag, and keyboard reorder. */
+/** Card hand in one or two rows, with multi-select, sorting, pointer drag, and keyboard reorder. */
 export function Hand({
   cards,
   selectedIds: controlledSelectedIds,
@@ -143,7 +143,7 @@ export function Hand({
     const row = clamp(
       Math.floor(drag.startIndex / columns) + Math.round((y - drag.startY) / rowStep),
       0,
-      isCompact ? 1 : 0,
+      Math.floor((count - 1) / columns),
     );
     return clamp(row * columns + col, 0, count - 1);
   };
@@ -289,7 +289,8 @@ export function Hand({
   };
   const moveBy = (ids: string[], delta: -1 | 1) => {
     if (!ids.length) return;
-    commitOrder(nextOrder(ids, delta));
+    const next = nextOrder(ids, delta);
+    if (next.some((card, index) => card.id !== cards[index]?.id)) commitOrder(next);
   };
   const changesOrder = (delta: -1 | 1) =>
     nextOrder(reorderIds, delta).some((card, index) => card.id !== cards[index]?.id);
