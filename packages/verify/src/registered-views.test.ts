@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { challenge24, type Challenge24State } from '@party-games/challenge24';
+import { SPECTATOR_ID } from '@party-games/game-kit';
 import { thirteen, type ThirteenState, type ThirteenView } from '@party-games/thirteen';
 import { createRegistry } from '../../../apps/server/src/registry.js';
 import { checkPlugin, viewLeaves } from './contract.js';
@@ -24,6 +25,7 @@ function checkThirteen(viewFor: typeof thirteen.viewFor = thirteen.viewFor): voi
       viewFor(state, player) {
         const view = viewFor(state, player);
         assertThirteenView(state, player, view);
+        assertThirteenView(state, SPECTATOR_ID, viewFor(state, SPECTATOR_ID));
         return view;
       },
     },
@@ -42,6 +44,7 @@ const coverage: Record<string, () => void> = {
           expect(state).not.toHaveProperty('hands');
           const view = challenge24.viewFor(state, player);
           expect(view.hand).toEqual(state.hand);
+          expect(challenge24.viewFor(state, SPECTATOR_ID).hand).toEqual(state.hand);
           return view;
         },
       },
@@ -79,5 +82,15 @@ describe('registered game views', () => {
         return other ? { ...view, hand: [...view.hand, ...state.hands[other]!] } : view;
       }),
     ).toThrow('hidden card');
+  });
+
+  it('detects a hand leaked only to spectators', () => {
+    expect(() =>
+      checkThirteen((state, player) => {
+        const view = thirteen.viewFor(state, player);
+        if (player !== SPECTATOR_ID) return view;
+        return { ...view, hand: state.hands[state.players[0]!]! };
+      }),
+    ).toThrow('spectator sees');
   });
 });
