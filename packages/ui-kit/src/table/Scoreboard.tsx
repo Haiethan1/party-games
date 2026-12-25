@@ -1,4 +1,4 @@
-import type { HTMLAttributes } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { Panel } from '../Panel.js';
 import { formatPointsDelta } from './logic.js';
 
@@ -9,6 +9,7 @@ export interface ScoreboardEntry {
   delta?: number;
   isSelf?: boolean;
   connected?: boolean;
+  nameOverlay?: ReactNode;
 }
 
 export interface ScoreboardProps extends HTMLAttributes<HTMLDivElement> {
@@ -75,8 +76,11 @@ export function Scoreboard({
                 >
                   #{index + 1}
                 </span>
-                <span className="truncate font-medium text-sm sm:text-base text-[#eef0ff]">
-                  {entry.name}
+                <span className="relative min-w-0">
+                  {entry.nameOverlay}
+                  <span className="block truncate font-medium text-sm sm:text-base text-[#eef0ff]">
+                    {entry.name}
+                  </span>
                 </span>
                 {entry.isSelf ? (
                   <span className="shrink-0 text-[11px] font-medium text-[#c5b8ff]">(you)</span>

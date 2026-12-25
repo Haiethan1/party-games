@@ -1,3 +1,4 @@
+import { ChatBubble } from './Chat.js';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import { Badge, Panel, PlayerChip, Scoreboard, TrophyIcon } from '@party-games/ui-kit';
@@ -71,13 +72,16 @@ export function GameOverScreen({
                 >
                   #{index + 1}
                 </span>
-                <PlayerChip
-                  name={player.name}
-                  isHost={player.id === room.host}
-                  connected={player.connected}
-                  isSelf={player.id === playerId}
-                  className="border-transparent bg-transparent px-0 py-0"
-                />
+                <div className="relative min-w-0">
+                  <ChatBubble playerId={player.id} />
+                  <PlayerChip
+                    name={player.name}
+                    isHost={player.id === room.host}
+                    connected={player.connected}
+                    isSelf={player.id === playerId}
+                    className="border-transparent bg-transparent px-0 py-0"
+                  />
+                </div>
               </div>
               <span className="font-display text-lg font-bold text-[#ffcf4a] tabular-nums shrink-0">
                 {player.score} {player.score === 1 ? 'win' : 'wins'}

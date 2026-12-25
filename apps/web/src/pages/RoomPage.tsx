@@ -1,3 +1,4 @@
+import { ChatProvider } from '../components/Chat.js';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
@@ -655,204 +656,210 @@ export function RoomPage() {
   const isThirteenActive = inRoom && isWideActive && roomState.gameId === 'thirteen';
 
   return (
-    <main
-      className={[
-        'mx-auto flex w-full flex-col',
-        isThirteenActive
-          ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
-          : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-        isWideActive ? 'max-w-5xl' : 'max-w-xl',
-      ].join(' ')}
+    <ChatProvider
+      socket={socket}
+      room={roomState}
+      enabled={inRoom && !spectating && playerId !== null}
     >
-      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
-      <div
-        key={effectsOverlay.id}
-        aria-hidden="true"
-        className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      <main
+        className={[
+          'mx-auto flex w-full flex-col',
+          isThirteenActive
+            ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
+            : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
+          isWideActive ? 'max-w-5xl' : 'max-w-xl',
+        ].join(' ')}
       >
-        {effectsOverlay.cues.map((cue) => (
-          <span key={cue} className={`pg-effect pg-effect-${cue}`}>
-            {cue === 'chop'
-              ? '🪓'
-              : cue === 'deal'
-                ? '🎴🎴🎴'
-                : cue === 'win'
-                  ? '✦ 🎉 ✦'
-                  : cue === 'turn'
-                    ? '✦'
-                    : cue === 'play'
-                      ? '✧'
-                      : '💨'}
-          </span>
-        ))}
-      </div>
-      <ConnectionBanner visible={showDisconnectBanner} />
-      <ConnectionBanner
-        visible={showReconnectRetryBanner}
-        variant="danger"
-        message={reconnectError ?? ''}
-        description={
-          reconnectingSeat
-            ? 'Rejoining room...'
-            : autoRetriesExhausted
-              ? 'Automatic retries paused. Tap Retry to rejoin.'
-              : `Retrying automatically (${reconnectRetryCount + 1}/${MAX_RECONNECT_RETRIES})...`
-        }
-        onRetry={handleRetryReconnect}
-        retryLabel="Retry"
-        retrying={reconnectingSeat}
-      />
-      {isThirteenActive && !spectating ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <AppHeader compact />
-          {renderCancelBar(roomState, true)}
+        <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+        <div
+          key={effectsOverlay.id}
+          aria-hidden="true"
+          className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
+        >
+          {effectsOverlay.cues.map((cue) => (
+            <span key={cue} className={`pg-effect pg-effect-${cue}`}>
+              {cue === 'chop'
+                ? '🪓'
+                : cue === 'deal'
+                  ? '🎴🎴🎴'
+                  : cue === 'win'
+                    ? '✦ 🎉 ✦'
+                    : cue === 'turn'
+                      ? '✦'
+                      : cue === 'play'
+                        ? '✧'
+                        : '💨'}
+            </span>
+          ))}
         </div>
-      ) : (
-        <AppHeader compact />
-      )}
+        <ConnectionBanner visible={showDisconnectBanner} />
+        <ConnectionBanner
+          visible={showReconnectRetryBanner}
+          variant="danger"
+          message={reconnectError ?? ''}
+          description={
+            reconnectingSeat
+              ? 'Rejoining room...'
+              : autoRetriesExhausted
+                ? 'Automatic retries paused. Tap Retry to rejoin.'
+                : `Retrying automatically (${reconnectRetryCount + 1}/${MAX_RECONNECT_RETRIES})...`
+          }
+          onRetry={handleRetryReconnect}
+          retryLabel="Retry"
+          retrying={reconnectingSeat}
+        />
+        {isThirteenActive && !spectating ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <AppHeader compact />
+            {renderCancelBar(roomState, true)}
+          </div>
+        ) : (
+          <AppHeader compact />
+        )}
 
-      {resolvingSeat && !inRoom ? (
-        <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
-          <SpinnerIcon size={22} className="text-[#7c5cff]" />
-          <span className="text-sm font-medium text-[#9aa3c7]">
-            Connecting to room {roomCode}...
-          </span>
-        </Panel>
-      ) : needsJoinPrompt && !inRoom ? (
-        <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
-          <div className="flex items-center justify-between gap-2">
-            <Badge variant="primary">Room {roomCode}</Badge>
-            <Button variant="ghost" size="sm" onClick={() => void navigate('/')}>
-              Back to Hub
-            </Button>
-          </div>
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#eef0ff]">
-              Join Room
-            </h1>
-            <p className="mt-1 text-sm text-[#9aa3c7]">
-              Enter your name to grab a seat in room {roomCode}.
-            </p>
-          </div>
-          <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
-            <TextField
-              label="Your name"
-              placeholder="e.g. Sam"
-              maxLength={MAX_NAME_LENGTH}
-              value={joinName}
-              error={joinError ?? undefined}
-              disabled={joining}
-              onChange={(e) => {
-                setJoinName(e.target.value);
-                if (joinError) {
-                  setJoinError(null);
-                }
-              }}
-            />
-            <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
-              Join room
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="lg"
-              fullWidth
-              disabled={joining}
-              onClick={() => void handleWatch()}
-            >
-              Watch
-            </Button>
-          </form>
-        </Panel>
-      ) : roomState && inRoom ? (
-        spectating ? (
-          <>
+        {resolvingSeat && !inRoom ? (
+          <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
+            <SpinnerIcon size={22} className="text-[#7c5cff]" />
+            <span className="text-sm font-medium text-[#9aa3c7]">
+              Connecting to room {roomCode}...
+            </span>
+          </Panel>
+        ) : needsJoinPrompt && !inRoom ? (
+          <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
             <div className="flex items-center justify-between gap-2">
-              <Badge variant="primary">Spectating</Badge>
+              <Badge variant="primary">Room {roomCode}</Badge>
+              <Button variant="ghost" size="sm" onClick={() => void navigate('/')}>
+                Back to Hub
+              </Button>
+            </div>
+            <div>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#eef0ff]">
+                Join Room
+              </h1>
+              <p className="mt-1 text-sm text-[#9aa3c7]">
+                Enter your name to grab a seat in room {roomCode}.
+              </p>
+            </div>
+            <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
+              <TextField
+                label="Your name"
+                placeholder="e.g. Sam"
+                maxLength={MAX_NAME_LENGTH}
+                value={joinName}
+                error={joinError ?? undefined}
+                disabled={joining}
+                onChange={(e) => {
+                  setJoinName(e.target.value);
+                  if (joinError) {
+                    setJoinError(null);
+                  }
+                }}
+              />
+              <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
+                Join room
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                fullWidth
+                disabled={joining}
+                onClick={() => void handleWatch()}
+              >
+                Watch
+              </Button>
+            </form>
+          </Panel>
+        ) : roomState && inRoom ? (
+          spectating ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <Badge variant="primary">Spectating</Badge>
+                <Button variant="ghost" onClick={handleLeave}>
+                  Leave
+                </Button>
+              </div>
+              {!roomState.started ? (
+                <Panel className="flex flex-col gap-3">
+                  <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
+                  <ul aria-label="Players">
+                    {roomState.players.map((p) => (
+                      <li key={p.id}>{p.name}</li>
+                    ))}
+                  </ul>
+                </Panel>
+              ) : gameView ? (
+                renderStartedGame(roomState, '', gameView)
+              ) : (
+                <Panel>Loading match...</Panel>
+              )}
+            </>
+          ) : !roomState.started ? (
+            <LobbyView
+              room={roomState}
+              playerId={playerId!}
+              onStart={() => void handleStartGame()}
+              starting={starting}
+              startError={startError}
+              onAddBot={() => void handleAddBot()}
+              onRemoveBot={(id) => void handleRemoveBot(id)}
+              onKick={(id) => void handleKick(id)}
+              botBusy={botBusy}
+              botError={botError}
+              onShuffleSeats={() => void handleShuffleSeats()}
+              onMoveSeat={(id, offset) => void handleMoveSeat(id, offset)}
+              seatBusy={seatBusy}
+              seatError={seatError}
+              onUpdateSettings={(settings) => void handleUpdateSettings(settings)}
+              settingsBusy={settingsBusy}
+              settingsError={settingsError}
+              onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
+              onLeave={handleLeave}
+            />
+          ) : isWaiting ? (
+            <Panel variant="elevated" className="flex flex-col gap-4">
+              <Badge variant="primary">Room {roomCode}</Badge>
+              <h1 className="font-display text-2xl font-bold text-[#eef0ff]">
+                Waiting for the next game
+              </h1>
+              <p className="text-sm text-[#9aa3c7]">You have a seat in the next game.</p>
+              <p className="text-sm text-[#eef0ff]">
+                Waiting: {roomState.waiting?.map((p) => p.name).join(', ')}
+              </p>
               <Button variant="ghost" onClick={handleLeave}>
                 Leave
               </Button>
-            </div>
-            {!roomState.started ? (
-              <Panel className="flex flex-col gap-3">
-                <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
-                <ul aria-label="Players">
-                  {roomState.players.map((p) => (
-                    <li key={p.id}>{p.name}</li>
-                  ))}
-                </ul>
-              </Panel>
-            ) : gameView ? (
-              renderStartedGame(roomState, '', gameView)
-            ) : (
-              <Panel>Loading match...</Panel>
-            )}
-          </>
-        ) : !roomState.started ? (
-          <LobbyView
-            room={roomState}
-            playerId={playerId!}
-            onStart={() => void handleStartGame()}
-            starting={starting}
-            startError={startError}
-            onAddBot={() => void handleAddBot()}
-            onRemoveBot={(id) => void handleRemoveBot(id)}
-            onKick={(id) => void handleKick(id)}
-            botBusy={botBusy}
-            botError={botError}
-            onShuffleSeats={() => void handleShuffleSeats()}
-            onMoveSeat={(id, offset) => void handleMoveSeat(id, offset)}
-            seatBusy={seatBusy}
-            seatError={seatError}
-            onUpdateSettings={(settings) => void handleUpdateSettings(settings)}
-            settingsBusy={settingsBusy}
-            settingsError={settingsError}
-            onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
-            onLeave={handleLeave}
-          />
-        ) : isWaiting ? (
-          <Panel variant="elevated" className="flex flex-col gap-4">
-            <Badge variant="primary">Room {roomCode}</Badge>
-            <h1 className="font-display text-2xl font-bold text-[#eef0ff]">
-              Waiting for the next game
-            </h1>
-            <p className="text-sm text-[#9aa3c7]">You have a seat in the next game.</p>
-            <p className="text-sm text-[#eef0ff]">
-              Waiting: {roomState.waiting?.map((p) => p.name).join(', ')}
-            </p>
-            <Button variant="ghost" onClick={handleLeave}>
-              Leave
-            </Button>
-          </Panel>
-        ) : gameView ? (
-          renderStartedGame(roomState, playerId!, gameView)
+            </Panel>
+          ) : gameView ? (
+            renderStartedGame(roomState, playerId!, gameView)
+          ) : (
+            <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
+              <SpinnerIcon size={22} className="text-[#7c5cff]" />
+              <span className="text-sm font-medium text-[#9aa3c7]">Loading match...</span>
+            </Panel>
+          )
         ) : (
-          <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
-            <SpinnerIcon size={22} className="text-[#7c5cff]" />
-            <span className="text-sm font-medium text-[#9aa3c7]">Loading match...</span>
+          <Panel variant="elevated" className="flex flex-col items-center gap-4 py-8 text-center">
+            <div role="alert" className="flex flex-col gap-1.5">
+              <h1 className="font-display text-xl font-bold text-[#eef0ff]">Unable to connect</h1>
+              <p className="text-sm text-[#ff8fa0]">
+                {connectError ?? joinError ?? 'Could not connect to room.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button variant="primary" onClick={handleRetryConnect}>
+                Try again
+              </Button>
+              <Link
+                to="/"
+                className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] px-4 py-2.5 text-base font-semibold text-[#eef0ff] shadow-sm transition-all duration-150 ease-out hover:bg-[#2d3556] hover:border-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]"
+              >
+                Back to hub
+              </Link>
+            </div>
           </Panel>
-        )
-      ) : (
-        <Panel variant="elevated" className="flex flex-col items-center gap-4 py-8 text-center">
-          <div role="alert" className="flex flex-col gap-1.5">
-            <h1 className="font-display text-xl font-bold text-[#eef0ff]">Unable to connect</h1>
-            <p className="text-sm text-[#ff8fa0]">
-              {connectError ?? joinError ?? 'Could not connect to room.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <Button variant="primary" onClick={handleRetryConnect}>
-              Try again
-            </Button>
-            <Link
-              to="/"
-              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] px-4 py-2.5 text-base font-semibold text-[#eef0ff] shadow-sm transition-all duration-150 ease-out hover:bg-[#2d3556] hover:border-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]"
-            >
-              Back to hub
-            </Link>
-          </div>
-        </Panel>
-      )}
-    </main>
+        )}
+      </main>
+    </ChatProvider>
   );
 }

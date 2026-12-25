@@ -1,3 +1,4 @@
+import { ChatBubble } from './Chat.js';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
@@ -177,16 +178,18 @@ export function Challenge24Screen({
         data-testid="scoreboard"
       >
         {room.players.map((p) => (
-          <PlayerChip
-            key={p.id}
-            name={p.name}
-            isHost={p.id === room.host}
-            connected={p.connected}
-            isSelf={p.id === playerId}
-            score={view.wins[p.id] ?? 0}
-            scoreBump={bumpedPlayerId === p.id}
-            className="flex-1 min-w-[140px]"
-          />
+          <div key={p.id} className="relative flex flex-1 min-w-[140px]">
+            <ChatBubble playerId={p.id} />
+            <PlayerChip
+              name={p.name}
+              isHost={p.id === room.host}
+              connected={p.connected}
+              isSelf={p.id === playerId}
+              score={view.wins[p.id] ?? 0}
+              scoreBump={bumpedPlayerId === p.id}
+              className="flex-1 min-w-[140px]"
+            />
+          </div>
         ))}
       </div>
 

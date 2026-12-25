@@ -1,3 +1,6 @@
+import { ChatButton } from './Chat.js';
+import { useContext } from 'react';
+import { ChatAvailableContext } from './Chat.js';
 import { Link } from 'react-router-dom';
 import { SparklesIcon } from '@party-games/ui-kit';
 import { useState } from 'react';
@@ -16,6 +19,7 @@ const LINK_FOCUS_CLASSES =
 /** Shared site header linking the "Party Games" title back to the home page. */
 export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
   const [muted, setMutedState] = useState(getMuted);
+  const chatAvailable = useContext(ChatAvailableContext);
   if (compact) {
     return (
       <header className="flex shrink-0 items-center">
@@ -24,7 +28,7 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
           className={`inline-flex min-h-[44px] items-center gap-2 px-1.5 -ml-1.5 font-display text-lg font-bold tracking-tight text-[#eef0ff] ${LINK_FOCUS_CLASSES}`}
         >
           <SparklesIcon size={18} className="shrink-0 text-[#ffcf4a]" />
-          <span>Party Games</span>
+          <span className={chatAvailable ? 'max-[399px]:sr-only' : undefined}>Party Games</span>
         </Link>
         <button
           type="button"
@@ -38,6 +42,7 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
         >
           <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
         </button>
+        <ChatButton />
       </header>
     );
   }

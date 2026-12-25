@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { createNoopTelemetry } from './telemetry.js';
 import { challenge24, solve, type Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import {
@@ -84,6 +85,124 @@ describe('Socket.IO room server', () => {
     for (const srv of servers.splice(0)) {
       await srv.close();
     }
+  });
+
+  it('limits chat per seat', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const alice = await connectClient(serverUrl(srv), []);
+    const tab = await connectClient(serverUrl(srv), []);
+    sockets.push(alice, tab);
+    const created = await emitAck<{ code: string; seatToken: string; playerId: string }>(
+      alice,
+      'room:create',
+      { gameId: 'challenge24', name: 'Alice' },
+    );
+    await emitAck(tab, 'room:reconnect', { seatToken: created.seatToken });
+    const messages: unknown[] = [];
+    tab.on('chat:message', (message: unknown) => messages.push(message));
+    for (let i = 0; i < 5; i++) {
+      expect(await emitAck(alice, 'chat:send', { text: 'hello' })).toEqual({ ok: true });
+    }
+    const limited = await emitAck<AckError>(tab, 'chat:send', { text: 'hello' });
+    expect(limited.error.code).toBe('rate-limited');
+    await waitForCondition(() => messages.length === 5);
+    expect(messages).toEqual(Array(5).fill({ playerId: created.playerId, text: 'hello' }));
+  });
+
+  it('charges invalid chat messages against the seat rate limit', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const alice = await connectClient(serverUrl(srv), []);
+    sockets.push(alice);
+    await emitAck(alice, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    const messages: unknown[] = [];
+    alice.on('chat:message', (message: unknown) => messages.push(message));
+    for (const text of ['', 'x'.repeat(101), 'bad\ntext', '', '']) {
+      const ack = await emitAck<AckError>(alice, 'chat:send', { text });
+      expect(ack.error.code).toBe('invalid');
+    }
+    expect((await emitAck<AckError>(alice, 'chat:send', { text: '' })).error.code).toBe(
+      'rate-limited',
+    );
+    expect(messages).toEqual([]);
+  });
+
+  it('delivers chat only to current seats, including waiting seats', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const [host, guest, spectator, other, waiting] = await Promise.all(
+      Array.from({ length: 5 }, () => connectClient(serverUrl(srv), [])),
+    );
+    sockets.push(host!, guest!, spectator!, other!, waiting!);
+    const created = await emitAck<{ code: string; playerId: string }>(host!, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice',
+    });
+    const joined = await emitAck<{ playerId: string }>(guest!, 'room:join', {
+      code: created.code,
+      name: 'Bob',
+    });
+    await emitAck(spectator!, 'room:watch', { code: created.code });
+    await emitAck(other!, 'room:create', { gameId: 'challenge24', name: 'Other' });
+    const received = new Map<ClientSocket, unknown[]>();
+    for (const socket of [host!, guest!, spectator!, other!, waiting!]) {
+      const items: unknown[] = [];
+      received.set(socket, items);
+      socket.on('chat:message', (message: unknown) => items.push(message));
+    }
+    expect((await emitAck<AckError>(spectator!, 'chat:send', { text: 'no' })).error.code).toBe(
+      'not-in-room',
+    );
+    await emitAck(host!, 'room:start', {});
+    await emitAck(waiting!, 'room:join', { code: created.code, name: 'Waiting' });
+    expect(await emitAck(waiting!, 'chat:send', { text: 'hello' })).toEqual({ ok: true });
+    await waitForCondition(
+      () =>
+        received.get(host!)!.length === 1 &&
+        received.get(guest!)!.length === 1 &&
+        received.get(waiting!)!.length === 1,
+    );
+    expect(received.get(spectator!)).toHaveLength(0);
+    expect(received.get(other!)).toHaveLength(0);
+    await emitAck(host!, 'room:cancel', {});
+    await emitAck(host!, 'room:kick', { playerId: joined.playerId });
+    expect((await emitAck<AckError>(guest!, 'chat:send', { text: 'no' })).error.code).toBe(
+      'not-in-room',
+    );
+    await emitAck(host!, 'chat:send', { text: 'after removal' });
+    await waitForCondition(() => received.get(waiting!)!.length === 2);
+    expect(received.get(guest!)).toHaveLength(1);
+  });
+
+  it('keeps message content out of logs and telemetry', async () => {
+    const calls: unknown[] = [];
+    const capture = (...args: unknown[]) => {
+      calls.push(args);
+    };
+    const telemetry = createNoopTelemetry();
+    const actionSpan = vi.spyOn(telemetry, 'withActionSpan');
+    const traced = {
+      ...telemetry,
+      recordReconnect: vi.fn(capture),
+      recordRejectedAction: vi.fn(capture),
+      recordActionDuration: vi.fn(capture),
+    };
+    const srv = await createServer({
+      port: 0,
+      logger: { debug: capture, info: capture, warn: capture, error: capture },
+      telemetry: traced,
+    });
+    servers.push(srv);
+    const alice = await connectClient(serverUrl(srv), []);
+    sockets.push(alice);
+    await emitAck(alice, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    const secret = 'unique-chat-message-for-privacy-check';
+    await emitAck(alice, 'chat:send', { text: secret });
+    await emitAck(alice, 'chat:send', { text: secret + '\n' });
+    expect(JSON.stringify(calls)).not.toContain(secret);
+    expect(JSON.stringify(actionSpan.mock.calls)).not.toContain(secret);
+    expect(actionSpan).not.toHaveBeenCalled();
   });
 
   it('plays a full challenge24 round, handles late join and reconnect, and never leaks seed', async () => {
@@ -1270,6 +1389,7 @@ describe('turn timer', () => {
       await ask(ann, 'room:start', {});
       expect(srv.manager.lobbyInfo(code).turnLeftMs).toBeGreaterThan(4000);
       expect(srv.manager.turnTimer(code)?.playerId).toBe('p1');
+      expect(await ask(ann, 'chat:send', { text: 'hello' })).toEqual({ ok: true });
       await waitForCondition(() => srv.manager.lobbyInfo(code).version === 1, 8000);
       expect(srv.manager.turnTimer(code)?.playerId).toBe('p2');
     } finally {

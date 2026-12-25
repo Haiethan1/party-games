@@ -303,6 +303,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const io = new SocketIOServer(httpServer, ioOptions);
 
   const bindings = new Map<string, SocketBinding>();
+  const chatBuckets = new Map<string, { bucket: TokenBucket; usedAt: number }>();
   // Kept apart from `bindings`, so every seat action rejects an onlooker as not-in-room.
   const spectators = new Map<string, SpectatedRoom>();
   const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -733,6 +734,67 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    socket.on('chat:send', (payload: unknown, ack?: unknown) => {
+      try {
+        const binding = bindings.get(socket.id);
+        if (!binding) throw new RoomError('not-in-room', 'Socket is not in a room');
+        const room = manager.lobbyInfo(binding.code);
+        const seated = [...room.players, ...(room.waiting ?? [])];
+        if (!seated.some((player) => player.id === binding.playerId)) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        const key = JSON.stringify([binding.code, binding.playerId]);
+        let entry = chatBuckets.get(key);
+        if (!entry) {
+          entry = {
+            bucket: new TokenBucket({ capacity: 5, refillPerSec: 0.5, now }),
+            usedAt: now(),
+          };
+          chatBuckets.set(key, entry);
+        }
+        entry.usedAt = now();
+        if (!entry.bucket.consume()) throw new RoomError('rate-limited', 'Rate limit exceeded');
+        const text =
+          payload && typeof payload === 'object'
+            ? (payload as Record<string, unknown>)['text']
+            : undefined;
+        if (
+          typeof text !== 'string' ||
+          [...text].some((char) => {
+            const code = char.codePointAt(0)!;
+            return (
+              code < 32 ||
+              (code >= 127 && code <= 159) ||
+              code === 0x61c ||
+              code === 0x200e ||
+              code === 0x200f ||
+              (code >= 0x202a && code <= 0x202e) ||
+              (code >= 0x2066 && code <= 0x2069)
+            );
+          })
+        ) {
+          throw new RoomError('invalid', 'Enter a short message without control characters.');
+        }
+        const trimmed = text.trim();
+        if (!trimmed || [...trimmed].length > 100) {
+          throw new RoomError('invalid', 'Enter a message of up to 100 characters.');
+        }
+        for (const [socketId, recipient] of bindings) {
+          if (
+            recipient.code === binding.code &&
+            seated.some((player) => player.id === recipient.playerId)
+          ) {
+            io.to(socketId).emit('chat:message', { playerId: binding.playerId, text: trimmed });
+          }
+        }
+        sendAck(ack, { ok: true });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'chat:send', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
     socket.on('room:kick', (payload: unknown, ack?: unknown) => {
       try {
         if (!botBucket.consume() || !consumeIp(socket)) {
@@ -924,6 +986,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   });
 
   const sweepTimer = setInterval(() => {
+    for (const [key, entry] of chatBuckets) {
+      if (now() - entry.usedAt >= Math.max(10_000, sweepIntervalMs)) chatBuckets.delete(key);
+    }
     ipBuckets.clear(); // shortcut: full reset each minute bounds memory, upgrade if abuse needs sliding windows
     for (const roomId of unremoved) {
       logQueue = logQueue.then(async () => {
