@@ -219,7 +219,7 @@ export function ThirteenScreen({
     setSubmitting(false);
     if (!res.ok) {
       setErrorReason(res.errorMessage ?? 'Action rejected');
-      if (auto) cancelPreMove('the server rejected the pre-move');
+      if (auto) cancelPreMove(`could not be played: ${res.errorMessage ?? 'Action rejected'}`);
       return;
     }
     if (action.type === 'play') {

@@ -269,6 +269,7 @@ describe('ThirteenScreen', () => {
   });
 
   it('clears a rejected automatic play and allows a normal play', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     const onAction = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, errorMessage: 'Rejected' })
@@ -299,9 +300,12 @@ describe('ThirteenScreen', () => {
     );
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Rejected');
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Rejected');
     fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
     fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
   });
 
   it('cancels on trick reset before a new lead and logs the reason', () => {
