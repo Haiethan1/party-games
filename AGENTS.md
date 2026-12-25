@@ -27,7 +27,7 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - `pnpm verify`: run the CI verification gate (aliases `pnpm verify:fast`).
 - `pnpm smoke`: smoke-test the running Docker stack (`docker compose up -d --build` first). Required, together with the owner's manual QA, before any NAS update; agents never update the NAS themselves.
 - `pnpm guard`: inspect the git diff against `origin/develop` for potential test-weakening changes.
-- Local hooks only cover Claude Code and Antigravity (configured in `.claude/settings.json` and `.agents/hooks.json`; other tools and humans get none, and the Antigravity hooks miss edits made through shell commands), so CI is the gate. PostToolUse formats edited files; Stop runs `pnpm verify:fast`.
+- Local hooks only cover Claude Code and Antigravity (configured in `.claude/settings.json` and `.agents/hooks.json`; other tools and humans get none, and the Antigravity hooks miss edits made through shell commands), so CI is the gate. PostToolUse formats edited files; Stop runs `pnpm verify:fast`, then the test-weakening guard (blocks until findings are fixed or explained on a `TEST-CHANGES: <why>` line).
 
 ## Money rule
 
@@ -48,7 +48,7 @@ The platform never handles money: no deposits, cashouts, payments, rake, or doll
 - Protected path globs live in `.github/protected-paths.txt` (mirrored in `.github/CODEOWNERS`).
 - High-impact paths (logins, secrets, stored data, releases) are listed in `.github/high-impact-paths.txt`; a PR touching one needs two independent reviews against `REVIEW.md`.
 - Any PR touching a protected path gets the `needs-human` label; the agent must NOT merge it—stop and report `NEEDS-OWNER: <reason>`.
-- Agents must never apply a `human-approved` label.
+- Agents must never apply a `human-approved` or `test-change-ok` label.
 - A PR that changes the ledger, auth, hidden-card views, stored data or deploy files may merge, but needs a
   `## Check before release` section: what changed, how to check it, any deploy step.
 - Every PR needs the owner's approval. The owner's agents merge the owner's own PRs with `gh pr merge --admin` (only with all checks green, and where the rules above allow), and never merge or approve a contributor's PR.

@@ -1,5 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { analyzeDiff, type Finding } from './analyze.js';
 
@@ -27,6 +30,42 @@ function formatSummaryTable(findings: Finding[], base: string, head: string): st
   ].join('\n');
 }
 
+/**
+ * `base...head`, or with `worktree` the merge-base against the files on disk, untracked ones included.
+ * The latter stages into a throwaway index, so the real one is not touched.
+ */
+export function readDiff(options: {
+  base: string;
+  head: string;
+  worktree: boolean;
+  cwd?: string;
+}): string {
+  const { base, head, worktree, cwd } = options;
+  const git = (args: string[], env = process.env): string =>
+    execFileSync('git', args, {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 50 * 1024 * 1024,
+    });
+
+  if (!worktree) {
+    return git(['diff', '--unified=0', `${base}...${head}`]);
+  }
+
+  const from = git(['merge-base', base, 'HEAD']).trim();
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'guard-index-'));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index') };
+    git(['read-tree', 'HEAD'], env);
+    git(['add', '-A'], env);
+    return git(['diff', '--cached', '--unified=0', from], env);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function main(): number {
   const rawArgs = process.argv.slice(2);
   const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
@@ -39,6 +78,7 @@ function main(): number {
         head: { type: 'string', default: 'HEAD' },
         ci: { type: 'boolean', default: false },
         strict: { type: 'boolean', default: false },
+        worktree: { type: 'boolean', default: false },
       },
       strict: true,
     });
@@ -48,14 +88,11 @@ function main(): number {
     return 2;
   }
 
-  const { base, head, ci, strict } = parsed.values;
+  const { base, head, ci, strict, worktree } = parsed.values;
 
   let diffText: string;
   try {
-    diffText = execFileSync('git', ['diff', '--unified=0', `${base}...${head}`], {
-      encoding: 'utf8',
-      maxBuffer: 50 * 1024 * 1024,
-    });
+    diffText = readDiff({ base, head, worktree });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`Failed to run git diff ${base}...${head}: ${message}`);
@@ -89,4 +126,6 @@ function main(): number {
   return 0;
 }
 
-process.exitCode = main();
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  process.exitCode = main();
+}

@@ -1,0 +1,41 @@
+# Test-weakening guard (packages/verify): flags removed assertions, new skips, deleted tests, snapshot changes.
+# Fails on findings unless the owner adds the test-change-ok label after the last push. Separate from CI so
+# labelling re-runs only this. Release PRs into main are left out: their findings were settled on develop.
+name: Test guard
+on:
+  pull_request:
+    branches-ignore: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+permissions:
+  actions: read
+  contents: read
+  issues: read
+  pull-requests: read
+concurrency:
+  group: test-guard-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Did the owner acknowledge the findings?
+        id: ack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: pnpm -s exec tsx packages/verify/src/guard-ack.ts
+      # One line starting "pnpm guard --base": the owner's merge tooling reads it from the log.
+      - run: pnpm guard --base "origin/${{ github.base_ref }}" --ci ${{ steps.ack.outputs.acked != 'true' && '--strict' || '' }}
