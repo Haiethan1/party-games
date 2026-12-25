@@ -19,7 +19,7 @@ docker compose up --build
 - Web + proxied `/socket.io/` are bound only to `127.0.0.1:8080`.
 - `postgres` is internal-only on the Compose network (not published to the host).
 - `server` exposes `GET /healthz` (`200 ok`) and connects to `web` internally on `:3001`.
-- **Restarts:** with `DATABASE_URL` set, started games are logged move by move and come back after a server restart (lobbies do not). The log holds seeds and seat tokens and is deleted when the game finishes. `server` runs SQL migrations at startup when `DATABASE_URL` is set.
+- **Restarts:** with `DATABASE_URL` set, open rooms and their settings, seats, and scores come back after a server restart; running games are logged move by move. The log holds seeds and seat tokens and is deleted when the room closes. `server` runs SQL migrations at startup when `DATABASE_URL` is set.
 
 ## Playing
 

@@ -77,7 +77,7 @@ This leaves `tunnel` running, so the address stays.
 
 **In the Docker app:** pull the new images and recreate `server` and `web`, leaving `tunnel` running to keep the address.
 
-Games in progress come back after a restart; lobbies that have not started do not. The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to the version tag (see [RELEASING.md](RELEASING.md)).
+Games in progress and open lobbies come back after a restart. The images follow the `develop` branch until there is a release; then change `${TAG:-develop}` to the version tag (see [RELEASING.md](RELEASING.md)).
 
 ## Updating nas-compose.yaml
 

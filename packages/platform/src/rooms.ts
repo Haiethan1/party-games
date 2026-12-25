@@ -151,7 +151,8 @@ export interface GameSetup {
   code: string;
   gameId: string;
   config: unknown;
-  seed: string;
+  seed: string | null;
+  leader?: PlayerId | undefined;
   hostId: PlayerId;
   password?: string | undefined;
   turnMs?: number | undefined;
@@ -215,7 +216,7 @@ interface InternalRoom {
   id: string;
   code: string;
   /** Who created the room. Never logged or sent out. */
-  // shortcut: not saved, so games restored after a restart do not count against anyone
+  // shortcut: not saved, so rooms restored after a restart do not count against anyone
   source?: string | undefined;
   gameId: string;
   plugin: GamePluginLike;
@@ -234,7 +235,7 @@ interface InternalRoom {
   // shortcut: clearing storage or another browser gets around this; there are no accounts
   removedClientIds: Set<string>;
   players: InternalPlayer[];
-  // shortcut: waiting seats are lost on a server restart, since only game setup is logged.
+  // shortcut: waiting seats are lost on a restart during a running game.
   waiting: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
@@ -1028,6 +1029,43 @@ export class RoomManager {
     };
   }
 
+  /** Snapshot the lobby, including the lobby that a settled game would reopen into. */
+  lobbySnapshot(code: string): GameSetup | null {
+    const room = this.rooms.get(normalizeCode(code));
+    if (!room || (room.started && !room.settled)) return null;
+    const players = room.started
+      ? [...room.players.filter((p) => !p.left), ...room.waiting]
+      : room.players;
+    // Not by who is connected: a shutdown drops everyone, and the lobby passes host on by itself.
+    const hostId = players.some((p) => p.id === room.hostId)
+      ? room.hostId
+      : (players.find((p) => !p.isBot)?.id ?? room.hostId);
+    const leader =
+      room.started && (room.waiting.length || room.players.some((p) => p.left))
+        ? undefined
+        : room.leader;
+    return {
+      roomId: room.id,
+      code: room.code,
+      gameId: room.gameId,
+      config: room.config,
+      seed: null,
+      scores: room.scores ? { ...room.scores } : undefined,
+      leader,
+      hostId,
+      password: room.password,
+      turnMs: room.turnMs,
+      removedClientIds: [...room.removedClientIds],
+      players: players.map(({ id, name, seatToken, clientId, isBot }) => ({
+        id,
+        name,
+        seatToken,
+        clientId,
+        isBot,
+      })),
+    };
+  }
+
   /** Rebuilds a logged game by replaying its moves; humans start out disconnected. */
   restore({ setup, moves }: SavedGame): void {
     const plugin = Object.hasOwn(this.registry, setup.gameId)
@@ -1041,18 +1079,20 @@ export class RoomManager {
     }
     const { seed, config } = setup;
     const ids = setup.players.map((p) => p.id);
-    let state = plugin.init(seed, config as never, ids);
-    moves.forEach(({ playerId, action, at }, step) => {
-      const ctx: Ctx = { seed, step, at };
-      const verdict = plugin.validate(state as never, action as never, playerId, ctx);
-      if (!verdict.ok) {
-        throw new RoomError('invalid', `Logged move ${step + 1} is no longer legal`);
-      }
-      state = plugin.apply(state as never, action as never, playerId, ctx);
-    });
+    let state: unknown = seed === null ? null : plugin.init(seed, config as never, ids);
+    if (seed !== null)
+      moves.forEach(({ playerId, action, at }, step) => {
+        const ctx: Ctx = { seed, step, at };
+        const verdict = plugin.validate(state as never, action as never, playerId, ctx);
+        if (!verdict.ok) {
+          throw new RoomError('invalid', `Logged move ${step + 1} is no longer legal`);
+        }
+        state = plugin.apply(state as never, action as never, playerId, ctx);
+      });
 
     let lobbyConfig = config;
     if (
+      seed !== null &&
       plugin.winnerOf &&
       config !== null &&
       typeof config === 'object' &&
@@ -1071,6 +1111,7 @@ export class RoomManager {
       config: lobbyConfig,
       gameConfig: config,
       scores: setup.scores,
+      leader: setup.leader,
       hostId: setup.hostId,
       password: setup.password,
       turnMs: setup.turnMs,
@@ -1090,7 +1131,7 @@ export class RoomManager {
           0,
           ...[...ids, ...Object.keys(setup.scores ?? {})].map((id) => Number(id.slice(1))),
         ) + 1,
-      started: true,
+      started: seed !== null,
       settled: false,
       seed,
       state,
