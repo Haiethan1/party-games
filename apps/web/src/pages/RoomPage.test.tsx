@@ -170,6 +170,29 @@ describe('RoomPage mid-game reconnect handling', () => {
     expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
   }
 
+  it('keeps the announcer mounted when the game ends', async () => {
+    await enterMidGame(() => {});
+    const announcer = screen.getByTestId('game-announcer');
+    act(() =>
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: {
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 1, p2: 0 },
+          pool: 2,
+          over: true,
+        },
+      }),
+    );
+    expect(screen.getByTestId('game-announcer')).toBe(announcer);
+    expect(announcer).toHaveTextContent('You won the hand');
+    act(() => mockSocket.trigger('room:state', { code: 'ABCD', started: false, players: [] }));
+    expect(announcer).toBeEmptyDOMElement();
+  });
+
   it('shows retry banner on mid-game room:reconnect timeout and succeeds on retry', async () => {
     let shouldSucceed = false;
     await enterMidGame((_payload, ack) => {

@@ -34,6 +34,7 @@ export interface ScreenProps<V> {
   onBackToHub: () => void;
 }
 export interface UpdateEffects {
+  announcement?: string | undefined;
   cues?: Cue[];
   toasts?: PushToastInput[];
   winner?: { playerId: string; toast?: PushToastInput };
