@@ -19,9 +19,9 @@ export function Pool({ points, label = 'Pool', unitLabel, className = '', ...pro
       aria-label={`${label}: ${safePoints} ${unit}`}
       data-testid="pool-display"
       className={[
-        'inline-flex items-center gap-3 rounded-[16px] border border-[#ffcf4a]/35',
-        'bg-gradient-to-b from-[#262b49] to-[#1b1f33] px-4 py-2.5',
-        'shadow-[0_8px_22px_rgba(7,9,18,0.45)]',
+        'inline-flex items-center gap-3 rounded-[16px] border border-(--pg-accent)/35',
+        'bg-gradient-to-b from-(--pg-score-panel) to-(--pg-surface-1) px-4 py-2.5',
+        'shadow-(--pg-shadow-score-panel)',
         className,
       ]
         .filter(Boolean)
@@ -30,18 +30,18 @@ export function Pool({ points, label = 'Pool', unitLabel, className = '', ...pro
     >
       <span
         aria-hidden="true"
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ffcf4a]/15 text-[#ffcf4a]"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--pg-accent)/15 text-(--pg-accent-text)"
       >
         <PoolTokensIcon size={20} />
       </span>
 
       <div className="flex flex-col leading-tight">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9aa3c7]">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-(--pg-text-muted)">
           {label}
         </span>
-        <span className="font-display text-xl font-bold text-[#ffcf4a] tabular-nums">
+        <span className="font-display text-xl font-bold text-(--pg-accent-text) tabular-nums">
           {safePoints}{' '}
-          <span className="text-xs font-semibold uppercase tracking-wide text-[#ffcf4a]/80">
+          <span className="text-xs font-semibold uppercase tracking-wide text-(--pg-accent-text)/80">
             {unit}
           </span>
         </span>

@@ -78,7 +78,7 @@ export function CodeInput({ value, onChange, error, disabled = false }: CodeInpu
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span id="room-code-label" className="text-sm font-medium text-[#eef0ff]">
+      <span id="room-code-label" className="text-sm font-medium text-(--pg-text)">
         Room code
       </span>
       <div
@@ -107,21 +107,21 @@ export function CodeInput({ value, onChange, error, disabled = false }: CodeInpu
             onPaste={handlePaste}
             onFocus={(e) => e.currentTarget.select()}
             className={[
-              'h-12 w-12 sm:h-14 sm:w-14 rounded-[14px] border bg-[#141726]',
-              'text-center font-display text-2xl font-bold uppercase tracking-wider text-[#eef0ff]',
+              'h-12 w-12 sm:h-14 sm:w-14 rounded-[14px] border bg-(--pg-inset)',
+              'text-center font-display text-2xl font-bold uppercase tracking-wider text-(--pg-text)',
               'transition-colors duration-150',
-              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
               error
-                ? 'border-[#ff6b81]'
+                ? 'border-(--pg-danger)'
                 : ch
-                  ? 'border-[#7c5cff]/70 bg-[#1b1f33]'
-                  : 'border-white/15 hover:border-white/25',
+                  ? 'border-(--pg-primary)/70 bg-(--pg-surface-1)'
+                  : 'border-(--pg-overlay)/15 hover:border-(--pg-overlay)/25',
             ].join(' ')}
           />
         ))}
       </div>
       {error ? (
-        <p role="alert" className="text-xs font-medium text-[#ff8fa0]">
+        <p role="alert" className="text-xs font-medium text-(--pg-danger-text-strong)">
           {error}
         </p>
       ) : null}

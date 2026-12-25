@@ -151,7 +151,9 @@ export function Challenge24Screen({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge variant="primary">Challenge 24</Badge>
-          <span className="text-xs font-medium tracking-wider text-[#9aa3c7]">{room.code}</span>
+          <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
+            {room.code}
+          </span>
         </div>
         <div className="flex items-center gap-2">
           {room.turnMs && room.turnLeftMs !== undefined && !view.over ? (
@@ -193,10 +195,10 @@ export function Challenge24Screen({
       {/* Main Board */}
       <Panel variant="elevated" className="flex flex-col gap-4 p-3.5 sm:p-5">
         <div className="flex items-center justify-between">
-          <h1 className="font-display text-lg sm:text-xl font-bold text-[#eef0ff]">
-            Make <span className="text-[#ffcf4a]">24</span>
+          <h1 className="font-display text-lg sm:text-xl font-bold text-(--pg-text)">
+            Make <span className="text-(--pg-accent-text)">24</span>
           </h1>
-          <span className="text-xs text-[#9aa3c7]">Use each number once</span>
+          <span className="text-xs text-(--pg-text-muted)">Use each number once</span>
         </div>
 
         {/* 4 Number Tiles */}
@@ -211,7 +213,7 @@ export function Challenge24Screen({
             return spectating ? (
               <span
                 key={`${view.round}-${idx}`}
-                className="flex min-h-[60px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] text-2xl font-bold text-[#eef0ff]"
+                className="flex min-h-[60px] items-center justify-center rounded-[14px] border border-(--pg-overlay)/15 bg-(--pg-surface-2) text-2xl font-bold text-(--pg-text)"
               >
                 {num}
               </span>
@@ -244,18 +246,18 @@ export function Challenge24Screen({
                 aria-label="Expression"
                 className={[
                   'flex min-h-[60px] items-center justify-center rounded-[16px] border px-3.5 py-3 text-center',
-                  'bg-[#12141f]/90 font-display text-2xl sm:text-3xl font-semibold tracking-wide break-all',
+                  'bg-(--pg-bg)/90 font-display text-2xl sm:text-3xl font-semibold tracking-wide break-all',
                   errorReason
-                    ? 'border-[#ff6b81] text-[#eef0ff] pg-animate-shake'
+                    ? 'border-(--pg-danger) text-(--pg-text) pg-animate-shake'
                     : builder.tokens.length > 0
-                      ? 'border-[#7c5cff]/55 text-[#eef0ff]'
-                      : 'border-white/12 text-[#9aa3c7]',
+                      ? 'border-(--pg-primary)/55 text-(--pg-text)'
+                      : 'border-(--pg-overlay)/12 text-(--pg-text-muted)',
                 ].join(' ')}
               >
                 {displayExpression ? (
                   <span>{displayExpression}</span>
                 ) : (
-                  <span className="font-sans text-sm font-normal text-[#9aa3c7]">
+                  <span className="font-sans text-sm font-normal text-(--pg-text-muted)">
                     Tap numbers and operators to make 24
                   </span>
                 )}
@@ -265,7 +267,7 @@ export function Challenge24Screen({
                 <p
                   role="alert"
                   data-testid="answer-error"
-                  className="text-center text-xs sm:text-sm font-medium text-[#ff8fa0]"
+                  className="text-center text-xs sm:text-sm font-medium text-(--pg-danger-text-strong)"
                 >
                   {errorReason}
                 </p>
@@ -284,7 +286,7 @@ export function Challenge24Screen({
                       setErrorReason(null);
                       dispatch({ type: 'tapOperator', op });
                     }}
-                    className="flex min-h-[48px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] font-display text-xl sm:text-2xl font-bold text-[#eef0ff] shadow-sm transition-colors duration-150 hover:bg-[#2d3556] hover:border-[#7c5cff]/60 active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] cursor-pointer select-none"
+                    className="flex min-h-[48px] items-center justify-center rounded-[14px] border border-(--pg-overlay)/15 bg-(--pg-surface-2) font-display text-xl sm:text-2xl font-bold text-(--pg-text) shadow-sm transition-colors duration-150 hover:bg-(--pg-surface-3) hover:border-(--pg-primary)/60 active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) cursor-pointer select-none"
                   >
                     {label}
                   </button>
@@ -314,7 +316,7 @@ export function Challenge24Screen({
                     setErrorReason(null);
                     dispatch({ type: 'clear' });
                   }}
-                  className="border border-white/12"
+                  className="border border-(--pg-overlay)/12"
                 >
                   Clear
                 </Button>

@@ -37,7 +37,7 @@ export function CardTable({
     <div
       data-testid="card-table"
       className={[
-        'flex w-full min-w-0 flex-col gap-2 rounded-[24px] border-2 border-[#35c48b]/25 bg-gradient-to-b from-[#146b34] via-[#115a2c] to-[#0b4220] p-2.5 shadow-[inset_0_2px_24px_rgba(0,0,0,0.35),0_18px_44px_rgba(5,7,15,0.6)]',
+        'pg-dark-island flex w-full min-w-0 flex-col gap-2 rounded-[24px] border-2 border-[#35c48b]/25 bg-gradient-to-b from-[#146b34] via-[#115a2c] to-[#0b4220] p-2.5 shadow-[inset_0_2px_24px_rgba(0,0,0,0.35),0_18px_44px_rgba(5,7,15,0.6)]',
         'md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_auto_auto] md:items-center md:gap-1.5 md:rounded-[30px] md:p-2.5',
         className,
       ]
