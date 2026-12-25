@@ -2,6 +2,7 @@ import type { SqlExecutor } from './ledger/types.js';
 import type { GameMove, GameSetup, SavedGame } from './rooms.js';
 
 export interface GameLog {
+  /** Replaces the room's whole log. A null `seed` is a saved lobby, with no moves. */
   start(setup: GameSetup): Promise<void>;
   /** `step` counts from 1. */
   append(roomId: string, step: number, move: GameMove): Promise<void>;
@@ -14,7 +15,12 @@ export class SqlGameLog implements GameLog {
   constructor(private readonly db: SqlExecutor) {}
 
   async start(setup: GameSetup): Promise<void> {
-    await this.insert(setup.roomId, 0, setup);
+    await this.db.query(
+      `WITH removed AS (DELETE FROM game_log WHERE room_id = $1 AND step > 0)
+       INSERT INTO game_log (room_id, step, entry, at) VALUES ($1, 0, $2::jsonb, NOW())
+       ON CONFLICT (room_id, step) DO UPDATE SET entry = EXCLUDED.entry, at = NOW()`,
+      [setup.roomId, JSON.stringify(setup)],
+    );
   }
 
   async append(roomId: string, step: number, move: GameMove): Promise<void> {

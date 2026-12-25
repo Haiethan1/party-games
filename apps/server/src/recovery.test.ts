@@ -49,7 +49,7 @@ describe('recovery after a restart', () => {
     return socket;
   }
 
-  it('brings a game back, lets players finish it, and drops its log', async () => {
+  it('brings a game back, finishes it, and restores its lobby', async () => {
     const db = createPgliteExecutor();
     await migrate(db);
     const gameLog = new SqlGameLog(db);
@@ -99,11 +99,176 @@ describe('recovery after a restart', () => {
     expect((await answer(ben2, before)).ok).toBe(true);
     await waitFor(() => after.at(-1)!.view.over);
     await servers.splice(0)[0]!.close();
-    expect(await gameLog.load(60_000)).toEqual([]);
+    expect(await gameLog.load(60_000)).toHaveLength(1);
 
-    // A finished game is not brought back again.
+    const third = await boot();
+    expect(third.manager.activeRoomCount).toBe(1);
+    expect(third.manager.lobbyInfo(host.code).started).toBe(false);
+    expect(third.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([0, 0]);
+  });
+
+  it('restores a private lobby and removes it after everyone leaves', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    const boot = async () => {
+      const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+      servers.push(server);
+      return server;
+    };
+    const first = await boot();
+    const ann = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      config: { rounds: 2 },
+      private: true,
+    });
+    await servers.splice(0)[0]!.close();
+    const second = await boot();
+    expect(second.manager.lobbyInfo(host.code).config).toEqual({ rounds: 2 });
+    expect(second.manager.lobbyInfo(host.code).password).toBeTruthy();
+    const ann2 = await connect(second);
+    expect((await emit<Seat>(ann2, 'room:reconnect', { seatToken: host.seatToken })).ok).toBe(true);
+    expect((await emit<{ ok: boolean }>(ann2, 'room:leave', {})).ok).toBe(true);
+    await servers.splice(0)[0]!.close();
     const third = await boot();
     expect(third.manager.activeRoomCount).toBe(0);
+  });
+
+  it('restores waiting seats and can restart again after playAgain and a new game', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    const boot = async () => {
+      const server = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+      servers.push(server);
+      return server;
+    };
+    const first = await boot();
+    const views: ViewEvent[] = [];
+    const ann = await connect(first, views);
+    const ben = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      config: { rounds: 1 },
+    });
+    const guest = await emit<Seat>(ben, 'room:join', { code: host.code, name: 'Ben' });
+    await emit(ann, 'room:start', {});
+    await waitFor(() => views.length === 1);
+    const cat = await connect(first);
+    const waiter = await emit<Seat>(cat, 'room:join', { code: host.code, name: 'Cat' });
+    expect(waiter.ok).toBe(true);
+    await emit(ann, 'game:action', {
+      action: { type: 'answer', expression: solve(views[0]!.view.hand) },
+      expectedVersion: 0,
+    });
+    await servers.splice(0)[0]!.close();
+    const second = await boot();
+    // The shutdown drops everyone one by one; that must not move the host.
+    expect(second.manager.lobbyInfo(host.code).host).toBe('p1');
+    expect(second.manager.lobbyInfo(host.code).players.map((p) => p.name)).toEqual([
+      'Ann',
+      'Ben',
+      'Cat',
+    ]);
+    expect(second.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([1, -1, 0]);
+    const ann2 = await connect(second);
+    const ben2 = await connect(second);
+    const cat2 = await connect(second);
+    for (const [socket, seat] of [
+      [ann2, host],
+      [ben2, guest],
+      [cat2, waiter],
+    ] as const) {
+      expect((await emit<Seat>(socket, 'room:reconnect', { seatToken: seat.seatToken })).ok).toBe(
+        true,
+      );
+    }
+    expect((await emit<{ ok: boolean }>(ann2, 'room:start', {})).ok).toBe(true);
+    await servers.splice(0)[0]!.close();
+    const third = await boot();
+    expect(third.manager.lobbyInfo(host.code).started).toBe(true);
+    expect(third.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([1, -1, 0]);
+  });
+
+  it('saves a room at shutdown when its first save failed', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    let failed = false;
+    const flaky: GameLog = {
+      start: async (setup) => {
+        if (!failed) {
+          failed = true;
+          throw new Error('database down');
+        }
+        await gameLog.start(setup);
+      },
+      append: (...args) => gameLog.append(...args),
+      remove: (roomId) => gameLog.remove(roomId),
+      load: (maxAge) => gameLog.load(maxAge),
+    };
+    const first = await createServer({ port: 0, gameLog: flaky, logger: createNoopLogger() });
+    servers.push(first);
+    const ann = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    await servers.splice(0)[0]!.close();
+    expect(failed).toBe(true);
+    expect((await gameLog.load(60_000)).map((g) => g.setup.code)).toEqual([host.code]);
+  });
+
+  it('keeps a kicked token invalid after restart', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    const first = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(first);
+    const ann = await connect(first);
+    const ben = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    const guest = await emit<Seat & { playerId: string }>(ben, 'room:join', {
+      code: host.code,
+      name: 'Ben',
+    });
+    expect((await emit<{ ok: boolean }>(ann, 'room:kick', { playerId: guest.playerId })).ok).toBe(
+      true,
+    );
+    await servers.splice(0)[0]!.close();
+    const second = await createServer({ port: 0, gameLog, logger: createNoopLogger() });
+    servers.push(second);
+    const reconnect = await connect(second);
+    expect((await emit<Seat>(reconnect, 'room:reconnect', { seatToken: guest.seatToken })).ok).toBe(
+      false,
+    );
+  });
+
+  it('refreshes an open lobby while a connected player idles', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    const first = await createServer({
+      port: 0,
+      gameLog,
+      logger: createNoopLogger(),
+      idleMs: 1_000,
+      sweepIntervalMs: 20,
+    });
+    servers.push(first);
+    const ann = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(await gameLog.load(1_000)).toHaveLength(1);
+    await servers.splice(0)[0]!.close();
+    const second = await createServer({
+      port: 0,
+      gameLog,
+      logger: createNoopLogger(),
+      idleMs: 1_000,
+    });
+    servers.push(second);
+    expect(second.manager.lobbyInfo(host.code).players).toHaveLength(1);
   });
 
   it('restores a game logged by the old server, which also stored account fields', async () => {
@@ -165,7 +330,14 @@ describe('recovery after a restart', () => {
       expectedVersion: 0,
     });
     expect((await emit<{ ok: boolean }>(ann, 'room:playAgain', {})).ok).toBe(true);
-    expect((await emit<{ ok: boolean }>(ann, 'room:start', {})).ok).toBe(true);
+    await servers.splice(0)[0]!.close();
+    const lobby = await boot();
+    expect(lobby.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([1, -1]);
+    const annAgain = await connect(lobby);
+    expect((await emit<Seat>(annAgain, 'room:reconnect', { seatToken: host.seatToken })).ok).toBe(
+      true,
+    );
+    expect((await emit<{ ok: boolean }>(annAgain, 'room:start', {})).ok).toBe(true);
     await servers.splice(0)[0]!.close();
 
     const second = await boot();
