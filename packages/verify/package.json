@@ -10,5 +10,9 @@
   },
   "dependencies": {
     "@party-games/game-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@party-games/challenge24": "workspace:*",
+    "@party-games/thirteen": "workspace:*"
   }
 }

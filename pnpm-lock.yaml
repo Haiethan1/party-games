@@ -392,6 +392,13 @@ importers:
       '@party-games/game-kit':
         specifier: workspace:*
         version: link:../game-kit
+    devDependencies:
+      '@party-games/challenge24':
+        specifier: workspace:*
+        version: link:../../games/challenge24
+      '@party-games/thirteen':
+        specifier: workspace:*
+        version: link:../../games/thirteen
 
 packages:
 
