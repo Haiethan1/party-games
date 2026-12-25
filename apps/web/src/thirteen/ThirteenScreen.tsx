@@ -704,13 +704,15 @@ export function ThirteenScreen({
             </div>
           ) : (
             <div
-              data-hand-origin
               className={[
                 'flex w-full min-w-0 flex-col gap-2',
                 !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
               ].join(' ')}
             >
-              <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2">
+              <div
+                data-hand-origin
+                className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2"
+              >
                 <div className="flex min-h-[44px] items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">

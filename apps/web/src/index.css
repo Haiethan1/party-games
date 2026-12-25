@@ -61,6 +61,9 @@ body {
   color: #ffcf4a;
   animation: pg-burst 800ms ease-out forwards;
 }
+.pg-effect-turn {
+  right: 30%;
+}
 @keyframes pg-cross {
   0% {
     opacity: 0;

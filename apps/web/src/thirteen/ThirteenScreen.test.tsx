@@ -28,6 +28,7 @@ function setDesktopMatchMedia(matches: boolean): void {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,
@@ -1007,23 +1008,23 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
 
   it('animates newly played cards into center from the playing seat direction without re-triggering on hand selection', () => {
     setDesktopMatchMedia(true);
-    const bounds = vi
-      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockImplementation(function (this: HTMLElement) {
-        const left = this.dataset.playerId === 'p2' ? 10 : 100;
-        const top = this.hasAttribute('data-hand-origin') ? 300 : 100;
-        return {
-          left,
-          top,
-          width: 100,
-          height: 100,
-          right: left + 100,
-          bottom: top + 100,
-          x: left,
-          y: top,
-          toJSON: () => ({}),
-        };
-      });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const left = this.dataset.playerId === 'p2' ? 10 : 100;
+      const top = this.hasAttribute('data-hand-origin') ? 300 : 100;
+      return {
+        left,
+        top,
+        width: 100,
+        height: 100,
+        right: left + 100,
+        bottom: top + 100,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      };
+    });
     const { rerender } = render(
       <ThirteenScreen
         room={ROOM}
@@ -1082,7 +1083,6 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     ).toBe('0px');
     expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
     expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');
-    bounds.mockRestore();
   });
 
   it('announces singular card count in player-seat aria-label and attaches ResizeObserver after invalid-to-valid transition', () => {

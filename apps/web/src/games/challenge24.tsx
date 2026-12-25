@@ -134,7 +134,7 @@ export const challenge24: Game<Challenge24View> = {
     wide: false,
     update: (prev, next, names) => {
       const cues: ('deal' | 'win')[] = [];
-      if (!prev || (next.round !== prev.round && !next.over)) cues.push('deal');
+      if (!next.over && (!prev || next.round !== prev.round)) cues.push('deal');
       if (prev) {
         for (const [playerId, score] of Object.entries(next.wins)) {
           if (score > (prev.wins[playerId] ?? 0))
