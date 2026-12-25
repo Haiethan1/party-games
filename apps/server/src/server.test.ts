@@ -86,7 +86,7 @@ describe('Socket.IO room server', () => {
     }
   });
 
-  it('plays a full challenge24 round, rejects stale/late-join, handles reconnect, and never leaks seed', async () => {
+  it('plays a full challenge24 round, handles late join and reconnect, and never leaks seed', async () => {
     const srv = await createServer({ port: 0 });
     servers.push(srv);
     const url = serverUrl(srv);
@@ -135,16 +135,18 @@ describe('Socket.IO room server', () => {
     const seed = internalRooms.get(createAck.code)?.seed;
     expect(seed).toMatch(/^[0-9a-f]{32}$/);
 
-    // Third client trying to join after start is rejected
+    // Third client waits for the next game
     const charlie = await connectClient(url, capturedAll);
     sockets.push(charlie);
-    const lateJoinAck = await emitAck<AckError>(charlie, 'room:join', {
+    const charlieViews: ViewEvent[] = [];
+    charlie.on('game:view', (view: ViewEvent) => charlieViews.push(view));
+    const lateJoinAck = await emitAck<{ ok: true }>(charlie, 'room:join', {
       code: createAck.code,
       name: 'Charlie',
     });
     capturedAll.push(lateJoinAck);
-    expect(lateJoinAck.ok).toBe(false);
-    expect(lateJoinAck.error.code).toBe('already-started');
+    expect(lateJoinAck.ok).toBe(true);
+    expect(charlieViews).toHaveLength(0);
 
     // Solve round 0
     const initialView = aliceViews[aliceViews.length - 1]!;
@@ -160,7 +162,10 @@ describe('Socket.IO room server', () => {
     expect(actionAck.ok).toBe(true);
     expect(actionAck.version).toBe(1);
 
-    await waitForCondition(() => aliceViews.some((v) => v.version === 1));
+    await waitForCondition(
+      () => aliceViews.some((v) => v.version === 1) && bobViews.some((v) => v.version === 1),
+    );
+    expect(charlieViews).toHaveLength(0);
 
     // Stale expectedVersion (0) is rejected
     const staleAck = await emitAck<AckError>(bob, 'game:action', {
@@ -221,6 +226,11 @@ describe('Socket.IO room server', () => {
 
     await waitForCondition(() => aliceViews.some((v) => v.version === 2));
     expect(aliceViews[aliceViews.length - 1]?.view.over).toBe(true);
+
+    expect(charlieViews).toHaveLength(0);
+    expect(await emitAck<{ ok: true }>(alice, 'room:playAgain', {})).toEqual({ ok: true });
+    expect(await emitAck<{ ok: true }>(alice, 'room:start', {})).toEqual({ ok: true });
+    await waitForCondition(() => charlieViews.length > 0);
 
     // Verify every captured message and ack payload never contains the game seed
     expect(capturedAll.length).toBeGreaterThan(0);
@@ -286,10 +296,7 @@ describe('Socket.IO room server', () => {
     await disconnectPromise;
 
     // Server remains healthy for existing clients
-    const pingAck = await emitAck<AckError>(bob, 'room:join', {
-      code: createAck.code,
-      name: 'Bob2',
-    });
+    const pingAck = await emitAck<AckError>(alice, 'room:start', {});
     expect(pingAck.ok).toBe(false);
     expect(pingAck.error.code).toBe('already-started');
   });
@@ -386,6 +393,56 @@ describe('Socket.IO room server', () => {
     }
     expect(results.slice(0, 30).every((r) => r.error.code === 'not-found')).toBe(true);
     expect(results.slice(30).every((r) => r.error.code === 'rate-limited')).toBe(true);
+  });
+
+  it('stops one visitor from holding more than a few rooms', async () => {
+    const srv = await createServer({ port: 0, now: () => 3_000_000, trustProxy: true });
+    servers.push(srv);
+    const open = async (ip: string): Promise<ClientSocket> => {
+      const s = createClient(serverUrl(srv), {
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { 'x-real-ip': ip },
+      });
+      sockets.push(s);
+      await new Promise<void>((resolve) => s.once('connect', () => resolve()));
+      return s;
+    };
+    const create = async (ip: string): Promise<AckError> =>
+      emitAck<AckError>(await open(ip), 'room:create', { gameId: 'challenge24', name: 'A' });
+
+    // Privacy addresses inside one IPv6 /64 are one visitor.
+    for (let i = 0; i < 10; i++) expect((await create(`2001:db8:0:1::${i + 1}`)).ok).toBe(true);
+    for (const s of sockets) s.close();
+    expect((await create('2001:db8::1:aaaa:bbbb:cccc:dddd')).error.code).toBe('too-many-rooms');
+    expect((await create('2001:db8:0:2::1')).ok).toBe(true);
+    // IPv4-mapped addresses are not lumped together, even written in hex (cb00:7105 is 203.0.113.5).
+    for (let i = 0; i < 10; i++) expect((await create('::ffff:cb00:7105')).ok).toBe(true);
+    expect((await create('::ffff:cb00:7106')).ok).toBe(true);
+    // Every spelling of one IPv4 address is one visitor.
+    for (const same of ['203.0.113.5', '::ffff:203.0.113.5', '0:0:0:0:0:FFFF:CB00:7105']) {
+      expect((await create(same)).error.code).toBe('too-many-rooms');
+    }
+    expect(srv.manager.activeRoomCount).toBe(22);
+  });
+
+  it('rate limits room:start, and room:leave without the other lobby events using it up', async () => {
+    const srv = await createServer({ port: 0, now: () => 3_000_000 });
+    servers.push(srv);
+    const host = await connectClient(serverUrl(srv), []);
+    sockets.push(host);
+    await emitAck(host, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    const starts: AckError[] = [];
+    for (let i = 0; i < 8; i++) starts.push(await emitAck<AckError>(host, 'room:start', {}));
+    expect(starts[0]!.error.code).toBe('not-enough-players');
+    expect(starts[7]!.error.code).toBe('rate-limited');
+    // A rejected leave would strand a ghost seat: the client does not retry it.
+    expect(await emitAck(host, 'room:leave', {})).toEqual({ ok: true });
+
+    const leaves: AckError[] = [];
+    for (let i = 0; i < 25; i++) leaves.push(await emitAck<AckError>(host, 'room:leave', {}));
+    expect(leaves[0]!.error.code).toBe('not-in-room');
+    expect(leaves[24]!.error.code).toBe('rate-limited');
   });
 
   it('rate limits room:create/join/reconnect with a separate stricter bucket and surfaces server-full via ack', async () => {
@@ -689,6 +746,7 @@ describe('Socket.IO room server', () => {
 
     // A bot turn is pending now; advancing the clock lets the idle sweep cancel it.
     await waitForCondition(() => botTimers.length > 0);
+    await emitAck(alice, 'room:leave', {}); // only rooms with no connected human are swept
     nowMs += 200;
     await waitForCondition(() => srv.manager.activeRoomCount === 0);
     for (const h of botTimers) expect(clearSpy).toHaveBeenCalledWith(h);
@@ -1083,6 +1141,54 @@ describe('private rooms', () => {
 });
 
 describe('turn timer', () => {
+  it('broadcasts the reopened lobby to a waiter when an unattended game settles', async () => {
+    let releaseAppend!: () => void;
+    const appendPending = new Promise<void>((resolve) => {
+      releaseAppend = resolve;
+    });
+    const srv = await createServer({
+      port: 0,
+      gameLog: {
+        start: async () => {},
+        append: async () => appendPending,
+        remove: async () => {},
+        load: async () => [],
+      },
+    });
+    const url = serverUrl(srv);
+    const [ann, ben, waiter] = await Promise.all([0, 1, 2].map(() => connectClient(url, [])));
+    const states: LobbyInfo[] = [];
+    waiter!.on('room:state', (info: LobbyInfo) => states.push(info));
+    try {
+      const host = await emitAck<{ code: string }>(ann!, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        config: { rounds: 1 },
+        turnSeconds: 5,
+      });
+      await emitAck(ben!, 'room:join', { code: host.code, name: 'Ben' });
+      await emitAck(ann!, 'room:start', {});
+      const joined = await emitAck<{ playerId: string }>(waiter!, 'room:join', {
+        code: host.code,
+        name: 'Charlie',
+      });
+      ann!.disconnect();
+      ben!.disconnect();
+      await waitForCondition(() =>
+        srv.manager.lobbyInfo(host.code).players.every((p) => !p.connected),
+      );
+      await waitForCondition(() => !srv.manager.lobbyInfo(host.code).started, 8000);
+      await waitForCondition(() => states.some((s) => !s.started && s.host === joined.playerId));
+      expect(states.at(-1)?.players.map((p) => p.id)).toContain(joined.playerId);
+    } finally {
+      releaseAppend();
+      ann!.close();
+      ben!.close();
+      waiter!.close();
+      await srv.close();
+    }
+  }, 15_000);
+
   it('passes a stalled turn on its own and puts the next player on the clock', async () => {
     type S = { n: number };
     const timed = {
@@ -1184,6 +1290,13 @@ describe('turn timer', () => {
       const bobStates: LobbyInfo[] = [];
       bob.on('room:state', (info: LobbyInfo) => bobStates.push(info));
 
+      const fractionalCreate = await emitAck<AckError>(alice, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Alice',
+        turnSeconds: 30.5,
+      });
+      expect(fractionalCreate.error.code).toBe('invalid-payload');
+
       const created = await emitAck<{
         ok: true;
         code: string;
@@ -1227,6 +1340,11 @@ describe('turn timer', () => {
       });
       expect(invalidTurnAck.ok).toBe(false);
       expect(invalidTurnAck.error.code).toBe('invalid-payload');
+
+      const fractionalSettings = await emitAck<AckError>(alice, 'room:settings', {
+        turnSeconds: 30.5,
+      });
+      expect(fractionalSettings.error.code).toBe('invalid-payload');
 
       // Success: host updates settings and non-host receives room:state update
       const beforeCount = bobStates.length;

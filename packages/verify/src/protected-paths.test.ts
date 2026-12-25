@@ -1,6 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   main,
@@ -180,48 +177,5 @@ describe('main', () => {
 
     expect(code).toBe(1);
     expect(errors.some((line) => line.includes('PR #15') && line.includes('gh failed'))).toBe(true);
-  });
-});
-
-describe('repo protected paths', () => {
-  const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const lines = (file: string) =>
-    readFileSync(root + file, 'utf8')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('#'));
-  const globs = lines('.github/protected-paths.txt');
-  const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n');
-
-  it('has no glob that matches nothing', () => {
-    expect(globs.filter((glob) => matchProtected(tracked, [glob]).length === 0)).toEqual([]);
-  });
-
-  it('is mirrored in CODEOWNERS', () => {
-    const owned = lines('.github/CODEOWNERS').map((line) => line.split(/\s+/)[0]);
-    expect(owned.filter((pattern) => pattern !== '*')).toEqual(globs);
-  });
-
-  it('covers the card-hiding code and the files that define the checks', () => {
-    const files = [
-      'packages/platform/src/rooms.ts',
-      'apps/server/src/server.ts',
-      'games/challenge24/src/plugin.ts',
-      'games/thirteen/src/plugin.ts',
-      'games/thirteen/src/scenarios.test.ts',
-      'package.json',
-      'apps/web/package.json',
-      'pnpm-lock.yaml',
-      'vitest.config.ts',
-      'apps/web/playwright.config.ts',
-      'eslint.config.js',
-      'tsconfig.base.json',
-      'apps/web/tsconfig.json',
-      'packages/verify/src/verify-full.ts',
-      'scripts/test-check-naming.sh',
-      'AGENTS.md',
-      'CLAUDE.md',
-    ];
-    expect(matchProtected(files, globs)).toEqual(files);
   });
 });

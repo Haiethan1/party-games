@@ -20,6 +20,8 @@ const MIN_TURN_MS = 5_000;
 const MAX_TURN_MS = 300_000;
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
+// A household behind one address is one visitor, so this leaves room for a few tables.
+const DEFAULT_MAX_ROOMS_PER_VISITOR = 10;
 const MAX_NAME_LENGTH = 24;
 const MAX_CODE_ATTEMPTS = 1024;
 
@@ -31,6 +33,7 @@ export type RoomErrorCode =
   | 'duplicate-name'
   | 'room-full'
   | 'server-full'
+  | 'too-many-rooms'
   | 'invalid-token'
   | 'not-host'
   | 'not-enough-players'
@@ -69,6 +72,7 @@ export interface GamePluginLike {
   settle(state: never): Record<PlayerId, number>;
   readonly winnerOf?: ((state: never) => PlayerId | undefined) | undefined;
   readonly turnTimeout?: boolean | undefined;
+  readonly firstTurnExtraMs?: number | undefined;
   secretsOf(state: never, player: PlayerId): string[];
   readonly bot?: ((view: never, legalActions: never, rng: Rng) => { type: string }) | undefined;
 }
@@ -80,6 +84,8 @@ export interface RoomManagerOptions {
   randomBytes?: ((n: number) => Uint8Array) | undefined;
   idleMs?: number | undefined;
   maxRooms?: number | undefined;
+  /** Rooms one `createRoom` source may hold at once. */
+  maxRoomsPerVisitor?: number | undefined;
 }
 
 export interface LobbyPlayerInfo {
@@ -106,6 +112,7 @@ export interface LobbyInfo {
   /** Time left on the current turn when this was sent. */
   turnLeftMs?: number;
   players: LobbyPlayerInfo[];
+  waiting?: LobbyPlayerInfo[];
 }
 
 export interface CreateRoomResult {
@@ -201,6 +208,9 @@ interface InternalPlayer {
 interface InternalRoom {
   id: string;
   code: string;
+  /** Who created the room. Never logged or sent out. */
+  // shortcut: not saved, so games restored after a restart do not count against anyone
+  source?: string | undefined;
   gameId: string;
   plugin: GamePluginLike;
   config: unknown;
@@ -218,6 +228,8 @@ interface InternalRoom {
   // shortcut: clearing storage or another browser gets around this; there are no accounts
   removedClientIds: Set<string>;
   players: InternalPlayer[];
+  // shortcut: waiting seats are lost on a server restart, since only game setup is logged.
+  waiting: InternalPlayer[];
   nextPlayerSeq: number;
   started: boolean;
   settled: boolean;
@@ -272,6 +284,7 @@ export class RoomManager {
   private readonly randomBytes: (n: number) => Uint8Array;
   private readonly idleMs: number;
   private readonly maxRooms: number;
+  private readonly maxRoomsPerVisitor: number;
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly seatIndex = new Map<string, { code: string; playerId: PlayerId }>();
 
@@ -287,6 +300,7 @@ export class RoomManager {
     if (!Number.isInteger(this.maxRooms) || this.maxRooms < 0) {
       throw new RangeError(`maxRooms must be a non-negative integer, got ${this.maxRooms}`);
     }
+    this.maxRoomsPerVisitor = opts.maxRoomsPerVisitor ?? DEFAULT_MAX_ROOMS_PER_VISITOR;
   }
 
   private generateCode(): string {
@@ -326,10 +340,11 @@ export class RoomManager {
 
   private addPlayerToRoom(room: InternalRoom, name: string, clientId?: string): InternalPlayer {
     const trimmed = normalizeName(name);
-    if (room.players.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+    const occupied = [...room.players.filter((x) => !x.left), ...room.waiting];
+    if (occupied.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
-    if (room.players.length >= room.plugin.maxPlayers) {
+    if (occupied.length >= room.plugin.maxPlayers) {
       throw new RoomError('room-full', `Room '${room.code}' is full`);
     }
 
@@ -344,8 +359,11 @@ export class RoomManager {
       connected: true,
       isBot: false,
     };
-    room.players.push(player);
-    delete room.leader;
+    if (room.started) room.waiting.push(player);
+    else {
+      room.players.push(player);
+      delete room.leader;
+    }
     this.seatIndex.set(seatToken, { code: room.code, playerId });
     return player;
   }
@@ -408,6 +426,7 @@ export class RoomManager {
     isPrivate = false,
     turnMs?: number,
     clientId?: string,
+    source?: string,
   ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
@@ -423,10 +442,17 @@ export class RoomManager {
     if (this.rooms.size >= this.maxRooms) {
       throw new RoomError('server-full', `Maximum number of rooms (${this.maxRooms}) reached`);
     }
+    if (
+      source !== undefined &&
+      [...this.rooms.values()].filter((r) => r.source === source).length >= this.maxRoomsPerVisitor
+    ) {
+      throw new RoomError('too-many-rooms', 'You have too many rooms open. Try again later.');
+    }
     const code = this.generateCode();
     const room: InternalRoom = {
       id: randomUUID(),
       code,
+      source,
       gameId,
       plugin,
       config,
@@ -437,6 +463,7 @@ export class RoomManager {
       guesses: new Map(),
       removedClientIds: new Set(),
       players: [],
+      waiting: [],
       nextPlayerSeq: 1,
       started: false,
       settled: false,
@@ -490,15 +517,13 @@ export class RoomManager {
     clientId?: string,
   ): JoinRoomResult {
     const room = this.getRoom(code);
-    if (room.started) {
-      throw new RoomError('already-started', `Room '${room.code}' has already started`);
-    }
     if (room.password) this.checkPassword(room, password, source);
     if (clientId !== undefined && room.removedClientIds.has(clientId)) {
       throw new RoomError('removed', 'You were removed from this room');
     }
     const player = this.addPlayerToRoom(room, name, clientId);
     room.lastActiveAt = this.now();
+    this.reopenForStrandedWaiter(room.code);
     return { playerId: player.id, seatToken: player.seatToken! };
   }
 
@@ -508,18 +533,27 @@ export class RoomManager {
    */
   leave(code: string, playerId: PlayerId): boolean {
     const room = this.getRoom(code);
+    const waitingIndex = room.waiting.findIndex((p) => p.id === playerId);
+    if (waitingIndex !== -1) {
+      const [gone] = room.waiting.splice(waitingIndex, 1);
+      if (gone?.seatToken) this.seatIndex.delete(gone.seatToken);
+      room.lastActiveAt = this.now();
+      return true;
+    }
     if (room.started) {
-      this.setConnected(code, playerId, false);
       const leaver = room.players.find((p) => p.id === playerId);
-      if (leaver) leaver.left = true;
-      // A finished game has nothing to rejoin: free the room once no human is left.
+      if (!leaver)
+        throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
+      leaver.left = true;
+      this.setConnected(code, playerId, false);
       if (
+        !room.started ||
         !room.plugin.isTerminal(room.state as never) ||
         room.players.some((p) => !p.isBot && p.connected)
-      ) {
+      )
         return true;
-      }
-      for (const p of room.players) if (p.seatToken) this.seatIndex.delete(p.seatToken);
+      for (const p of [...room.players, ...room.waiting])
+        if (p.seatToken) this.seatIndex.delete(p.seatToken);
       this.rooms.delete(room.code);
       return false;
     }
@@ -719,6 +753,11 @@ export class RoomManager {
       delete room.leader;
     }
     room.players = room.players.filter((p) => !p.left);
+    if (room.waiting.length) {
+      room.players.push(...room.waiting);
+      room.waiting = [];
+      delete room.leader;
+    }
     // A host who left or dropped cannot start the next game: a connected human takes over.
     const host = room.players.find((p) => p.id === room.hostId);
     if (!host?.connected) {
@@ -739,6 +778,20 @@ export class RoomManager {
     room.lastActiveAt = this.now();
   }
 
+  reopenForStrandedWaiter(code: string): boolean {
+    const room = this.getRoom(code);
+    if (
+      room.started &&
+      room.settled &&
+      room.waiting.some((p) => p.connected) &&
+      !room.players.some((p) => !p.isBot && p.connected)
+    ) {
+      this.reopenLobby(room);
+      return true;
+    }
+    return false;
+  }
+
   reconnect(seatToken: string): ReconnectResult {
     if (typeof seatToken !== 'string' || seatToken.length === 0) {
       throw new RoomError('invalid-token', 'Invalid seat token');
@@ -752,21 +805,30 @@ export class RoomManager {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Room no longer exists');
     }
-    const player = room.players.find((p) => p.id === entry.playerId);
+    const player = [...room.players, ...room.waiting].find((p) => p.id === entry.playerId);
     if (!player) {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Player no longer in room');
+    }
+    if (
+      player.left &&
+      (room.players.filter((p) => !p.left).length + room.waiting.length >= room.plugin.maxPlayers ||
+        room.waiting.some((p) => p.name.toLowerCase() === player.name.toLowerCase()))
+    ) {
+      this.seatIndex.delete(seatToken);
+      throw new RoomError('invalid-token', 'Seat no longer available');
     }
     player.connected = true;
     delete player.disconnectedAt;
     delete player.left;
     room.lastActiveAt = this.now();
+    this.reopenForStrandedWaiter(room.code);
     return { code: room.code, playerId: player.id };
   }
 
   setConnected(code: string, playerId: PlayerId, connected: boolean): void {
     const room = this.getRoom(code);
-    const player = room.players.find((p) => p.id === playerId);
+    const player = [...room.players, ...room.waiting].find((p) => p.id === playerId);
     if (!player) {
       throw new RoomError('not-in-room', `Player '${playerId}' is not in room '${room.code}'`);
     }
@@ -776,6 +838,7 @@ export class RoomManager {
     }
     player.connected = connected;
     room.lastActiveAt = this.now();
+    this.reopenForStrandedWaiter(room.code);
   }
 
   start(code: string, playerId: PlayerId): void {
@@ -873,6 +936,10 @@ export class RoomManager {
     return { version: room.version, at: ctx.at };
   }
 
+  private turnLimit(room: InternalRoom): number {
+    return (room.turnMs ?? 0) + (room.version === 0 ? (room.plugin.firstTurnExtraMs ?? 0) : 0);
+  }
+
   /** Who is on the clock, for rooms with a turn timer: the first human with a move to make. */
   turnTimer(code: string): { playerId: PlayerId; version: number; ms: number } | null {
     const room = this.rooms.get(normalizeCode(code));
@@ -881,7 +948,7 @@ export class RoomManager {
     const mover = room.players.find(
       (p) => !p.isBot && room.plugin.legalActions(room.state as never, p.id).length > 0,
     );
-    return mover ? { playerId: mover.id, version: room.version, ms: room.turnMs } : null;
+    return mover ? { playerId: mover.id, version: room.version, ms: this.turnLimit(room) } : null;
   }
 
   /** The turn ran out: the game's own timeout rule moves for the player. */
@@ -958,12 +1025,24 @@ export class RoomManager {
       state = plugin.apply(state as never, action as never, playerId, ctx);
     });
 
+    let lobbyConfig = config;
+    if (
+      plugin.winnerOf &&
+      config !== null &&
+      typeof config === 'object' &&
+      !Array.isArray(config)
+    ) {
+      const rest = { ...(config as Record<string, unknown>) };
+      delete rest['leader'];
+      lobbyConfig = Object.keys(rest).length ? rest : undefined;
+    }
+
     this.rooms.set(setup.code, {
       id: setup.roomId,
       code: setup.code,
       gameId: setup.gameId,
       plugin,
-      config,
+      config: lobbyConfig,
       gameConfig: config,
       scores: setup.scores,
       hostId: setup.hostId,
@@ -972,6 +1051,7 @@ export class RoomManager {
       turnStartedAt: this.now(),
       guesses: new Map(),
       removedClientIds: new Set(setup.removedClientIds ?? []),
+      waiting: [],
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,
@@ -1010,7 +1090,17 @@ export class RoomManager {
       ...(room.config !== undefined ? { config: room.config } : {}),
       ...(room.turnMs ? { turnMs: room.turnMs } : {}),
       ...(room.turnMs && room.started && !room.plugin.isTerminal(room.state as never)
-        ? { turnLeftMs: Math.max(0, room.turnStartedAt + room.turnMs - this.now()) }
+        ? { turnLeftMs: Math.max(0, room.turnStartedAt + this.turnLimit(room) - this.now()) }
+        : {}),
+      ...(room.waiting.length
+        ? {
+            waiting: room.waiting.map((p) => ({
+              id: p.id,
+              name: p.name,
+              connected: p.connected,
+              isBot: false,
+            })),
+          }
         : {}),
       players: room.players.map((p) => ({
         id: p.id,
@@ -1077,7 +1167,7 @@ export class RoomManager {
   get connectedPlayerCount(): number {
     let count = 0;
     for (const room of this.rooms.values()) {
-      for (const player of room.players) {
+      for (const player of [...room.players, ...room.waiting]) {
         if (player.connected && !player.isBot) {
           count += 1;
         }
@@ -1113,12 +1203,16 @@ export class RoomManager {
     };
   }
 
+  /** Drops rooms idle for `idleMs` with no connected human; returns how many. */
   sweepIdle(): number {
     const cutoff = this.now() - this.idleMs;
     let swept = 0;
     for (const [code, room] of this.rooms) {
-      if (room.lastActiveAt <= cutoff) {
-        for (const player of room.players) {
+      if (
+        room.lastActiveAt <= cutoff &&
+        ![...room.players, ...room.waiting].some((p) => !p.isBot && p.connected)
+      ) {
+        for (const player of [...room.players, ...room.waiting]) {
           if (player.seatToken !== null) {
             this.seatIndex.delete(player.seatToken);
           }

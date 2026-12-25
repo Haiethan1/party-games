@@ -39,6 +39,24 @@ describe('RoomManager', () => {
     });
   });
 
+  it('caps the rooms one visitor holds until they really close', () => {
+    const manager = new RoomManager({ challenge24 }, { maxRoomsPerVisitor: 2 });
+    const create = (source?: string) =>
+      manager.createRoom('challenge24', 'A', undefined, false, undefined, undefined, source);
+    const first = create('x');
+    create('x');
+    expect(() => create('x')).toThrow(expect.objectContaining({ code: 'too-many-rooms' }));
+    create('y');
+    create(); // no source, no cap
+    // Handing the room to someone else does not free the creator's slot.
+    manager.join(first.code, 'B');
+    manager.leave(first.code, first.playerId);
+    expect(() => create('x')).toThrow(expect.objectContaining({ code: 'too-many-rooms' }));
+    // Closing it does.
+    manager.leave(first.code, 'p2');
+    create('x');
+  });
+
   it('handles code collisions deterministically with injected randomBytes', () => {
     const sequence = [
       new Uint8Array([0, 0, 0, 0]), // AAAA
@@ -145,18 +163,78 @@ describe('RoomManager', () => {
     }
   });
 
-  it('rejects join after game has started', () => {
+  it('keeps late joiners waiting until the lobby reopens', () => {
     const manager = new RoomManager({ challenge24 });
     const host = manager.createRoom('challenge24', 'Alice');
     manager.join(host.code, 'Bob');
     manager.start(host.code, host.playerId);
+    const late = manager.join(host.code, 'Charlie');
+    expect(manager.lobbyInfo(host.code).waiting).toEqual([
+      { id: late.playerId, name: 'Charlie', connected: true, isBot: false },
+    ]);
+    expect(() => manager.viewFor(host.code, late.playerId)).toThrow();
+    manager.cancelGame(host.code, host.playerId);
+    expect(manager.lobbyInfo(host.code).players.map((p) => p.name)).toEqual([
+      'Alice',
+      'Bob',
+      'Charlie',
+    ]);
+    manager.start(host.code, host.playerId);
+    expect(manager.viewFor(host.code, late.playerId)).toBeDefined();
+  });
 
-    try {
-      manager.join(host.code, 'Charlie');
-      expect.fail('Expected already-started error');
-    } catch (err) {
-      expect((err as RoomError).code).toBe('already-started');
-    }
+  it('reuses left seats and invalidates conflicting reconnects', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    expect(() => manager.join(host.code, 'Charlie')).toThrow(
+      expect.objectContaining({ code: 'room-full' }),
+    );
+    manager.leave(host.code, bob.playerId);
+    const late = manager.join(host.code, 'Bob');
+    expect(() => manager.reconnect(bob.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+    manager.setConnected(host.code, late.playerId, false);
+    expect(manager.lobbyInfo(host.code).waiting?.[0]?.connected).toBe(false);
+    expect(manager.connectedPlayerCount).toBe(1);
+    manager.reconnect(late.seatToken);
+    expect(manager.connectedPlayerCount).toBe(2);
+    manager.leave(host.code, late.playerId);
+    expect(() => manager.reconnect(late.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+    expect(manager.lobbyInfo(host.code).waiting).toBeUndefined();
+  });
+
+  it('checks password and removed clients in started rooms', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Alice', undefined, true);
+    const kicked = manager.join(host.code, 'Kicked', host.password, 'local', 'removed-client');
+    manager.kick(host.code, host.playerId, kicked.playerId);
+    manager.join(host.code, 'Bob', host.password);
+    manager.start(host.code, host.playerId);
+    expect(() => manager.join(host.code, 'Charlie', 'wrong')).toThrow(
+      expect.objectContaining({ code: 'wrong-password' }),
+    );
+    expect(() =>
+      manager.join(host.code, 'Kicked', host.password, 'local', 'removed-client'),
+    ).toThrow(expect.objectContaining({ code: 'removed' }));
+  });
+
+  it('promotes waiting players on expiry without closing the room', () => {
+    let now = 1000;
+    const manager = new RoomManager({ challenge24 }, { now: () => now });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.leave(host.code, host.playerId);
+    manager.leave(host.code, bob.playerId);
+    const late = manager.join(host.code, 'Charlie');
+    now += 100;
+    expect(manager.expireDisconnected(100)[0]?.closed).toBe(false);
+    expect(manager.lobbyInfo(host.code)).toMatchObject({ host: late.playerId, started: false });
   });
 
   it('handles setConnected and reconnect seat restoration', () => {
@@ -362,12 +440,33 @@ describe('RoomManager', () => {
     }
   });
 
+  it('keeps a room with a connected human, and counts idle time from the last disconnect', () => {
+    let nowMs = 1_000;
+    const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const guest = manager.join(host.code, 'Bob');
+    manager.setConnected(host.code, host.playerId, false);
+
+    nowMs = 60_000;
+    expect(manager.sweepIdle()).toBe(0);
+    expect(manager.lobbyInfo(host.code).code).toBe(host.code);
+
+    manager.setConnected(host.code, guest.playerId, false);
+    nowMs = 69_999;
+    expect(manager.sweepIdle()).toBe(0);
+    nowMs = 70_000;
+    expect(manager.sweepIdle()).toBe(1);
+    expect(() => manager.reconnect(guest.seatToken)).toThrow(RoomError);
+  });
+
   it('sweeps idle rooms and invalidates their seat tokens', () => {
     let nowMs = 1_000;
     const manager = new RoomManager({ challenge24 }, { now: () => nowMs, idleMs: 10_000 });
     const r1 = manager.createRoom('challenge24', 'Alice');
+    manager.setConnected(r1.code, r1.playerId, false);
     nowMs = 6_000;
     const r2 = manager.createRoom('challenge24', 'Bob');
+    manager.setConnected(r2.code, r2.playerId, false);
 
     // At 11_000, r1 (lastActiveAt=1_000) is idle (10_000ms), r2 (lastActiveAt=6_000) is active (5_000ms)
     nowMs = 11_000;
@@ -383,8 +482,10 @@ describe('RoomManager', () => {
       { challenge24 },
       { now: () => nowMs, idleMs: 5_000, maxRooms: 2 },
     );
-    capped.createRoom('challenge24', 'Alice');
-    capped.createRoom('challenge24', 'Bob');
+    for (const name of ['Alice', 'Bob']) {
+      const r = capped.createRoom('challenge24', name);
+      capped.setConnected(r.code, r.playerId, false);
+    }
 
     try {
       capped.createRoom('challenge24', 'Charlie');
@@ -526,6 +627,9 @@ describe('RoomManager', () => {
     }
 
     // Bots do not keep room alive past idleMs
+    manager.setConnected(c24.code, c24.playerId, false);
+    manager.setConnected(r.code, r.playerId, false);
+    manager.setConnected(r.code, guest.playerId, false);
     nowMs = 15_000;
     expect(manager.sweepIdle()).toBe(2);
     expect(manager.activeRoomCount).toBe(0);
@@ -580,6 +684,7 @@ describe('RoomManager', () => {
     expect(settleCalls).toBe(1);
 
     // Sweeping and creating a new room with the same code produces a distinct settlementId
+    for (const p of manager.lobbyInfo(r1.code).players) manager.setConnected(r1.code, p.id, false);
     nowMs += 2_000;
     expect(manager.sweepIdle()).toBe(1);
     const r2 = manager.createRoom('spy-settle', 'Alice');
@@ -643,6 +748,64 @@ describe('RoomManager play again', () => {
   }
   const scores = (m: RoomManager, code: string) => m.lobbyInfo(code).players.map((p) => p.score);
 
+  it('reopens for a connected waiter after an unattended game settles', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    const other = manager.join(host.code, 'Ben');
+    manager.start(host.code, host.playerId);
+    const { hand } = manager.viewFor(host.code, host.playerId).view as { hand: number[] };
+    const waiter = manager.join(host.code, 'Charlie');
+    manager.setConnected(host.code, host.playerId, false);
+    manager.setConnected(host.code, other.playerId, false);
+    manager.submit(
+      host.code,
+      host.playerId,
+      { type: 'answer', expression: solve(hand as never) },
+      0,
+    );
+    expect(manager.settleIfTerminal(host.code)).not.toBeNull();
+    expect(manager.gameSetup(host.code).roomId).toBeDefined();
+    manager.reopenForStrandedWaiter(host.code);
+    expect(manager.lobbyInfo(host.code)).toMatchObject({ started: false, host: waiter.playerId });
+    expect(manager.lobbyInfo(host.code).players.map((p) => p.id)).toContain(waiter.playerId);
+  });
+
+  it('promotes waiters on play again and when the last seated human disconnects', () => {
+    const first = finished();
+    const late = first.manager.join(first.code, 'Charlie');
+    first.manager.playAgain(first.code, first.a.playerId);
+    expect(first.manager.lobbyInfo(first.code).players.map((p) => p.id)).toContain(late.playerId);
+
+    const second = finished();
+    const waiter = second.manager.join(second.code, 'Charlie');
+    second.manager.setConnected(second.code, second.a.playerId, false);
+    second.manager.setConnected(second.code, second.b.playerId, false);
+    expect(second.manager.lobbyInfo(second.code)).toMatchObject({
+      started: false,
+      host: waiter.playerId,
+    });
+  });
+
+  it('reopens for a waiter when the last seated human leaves or a waiter joins', () => {
+    const first = finished();
+    const waiter = first.manager.join(first.code, 'Charlie');
+    first.manager.leave(first.code, first.a.playerId);
+    first.manager.leave(first.code, first.b.playerId);
+    expect(first.manager.lobbyInfo(first.code)).toMatchObject({
+      started: false,
+      host: waiter.playerId,
+    });
+
+    const second = finished();
+    second.manager.setConnected(second.code, second.a.playerId, false);
+    second.manager.setConnected(second.code, second.b.playerId, false);
+    const late = second.manager.join(second.code, 'Charlie');
+    expect(second.manager.lobbyInfo(second.code)).toMatchObject({
+      started: false,
+      host: late.playerId,
+    });
+  });
+
   it('returns to the lobby, keeps the scores and adds the next game to them', () => {
     const { manager, code, a } = finished();
     const firstId = manager.gameSetup(code).roomId;
@@ -652,6 +815,44 @@ describe('RoomManager play again', () => {
     manager.start(code, a.playerId);
     expect(manager.gameSetup(code).roomId).not.toBe(firstId);
     expect(manager.gameSetup(code).scores).toEqual({ p1: 1, p2: -1 });
+  });
+
+  it('starts a returning player at zero after leaving the lobby', () => {
+    const { manager, code, a, b } = finished();
+    manager.playAgain(code, a.playerId);
+    expect(manager.lobbyInfo(code).players.find((p) => p.id === b.playerId)?.score).toBe(-1);
+    expect(manager.leave(code, b.playerId)).toBe(true);
+    const returning = manager.join(code, 'Ben');
+    expect(manager.lobbyInfo(code).players.find((p) => p.id === returning.playerId)?.score).toBe(0);
+  });
+
+  it('uses settings changed between games for the next setup and timer', () => {
+    const { manager, code, a } = finished();
+    manager.playAgain(code, a.playerId);
+    manager.updateSettings(code, a.playerId, { rounds: 5, maxNumber: 12 }, 45_000);
+    manager.start(code, a.playerId);
+    expect(manager.gameSetup(code).config).toEqual({ rounds: 5, maxNumber: 12 });
+    expect(manager.turnTimer(code)?.ms).toBe(45_000);
+  });
+
+  it('restores a second game without exposing its carried leader in lobby config', () => {
+    const plugin = { ...challenge24, winnerOf: () => 'p1' };
+    const manager = new RoomManager({ challenge24: plugin });
+    const a = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    manager.join(a.code, 'Ben');
+    manager.start(a.code, a.playerId);
+    const { hand } = manager.viewFor(a.code, a.playerId).view as { hand: number[] };
+    manager.submit(a.code, a.playerId, { type: 'answer', expression: solve(hand as never) }, 0);
+    manager.settleIfTerminal(a.code);
+    manager.playAgain(a.code, a.playerId);
+    manager.start(a.code, a.playerId);
+    const setup = manager.gameSetup(a.code);
+    expect(setup.config).toEqual({ rounds: 1, leader: 'p1' });
+    const restored = new RoomManager({ challenge24: plugin });
+    restored.restore({ setup, moves: [] });
+    expect(restored.lobbyInfo(a.code).config).toEqual({ rounds: 1 });
+    expect(restored.gameSetup(a.code).config).toEqual(setup.config);
+    expect(restored.viewFor(a.code, a.playerId)).toEqual(manager.viewFor(a.code, a.playerId));
   });
 
   it('refuses while the game is still running', () => {
@@ -1078,6 +1279,59 @@ describe('RoomManager play again', () => {
       const plain = setup();
       expect(plain.manager.lobbyInfo(plain.a.code).turnMs).toBeUndefined();
       expect(plain.manager.turnTimer(plain.a.code)).toBeNull();
+    });
+
+    it('adds extra time only to the first turn, including after a replay and restore', () => {
+      let nowMs = 1_000_000;
+      const extra = { ...timed, firstTurnExtraMs: 15_000 };
+      const manager = new RoomManager({ timed: extra }, { now: () => nowMs });
+      const a = manager.createRoom('timed', 'Alice', undefined, false, 30_000);
+      manager.join(a.code, 'Bob');
+      manager.join(a.code, 'Carol');
+      manager.join(a.code, 'Dan');
+      manager.start(a.code, a.playerId);
+      const gameSetup = manager.gameSetup(a.code);
+      expect(manager.lobbyInfo(a.code).turnMs).toBe(30_000);
+      expect(manager.turnTimer(a.code)?.ms).toBe(45_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(45_000);
+      nowMs += 10_000;
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(35_000);
+      const move = { type: 'move' } as const;
+      const result = manager.submit(a.code, 'p1', move, 0);
+      expect(manager.turnTimer(a.code)?.ms).toBe(30_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+
+      const restored = new RoomManager({ timed: extra }, { now: () => nowMs });
+      restored.restore({
+        setup: gameSetup,
+        moves: [{ playerId: 'p1', action: move, at: result.at }],
+      });
+      expect(restored.turnTimer(a.code)?.ms).toBe(30_000);
+      expect(restored.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
+
+      manager.submit(a.code, 'p2', move, 1);
+      manager.submit(a.code, 'p3', move, 2);
+      manager.submit(a.code, 'p4', move, 3);
+      manager.settleIfTerminal(a.code);
+      manager.playAgain(a.code, a.playerId);
+      manager.start(a.code, a.playerId);
+      expect(manager.turnTimer(a.code)?.ms).toBe(45_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(45_000);
+    });
+
+    it('uses the normal duration after a first-turn timeout', () => {
+      const extra = { ...timed, firstTurnExtraMs: 15_000 };
+      let nowMs = 1_000_000;
+      const manager = new RoomManager({ timed: extra }, { now: () => nowMs });
+      const a = manager.createRoom('timed', 'Alice', undefined, false, 30_000);
+      manager.join(a.code, 'Bob');
+      manager.start(a.code, a.playerId);
+      expect(manager.turnTimer(a.code)?.ms).toBe(45_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(45_000);
+      nowMs += 45_000;
+      manager.submitTimeout(a.code, 'p1', 0);
+      expect(manager.turnTimer(a.code)?.ms).toBe(30_000);
+      expect(manager.lobbyInfo(a.code).turnLeftMs).toBe(30_000);
     });
 
     it('a timeout plays the system action, moves on and restarts the clock', () => {

@@ -477,6 +477,36 @@ describe('RoomPage play again and seat controls', () => {
   });
 });
 
+describe('RoomPage settings errors', () => {
+  it('clears a settings error when another client starts the game', async () => {
+    saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (typeof ack !== 'function') return;
+      (ack as (res: unknown) => void)(
+        event === 'room:reconnect'
+          ? { ok: true, code: 'ABCD', playerId: 'p1' }
+          : { ok: false, error: { code: 'invalid-config', message: 'Invalid settings' } },
+      );
+    });
+    renderRoomPage();
+    await act(async () => {});
+    const room = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      version: 0,
+      players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+    };
+    act(() => mockSocket.trigger('room:state', { ...room, started: false }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save settings' })));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    act(() => mockSocket.trigger('room:state', { ...room, started: true }));
+    act(() => mockSocket.trigger('room:state', { ...room, started: false }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('RoomPage cancel bar', () => {
   it('asks before quitting, and skips the wait without asking when a player is gone', async () => {
     saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });

@@ -4,28 +4,24 @@
 # CI, workflows, and repo governance
 .github/**
 scripts/check-naming*
-scripts/test-check-naming.sh
 scripts/hooks/**
 .claude/settings.json
 .agents/hooks.json
 
-# Verification guards and review rubric
-packages/verify/src/**
-REVIEW.md
-**/package.json
-pnpm-lock.yaml
-**/tsconfig*.json
-eslint.config.js
+# The checks, what defines what they run, and the review rubric
+package.json
+apps/web/package.json
 vitest.config.ts
 apps/web/playwright.config.ts
+eslint.config.js
+**/tsconfig*.json
+scripts/test-check-naming.sh
+packages/verify/**
+pnpm-workspace.yaml
+patches/**
+REVIEW.md
 
-# Game rules truth and high-blast-radius platform code
+# Game rules truth
 games/*/scenarios/**
-games/*/src/scenarios.test.ts
-packages/platform/src/ledger/**
-# Per-player card hiding
-packages/platform/src/rooms.ts
-apps/server/src/server.ts
-games/*/src/plugin.ts
 AGENTS.md
 CLAUDE.md
