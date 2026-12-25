@@ -377,13 +377,35 @@ export function ThirteenScreen({
             {rank !== undefined ? ` · Finished ${formatOrdinalRank(rank)}` : ''}
           </span>
         ) : null}
-        <OpponentHand
-          count={cardCount}
-          orientation={handOrientation}
-          size={handSize}
-          label={`${name}'s hand`}
-          className={isSideDesktop ? undefined : 'min-h-[50px] md:min-h-[72px]'}
-        />
+        <div className={`relative isolate ${isSideDesktop ? '' : 'w-full min-w-0'}`}>
+          <OpponentHand
+            count={cardCount}
+            orientation={handOrientation}
+            size={handSize}
+            label={`${name}'s hand`}
+            className={isSideDesktop ? undefined : 'min-h-[50px] md:min-h-[72px]'}
+          />
+          {!spectating ? (
+            <div
+              className={`pointer-events-none absolute top-1 z-20 flex flex-col items-center gap-1 ${
+                isSideDesktop
+                  ? position === 'left'
+                    ? 'left-1 items-start'
+                    : 'right-1 items-end'
+                  : 'left-1/2 -translate-x-1/2'
+              }`}
+            >
+              <span className="whitespace-nowrap rounded-full bg-[#141726] px-2 py-0.5 text-xs font-semibold text-white shadow">
+                {cardsLabel(cardCount)}
+              </span>
+              {passed ? (
+                <span className="whitespace-nowrap rounded-full bg-[#141726] px-2 py-0.5 text-xs font-semibold text-white shadow">
+                  Passed
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     );
 
