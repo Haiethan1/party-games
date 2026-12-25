@@ -1,8 +1,18 @@
 import type { LobbyInfo } from '@party-games/platform';
-import type { ThirteenView } from '@party-games/thirteen';
-import { Badge, Panel, Scoreboard, TrophyIcon, type ScoreboardEntry } from '@party-games/ui-kit';
+import type { HistoryEntry, ThirteenView } from '@party-games/thirteen';
+import {
+  Badge,
+  ChevronRightIcon,
+  Panel,
+  Scoreboard,
+  SuitIcon,
+  TrophyIcon,
+  formatCardLabel,
+  isRedSuit,
+  type ScoreboardEntry,
+} from '@party-games/ui-kit';
 import { GameOverActions } from '../components/GameOverActions.js';
-import { formatInstantWinReason } from './logic.js';
+import { formatInstantWinReason, toPlayingCards } from './logic.js';
 
 export interface ThirteenGameOverProps {
   room: LobbyInfo;
@@ -12,6 +22,50 @@ export interface ThirteenGameOverProps {
   playingAgain?: boolean | undefined;
   playAgainError?: string | null | undefined;
   onBackToHub: () => void;
+}
+
+/** Single chronological entry in the post-game Round History list. */
+function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: string) => string }) {
+  if (entry.type === 'pass') {
+    return (
+      <li className="min-w-0 pl-1 break-words">
+        <span>{nameOf(entry.player)} passed</span>
+      </li>
+    );
+  }
+
+  const cards = toPlayingCards(entry.cards);
+  return (
+    <li className="min-w-0 pl-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <span className="break-words text-[#eef0ff]">{nameOf(entry.player)} played</span>
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+          {cards.map((card) => (
+            <span
+              key={card.id}
+              role="img"
+              aria-label={formatCardLabel(card)}
+              data-card-id={card.id}
+              className={[
+                'inline-flex items-center gap-0.5 rounded-[5px] border border-[#d5daeb] bg-[#ffffff] px-1.5 py-0.5 font-display text-xs font-bold leading-none shadow-xs',
+                isRedSuit(card.suit) ? 'text-[#c91f3b]' : 'text-[#161a2e]',
+              ].join(' ')}
+            >
+              <span aria-hidden="true">{card.rank}</span>
+              <SuitIcon suit={card.suit} size={11} />
+            </span>
+          ))}
+        </span>
+        {entry.chop ? <Badge variant="danger">Chop</Badge> : null}
+        {entry.transfer ? (
+          <span className="break-words text-xs font-medium text-[#ffcf4a]">
+            {nameOf(entry.transfer.from)} pays {nameOf(entry.transfer.to)} {entry.transfer.amount}{' '}
+            pts
+          </span>
+        ) : null}
+      </div>
+    </li>
+  );
 }
 
 /** Final standings screen for Thirteen displaying ranks, instant-win/knock-out callouts, and settle point deltas. */
@@ -88,17 +142,31 @@ export function ThirteenGameOver({
 
       <Scoreboard title="Rankings and point stacks" entries={entries} sortByScore={false} />
 
-      {view.transfers.length > 0 ? (
-        <Panel className="flex flex-col gap-2">
-          <h2 className="font-display text-base font-semibold text-[#eef0ff]">Breaker Bonuses</h2>
-          <ul className="flex flex-col gap-1 text-xs sm:text-sm text-[#9aa3c7]">
-            {view.transfers.map((transfer, idx) => (
-              <li key={`${transfer.from}-${transfer.to}-${idx}`}>
-                {playerMap.get(transfer.to)?.name ?? transfer.to} broke{' '}
-                {playerMap.get(transfer.from)?.name ?? transfer.from} (+{transfer.amount} pts)
-              </li>
-            ))}
-          </ul>
+      {view.history.length > 0 ? (
+        <Panel data-testid="thirteen-round-history" className="min-w-0">
+          <details className="group min-w-0">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-[#eef0ff] select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-2 min-w-0">
+                <ChevronRightIcon
+                  size={16}
+                  className="shrink-0 text-[#9aa3c7] transition-transform duration-150 group-open:rotate-90"
+                />
+                <span>Round History</span>
+              </span>
+              <span className="shrink-0 text-xs font-normal text-[#9aa3c7]">
+                {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
+              </span>
+            </summary>
+            <ol
+              tabIndex={0}
+              aria-label="Moves in order"
+              className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-[#9aa3c7] marker:font-mono marker:text-xs marker:text-[#9aa3c7]"
+            >
+              {view.history.map((entry, idx) => (
+                <HistoryRow key={idx} entry={entry} nameOf={nameOf} />
+              ))}
+            </ol>
+          </details>
         </Panel>
       ) : null}
 

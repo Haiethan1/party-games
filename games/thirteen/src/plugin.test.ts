@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRng, type Ctx, type PlayerId } from '@party-games/game-kit';
 import { runContractSuite } from '@party-games/verify/contract-suite';
 import { describe, expect, it } from 'vitest';
@@ -564,6 +565,8 @@ describe('breaker-on-2 stacking and breaker-over-breaker', () => {
     // A led breaker has no 2 under it, so chopping it moves no points.
     state = playStep(state, 'p2', { type: 'play', cards: ['9S', '9C', '9D', '9H'] });
     expect(state.transfers).toEqual([]);
+    // Still listed as a chop; the lead itself is not one.
+    expect(state.history.map((e) => e.type === 'play' && e.chop).slice(-2)).toEqual([false, true]);
   });
 
   it.each([
@@ -730,5 +733,59 @@ describe('leader carried over from the previous game', () => {
     const state = thirteen.init('rematch', { leader: 'p9' }, players);
     expect(state.hands[state.currentTurn!]).toContain('3S');
     expect(state.isFirstPlayOfGame).toBe(true);
+  });
+});
+
+describe('round history', () => {
+  const chopped = (state: ThirteenState) =>
+    state.history.flatMap((e) => (e.type === 'play' && e.transfer ? [e.transfer] : []));
+
+  interface Scenario {
+    readonly hands: [CardId[], CardId[], CardId[], CardId[]];
+    readonly actions: (ThirteenAction & { actor: PlayerId })[];
+  }
+  const scenarios = (
+    JSON.parse(
+      readFileSync(new URL('../scenarios/chops-and-chop-on-chop.json', import.meta.url), 'utf8'),
+    ) as { play: (Scenario & { name: string })[] }
+  ).play;
+
+  it.each(scenarios)('keeps the history transfers equal to the settled ones: $name', (c) => {
+    let state = initThirteenFromHands(c.hands, DEFAULT_THIRTEEN_CONFIG, PLAYERS);
+    for (const [i, { actor, ...action }] of c.actions.entries()) {
+      state = playStep(state, actor, action, i);
+      expect(state.history).toHaveLength(i + 1);
+      expect(state.history[i]).toMatchObject({ player: actor, ...action });
+      expect(chopped(state)).toEqual(state.transfers);
+    }
+  });
+
+  it('shows every player the same played cards once the game is over, and nothing before', () => {
+    for (let game = 0; game < 50; game++) {
+      const rng = createRng(`history-${game}`);
+      let state = thirteen.init(`history-${game}`, undefined, [...PLAYERS]);
+      let steps = 0;
+      while (!state.over) {
+        expect(thirteen.viewFor(state, state.currentTurn!).history).toEqual([]);
+        const legal = thirteen.legalActions(state, state.currentTurn!);
+        state = playStep(state, state.currentTurn!, legal[rng.int(legal.length)]!, steps++);
+      }
+      const { history } = thirteen.viewFor(state, 'p1');
+      expect(history).toHaveLength(steps);
+      expect(chopped(state)).toEqual(state.transfers);
+      for (const p of PLAYERS) expect(thirteen.viewFor(state, p).history).toEqual(history);
+
+      // Played and still-held cards partition the deck, so no unplayed card is listed.
+      const played = history.flatMap((e) => (e.type === 'play' ? e.cards : []));
+      const all = [...played, ...Object.values(state.hands).flat()];
+      expect(all).toHaveLength(52);
+      expect(new Set(all).size).toBe(52);
+    }
+  });
+
+  it('records the move a timeout makes', () => {
+    const state = thirteen.init('history-timeout', undefined, [...PLAYERS]);
+    const next = thirteen.apply(state, { type: 'system/timeout' }, 'system', ctxAt(state.seed, 1));
+    expect(next.history).toEqual([expect.objectContaining({ player: state.currentTurn })]);
   });
 });

@@ -28,6 +28,7 @@ function makeBaseView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     instantWins: {},
     rankings: null,
     transfers: [],
+    history: [],
     pointDeltas: null,
     over: false,
     ...overrides,

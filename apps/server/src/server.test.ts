@@ -561,7 +561,7 @@ describe('Socket.IO room server', () => {
       aliceViews.push(payload),
     );
 
-    const created = await emitAck<{ ok: true; code: string; playerId: string }>(
+    const created = await emitAck<{ ok: true; code: string; playerId: string; seatToken: string }>(
       alice,
       'room:create',
       { gameId: 'thirteen', name: 'Alice' },
@@ -659,6 +659,27 @@ describe('Socket.IO room server', () => {
     const sum = Object.values(finalPayload.view.pointDeltas ?? {}).reduce((a, b) => a + b, 0);
     expect(sum).toBe(0);
     expect(srv.manager.hasBots(created.code)).toBe(true);
+
+    // Reconnecting after game over still delivers the final view (including history).
+    alice.disconnect();
+    const aliceRejoined = await connectClient(url, captured);
+    sockets.push(aliceRejoined);
+    const rejoinedViews: { version: number; view: ThirteenView }[] = [];
+    aliceRejoined.on('game:view', (payload: { version: number; view: ThirteenView }) =>
+      rejoinedViews.push(payload),
+    );
+    const rejoinAck = await emitAck<{ ok: true }>(aliceRejoined, 'room:reconnect', {
+      seatToken: created.seatToken,
+    });
+    expect(rejoinAck.ok).toBe(true);
+    await waitForCondition(() => rejoinedViews.length >= 1);
+    // Only an instant win leaves the history empty.
+    expect(finalPayload.view.history.length > 0).toBe(
+      Object.keys(finalPayload.view.instantWins).length === 0,
+    );
+    expect(rejoinedViews[rejoinedViews.length - 1]!.view.history).toEqual(
+      finalPayload.view.history,
+    );
   });
 
   it('cancels pending bot timers on room idle sweep and server close', async () => {

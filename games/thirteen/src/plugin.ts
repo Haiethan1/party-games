@@ -73,6 +73,15 @@ export interface PlayRecord {
   readonly length: number;
 }
 
+export type HistoryEntry =
+  | { readonly type: 'pass'; readonly player: PlayerId }
+  | (PlayRecord & {
+      readonly type: 'play';
+      readonly chop: boolean;
+      /** Points this chop moved; absent with no 2 underneath, a chopped last card, or a re-chop. */
+      readonly transfer?: Transfer;
+    });
+
 export interface ThirteenState {
   readonly players: PlayerId[];
   readonly seed: string;
@@ -92,6 +101,7 @@ export interface ThirteenState {
   readonly instantWins: Record<PlayerId, InstantWinReason>;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
+  readonly history: HistoryEntry[];
   /** What a chop on the current play costs: the trick's 2s plus a bonus per chop already beaten. */
   readonly chopStake: number;
   /** Whether the latest chop recorded a transfer, so that a chop on it replaces that transfer. */
@@ -124,6 +134,8 @@ export interface ThirteenView {
   readonly instantWins: Record<PlayerId, InstantWinReason>;
   readonly rankings: PlayerId[] | null;
   readonly transfers: Transfer[];
+  /** Every play and pass in order; empty until the game is over. */
+  readonly history: HistoryEntry[];
   readonly pointDeltas: Record<PlayerId, number> | null;
   readonly over: boolean;
 }
@@ -264,6 +276,7 @@ export function initThirteenFromHands(
       instantWins,
       rankings: [...winners, ...players.filter((p) => instantWins[p] === undefined)],
       transfers: [],
+      history: [],
       chopStake: 0,
       chopDebtRecorded: false,
       over: true,
@@ -294,6 +307,7 @@ export function initThirteenFromHands(
     instantWins: {},
     rankings: null,
     transfers: [],
+    history: [],
     chopStake: 0,
     chopDebtRecorded: false,
     over: false,
@@ -511,6 +525,7 @@ function applyPlayerAction(
       finishedOrder: [...state.finishedOrder],
       knockedOut: [...state.knockedOut],
       transfers: [...state.transfers],
+      history: [...state.history, { type: 'pass', player: actor }],
       currentTurn: turnResolution.currentTurn,
       trickLeader: turnResolution.trickLeader,
       lastPlay: turnResolution.lastPlay,
@@ -541,6 +556,9 @@ function applyPlayerAction(
   const nextTransfers: Transfer[] = [...state.transfers];
   let chopStake = state.lastPlay === null ? 0 : state.chopStake;
   let chopDebtRecorded = false;
+  const chop = isBreakerKind(combo.kind) && state.lastPlay !== null;
+  let transfer: Transfer | undefined;
+  const nextHistory: HistoryEntry[] = [...state.history];
   if (!isBreakerKind(combo.kind)) {
     chopStake += calculateTwoPenalty(combo.cards, state.config.penalties);
   } else if (state.lastPlay !== null && chopStake > 0) {
@@ -549,16 +567,32 @@ function applyPlayerAction(
     // Going out on the chopped play costs nothing.
     if ((state.hands[state.lastPlay.player] ?? []).length > 0) {
       // The debt being replaced is always the latest transfer: nothing else records between chops.
-      if (chopOnChop && state.chopDebtRecorded) nextTransfers.pop();
-      nextTransfers.push({
+      if (chopOnChop && state.chopDebtRecorded) {
+        nextTransfers.pop();
+        const i = nextHistory.map((e) => e.type === 'play' && !!e.transfer).lastIndexOf(true);
+        const replaced = { ...nextHistory[i] } as { transfer?: Transfer };
+        delete replaced.transfer;
+        nextHistory[i] = replaced as HistoryEntry;
+      }
+      transfer = {
         from: state.lastPlay.player,
         to: actor,
         amount: chopStake,
         reason: 'breaker-on-2',
-      });
+      };
+      nextTransfers.push(transfer);
       chopDebtRecorded = true;
     }
   }
+  nextHistory.push({
+    type: 'play',
+    player: actor,
+    cards: combo.cards.map((c) => c.id),
+    comboKind: combo.kind,
+    length: combo.length,
+    chop,
+    ...(transfer && { transfer }),
+  });
 
   const nextFinishedOrder = [...state.finishedOrder];
   const nextKnockedOut = [...state.knockedOut];
@@ -593,6 +627,7 @@ function applyPlayerAction(
       finishedOrder: nextFinishedOrder,
       knockedOut: nextKnockedOut,
       transfers: nextTransfers,
+      history: nextHistory,
       chopStake,
       chopDebtRecorded,
       currentTurn: null,
@@ -641,6 +676,7 @@ function applyPlayerAction(
     finishedOrder: nextFinishedOrder,
     knockedOut: nextKnockedOut,
     transfers: nextTransfers,
+    history: nextHistory,
     chopStake,
     chopDebtRecorded,
     currentTurn: turnResolution.currentTurn,
@@ -862,6 +898,17 @@ export const thirteen: GamePlugin<
       instantWins: { ...state.instantWins },
       rankings: state.rankings ? [...state.rankings] : null,
       transfers: state.transfers.map((t) => ({ ...t })),
+      history: state.over
+        ? state.history.map((e) =>
+            e.type === 'pass'
+              ? { ...e }
+              : {
+                  ...e,
+                  cards: [...e.cards],
+                  ...(e.transfer && { transfer: { ...e.transfer } }),
+                },
+          )
+        : [],
       pointDeltas: state.over ? settleThirteenState(state) : null,
       over: state.over,
     };
