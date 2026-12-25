@@ -26,6 +26,7 @@ Online versions of real-life party games (Challenge 24, 13, ...) for a friend gr
 - `pnpm verify:full`: run `verify:fast`, contract suites with `FUZZ_GAMES=5000`, `coverage`, and `e2e` in order (prints per-tier status and `verify:full: PASS|FAIL|INCOMPLETE`, exiting 0, 1, or 2). `pnpm mutate` (~1h) and `pnpm smoke` (needs Docker) stay separate manual commands.
 - `pnpm verify`: run the CI verification gate (aliases `pnpm verify:fast`).
 - `pnpm smoke`: smoke-test the running Docker stack (`docker compose up -d --build` first). Required, together with the owner's manual QA, before any NAS update; agents never update the NAS themselves.
+- `pnpm replay -- [--base origin/develop] [--games N] [--ci]`: compare seeded game behavior against the merge base (default 200 games per game).
 - `pnpm guard`: inspect the git diff against `origin/develop` for potential test-weakening changes.
 - Local hooks only cover Claude Code and Antigravity (configured in `.claude/settings.json` and `.agents/hooks.json`; other tools and humans get none, and the Antigravity hooks miss edits made through shell commands), so CI is the gate. PostToolUse formats edited files; Stop runs `pnpm verify:fast`.
 
