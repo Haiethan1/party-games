@@ -11,13 +11,7 @@ import {
 import { Button } from '../Button.js';
 import { ChevronLeftIcon, ChevronRightIcon, SortIcon } from '../icons.js';
 import { Card } from './Card.js';
-import {
-  moveCard,
-  reorderCards,
-  sortHand,
-  type CardComparator,
-  type PlayingCard,
-} from './model.js';
+import { moveCardGroup, sortHand, type CardComparator, type PlayingCard } from './model.js';
 
 export interface HandSortOption {
   id: string;
@@ -46,6 +40,9 @@ interface DragState {
   startIndex: number;
   startX: number;
   currentX: number;
+  startY: number;
+  currentY: number;
+  movingIds: string[];
   active: boolean;
 }
 
@@ -55,7 +52,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Fan/overlap card hand supporting 13 cards at 360px, multi-select tap, sort buttons, pointer drag, and keyboard reorder. */
+/** Card hand in one or two rows, with multi-select, sorting, pointer drag, and keyboard reorder. */
 export function Hand({
   cards,
   selectedIds: controlledSelectedIds,
@@ -101,18 +98,16 @@ export function Hand({
     return () => observer.disconnect();
   }, []);
 
-  const isCompact = containerWidth < 460;
-  const cardWidth = isCompact ? 50 : 64;
-  const cardHeight = isCompact ? 72 : 92;
+  const gap = 2;
+  const isCompact = containerWidth < 13 * 44 + 12 * gap;
+  const columns = isCompact ? 7 : 13;
+  const cardWidth = Math.min(64, Math.max(0, (containerWidth - (columns - 1) * gap) / columns));
+  const cardHeight = isCompact ? 78 : 92;
+  const step = cardWidth + gap;
+  const rowStep = cardHeight + 12;
   const count = cards.length;
-  // Reserve 10px so edge card fan rotation never expands past container width.
-  const usableWidth = Math.max(cardWidth, containerWidth - 10);
-  const maxStep = Math.round(cardWidth * 0.72);
-  const step =
-    count <= 1
-      ? cardWidth
-      : Math.min(maxStep, Math.max(14, (usableWidth - cardWidth) / (count - 1)));
-  const trackWidth = count === 0 ? 0 : cardWidth + (count - 1) * step;
+  const trackWidth = Math.min(count, columns) * step - gap;
+  const trackHeight = isCompact ? cardHeight * 2 + 12 + 16 : cardHeight + 16;
 
   const toggleSelect = useCallback(
     (cardId: string) => {
@@ -137,85 +132,79 @@ export function Hand({
     [onChange],
   );
 
-  // Compute drag preview target index
   const dragDeltaX = dragState?.active ? dragState.currentX - dragState.startX : 0;
-  const dragTargetIndex = useMemo(() => {
-    if (!dragState || !dragState.active || count <= 1) {
-      return dragState?.startIndex ?? 0;
-    }
-    const offsetCards = Math.round(dragDeltaX / step);
-    return clamp(dragState.startIndex + offsetCards, 0, count - 1);
-  }, [count, dragDeltaX, dragState, step]);
-
-  const stepRef = useRef(step);
-  stepRef.current = step;
-  const cardsRef = useRef(cards);
-  cardsRef.current = cards;
+  const dragDeltaY = dragState?.active ? dragState.currentY - dragState.startY : 0;
+  const targetIndex = (drag: DragState, x: number, y: number) => {
+    const col = clamp(
+      (drag.startIndex % columns) + Math.round((x - drag.startX) / step),
+      0,
+      columns - 1,
+    );
+    const row = clamp(
+      Math.floor(drag.startIndex / columns) + Math.round((y - drag.startY) / rowStep),
+      0,
+      Math.floor((count - 1) / columns),
+    );
+    return clamp(row * columns + col, 0, count - 1);
+  };
+  const reordered = (
+    drag: DragState,
+    x: number,
+    y: number,
+    currentCards: readonly PlayingCard[],
+  ) => {
+    const target = targetIndex(drag, x, y);
+    if (target === drag.startIndex) return [...currentCards];
+    const moving = new Set(drag.movingIds);
+    const insertion = currentCards
+      .slice(0, target + (target > drag.startIndex ? 1 : 0))
+      .filter((card) => !moving.has(card.id)).length;
+    return moveCardGroup(currentCards, drag.movingIds, insertion);
+  };
+  const preview = dragState?.active
+    ? reordered(dragState, dragState.currentX, dragState.currentY, cards)
+    : cards;
+  const latest = useRef({ cards, reordered });
+  latest.current = { cards, reordered };
   const hasDragCandidate = dragState !== null;
 
   useEffect(() => {
-    if (!hasDragCandidate) {
-      return;
-    }
-
-    const matchesPointer = (e: globalThis.PointerEvent, current: DragState) =>
-      e.pointerId === undefined ||
-      current.pointerId === undefined ||
-      e.pointerId === current.pointerId;
-
-    const handlePointerMove = (e: globalThis.PointerEvent) => {
+    if (!hasDragCandidate) return;
+    const matches = (e: globalThis.PointerEvent, drag: DragState) =>
+      e.pointerId === undefined || drag.pointerId === undefined || e.pointerId === drag.pointerId;
+    const move = (e: globalThis.PointerEvent) => {
       const current = dragRef.current;
-      if (!current || !matchesPointer(e, current)) {
-        return;
-      }
-      const dx = e.clientX - current.startX;
-      const active = current.active || Math.abs(dx) >= DRAG_THRESHOLD_PX;
-      if (active) {
-        didDragRef.current = true;
-      }
-      const nextState: DragState = {
-        ...current,
-        currentX: e.clientX,
-        active,
-      };
-      dragRef.current = nextState;
-      setDragState(nextState);
+      if (!current || !matches(e, current)) return;
+      const active =
+        current.active ||
+        Math.hypot(e.clientX - current.startX, e.clientY - current.startY) >= DRAG_THRESHOLD_PX;
+      if (active) didDragRef.current = true;
+      const next = { ...current, currentX: e.clientX, currentY: e.clientY, active };
+      dragRef.current = next;
+      setDragState(next);
     };
-
-    const handlePointerFinish = (e: globalThis.PointerEvent) => {
+    const finish = (e: globalThis.PointerEvent) => {
       const current = dragRef.current;
-      if (!current || !matchesPointer(e, current)) {
-        return;
-      }
-      if (current.active) {
-        const currentCards = cardsRef.current;
-        const delta = e.clientX - current.startX;
-        const target = clamp(
-          current.startIndex + Math.round(delta / Math.max(1, stepRef.current)),
-          0,
-          currentCards.length - 1,
-        );
-        if (target !== current.startIndex) {
-          commitOrder(reorderCards(currentCards, current.startIndex, target));
-        }
+      if (!current || !matches(e, current)) return;
+      if (current.active && e.type !== 'pointercancel') {
+        const next = latest.current.reordered(current, e.clientX, e.clientY, latest.current.cards);
+        if (next.some((card, index) => card.id !== latest.current.cards[index]?.id))
+          commitOrder(next);
       }
       dragRef.current = null;
       setDragState(null);
-      if (didDragRef.current) {
+      if (didDragRef.current)
         setTimeout(() => {
           didDragRef.current = false;
         }, 0);
-      }
     };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerFinish);
-    window.addEventListener('pointercancel', handlePointerFinish);
-
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
     return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerFinish);
-      window.removeEventListener('pointercancel', handlePointerFinish);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
     };
   }, [commitOrder, hasDragCandidate]);
 
@@ -237,6 +226,11 @@ export function Hand({
       startIndex: index,
       startX: e.clientX,
       currentX: e.clientX,
+      startY: e.clientY,
+      currentY: e.clientY,
+      movingIds: selectedSet.has(card.id)
+        ? cards.filter((item) => selectedSet.has(item.id)).map((item) => item.id)
+        : [card.id],
       active: false,
     };
     dragRef.current = next;
@@ -251,25 +245,15 @@ export function Hand({
     if (disabled) {
       return;
     }
-    if ((e.shiftKey || e.altKey) && onChange) {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        if (index > 0) {
-          commitOrder(moveCard(cards, index, -1));
-          setActiveCardId(card.id);
-          requestAnimationFrame(() => cardRefs.current.get(card.id)?.focus());
-        }
-        return;
-      }
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        if (index < cards.length - 1) {
-          commitOrder(moveCard(cards, index, 1));
-          setActiveCardId(card.id);
-          requestAnimationFrame(() => cardRefs.current.get(card.id)?.focus());
-        }
-        return;
-      }
+    if ((e.shiftKey || e.altKey) && onChange && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const ids = selectedSet.has(card.id)
+        ? cards.filter((item) => selectedSet.has(item.id)).map((item) => item.id)
+        : [card.id];
+      moveBy(ids, e.key === 'ArrowLeft' ? -1 : 1);
+      setActiveCardId(card.id);
+      requestAnimationFrame(() => cardRefs.current.get(card.id)?.focus());
+      return;
     }
 
     if (e.key === 'ArrowLeft') {
@@ -287,32 +271,37 @@ export function Hand({
     }
   };
 
-  // Determine which card is targeted by Move Left / Move Right buttons
-  const reorderTargetId =
-    activeCardId && cards.some((c) => c.id === activeCardId)
-      ? activeCardId
-      : selectedIds.length === 1
-        ? (selectedIds[0] ?? null)
-        : null;
-  const reorderTargetIndex = reorderTargetId
-    ? cards.findIndex((c) => c.id === reorderTargetId)
-    : -1;
-
-  const canMoveLeft = Boolean(onChange) && !disabled && reorderTargetIndex > 0;
-  const canMoveRight =
-    Boolean(onChange) && !disabled && reorderTargetIndex >= 0 && reorderTargetIndex < count - 1;
-
+  const selectedInHand = cards.filter((card) => selectedSet.has(card.id)).map((card) => card.id);
+  const reorderIds = selectedInHand.length
+    ? selectedInHand
+    : activeCardId && cards.some((card) => card.id === activeCardId)
+      ? [activeCardId]
+      : [];
+  const nextOrder = (ids: string[], delta: -1 | 1) => {
+    if (!ids.length) return [...cards];
+    const moving = new Set(ids);
+    const first = cards.findIndex((card) => moving.has(card.id));
+    if (first < 0) return [...cards];
+    const last = cards.length - 1 - [...cards].reverse().findIndex((card) => moving.has(card.id));
+    const boundary = delta < 0 ? first : last + 1;
+    const before = cards.slice(0, boundary).filter((card) => !moving.has(card.id)).length;
+    return moveCardGroup(cards, ids, before + delta);
+  };
+  const moveBy = (ids: string[], delta: -1 | 1) => {
+    if (!ids.length) return;
+    const next = nextOrder(ids, delta);
+    if (next.some((card, index) => card.id !== cards[index]?.id)) commitOrder(next);
+  };
+  const changesOrder = (delta: -1 | 1) =>
+    nextOrder(reorderIds, delta).some((card, index) => card.id !== cards[index]?.id);
+  const canMoveLeft = Boolean(onChange) && !disabled && changesOrder(-1);
+  const canMoveRight = Boolean(onChange) && !disabled && changesOrder(1);
   const handleMoveButton = (delta: -1 | 1) => {
-    if (!onChange || reorderTargetIndex < 0) {
-      return;
-    }
-    const targetCard = cards[reorderTargetIndex];
-    if (!targetCard) {
-      return;
-    }
-    commitOrder(moveCard(cards, reorderTargetIndex, delta));
-    setActiveCardId(targetCard.id);
-    requestAnimationFrame(() => cardRefs.current.get(targetCard.id)?.focus());
+    const target = activeCardId && reorderIds.includes(activeCardId) ? activeCardId : reorderIds[0];
+    if (!onChange || !target) return;
+    moveBy(reorderIds, delta);
+    setActiveCardId(target);
+    requestAnimationFrame(() => cardRefs.current.get(target)?.focus());
   };
 
   const resolvedSortOptions: HandSortOption[] = useMemo(() => {
@@ -327,7 +316,6 @@ export function Hand({
   }, [comparator, sortLabel, sortOptions]);
 
   const showControls = Boolean(onChange) && (resolvedSortOptions.length > 0 || count > 1);
-  const mid = (count - 1) / 2;
 
   return (
     <div
@@ -346,6 +334,7 @@ export function Hand({
                 key={option.id}
                 size="sm"
                 variant="secondary"
+                className="max-sm:px-2 max-sm:text-xs"
                 disabled={disabled || count < 2}
                 onClick={() => commitOrder(sortHand(cards, option.comparator))}
               >
@@ -368,7 +357,7 @@ export function Hand({
               title="Move card left (Shift+Left)"
               disabled={!canMoveLeft}
               onClick={() => handleMoveButton(-1)}
-              className="min-w-[44px] px-2.5"
+              className="min-w-[44px] px-2.5 max-sm:px-2"
             >
               <ChevronLeftIcon size={18} />
             </Button>
@@ -379,7 +368,7 @@ export function Hand({
               title="Move card right (Shift+Right)"
               disabled={!canMoveRight}
               onClick={() => handleMoveButton(1)}
-              className="min-w-[44px] px-2.5"
+              className="min-w-[44px] px-2.5 max-sm:px-2"
             >
               <ChevronRightIcon size={18} />
             </Button>
@@ -390,7 +379,7 @@ export function Hand({
       {count === 0 ? (
         <div
           className="flex items-center justify-center rounded-[14px] border border-dashed border-white/15 bg-[#141726]/60 px-4 text-sm text-[#9aa3c7]"
-          style={{ height: cardHeight + 26 }}
+          style={{ height: trackHeight + 10 }}
         >
           No cards in hand
         </div>
@@ -401,34 +390,20 @@ export function Hand({
             className="relative touch-pan-y select-none"
             style={{
               width: `${trackWidth}px`,
-              height: `${cardHeight + 16}px`,
+              height: `${trackHeight}px`,
             }}
           >
             {cards.map((card, index) => {
               const isSelected = selectedSet.has(card.id);
               const isDraggingThis = Boolean(dragState?.active && dragState.cardId === card.id);
 
-              // Shift other cards smoothly to preview drop slot during pointer drag
-              let visualIndex = index;
-              if (dragState?.active) {
-                const from = dragState.startIndex;
-                const to = dragTargetIndex;
-                if (index === from) {
-                  visualIndex = to;
-                } else if (from < to && index > from && index <= to) {
-                  visualIndex = index - 1;
-                } else if (from > to && index >= to && index < from) {
-                  visualIndex = index + 1;
-                }
-              }
-
-              const distFromMid = visualIndex - mid;
-              const angleDeg = count > 2 ? clamp(distFromMid * 1.1, -7, 7) : 0;
-              const arcY = count > 2 ? Math.min(10, distFromMid * distFromMid * 0.24) : 0;
-
+              const visualIndex = preview.findIndex((item) => item.id === card.id);
               const leftPx = isDraggingThis
-                ? clamp(index * step + dragDeltaX, -8, Math.max(0, trackWidth - cardWidth + 8))
-                : visualIndex * step;
+                ? (index % columns) * step + dragDeltaX
+                : (visualIndex % columns) * step;
+              const topPx = isDraggingThis
+                ? Math.floor(index / columns) * rowStep + dragDeltaY
+                : Math.floor(visualIndex / columns) * rowStep;
 
               return (
                 <div
@@ -436,14 +411,11 @@ export function Hand({
                   style={{
                     position: 'absolute',
                     left: `${leftPx}px`,
-                    top: `${arcY}px`,
+                    top: `${topPx}px`,
                     zIndex: isDraggingThis ? 50 : visualIndex + 1,
-                    transform: isDraggingThis
-                      ? 'scale(1.06) translateY(-10px)'
-                      : `rotate(${angleDeg}deg)`,
                     transition: isDraggingThis
                       ? 'none'
-                      : 'left 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 150ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      : 'left 150ms cubic-bezier(0.22, 1, 0.36, 1), top 150ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                 >
                   <Card
@@ -455,7 +427,8 @@ export function Hand({
                       }
                     }}
                     card={card}
-                    size={isCompact ? 'sm' : 'md'}
+                    size={cardWidth < 54 ? 'sm' : 'md'}
+                    style={{ width: cardWidth, height: cardHeight }}
                     selected={isSelected}
                     disabled={disabled}
                     interactive

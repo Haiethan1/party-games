@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Card } from './Card.js';
@@ -196,6 +196,143 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('keeps a short hand in its row when a sideways drag drifts down', () => {
+    const cards = createDeck().slice(0, 7);
+    const onChange = vi.fn();
+    render(<Hand cards={cards} onChange={onChange} />);
+    const pointer = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(screen.getByRole('button', { name: 'Ace of spades' }), pointer('pointerdown', 0, 0));
+    fireEvent(window, pointer('pointermove', 45, 60));
+    fireEvent(window, pointer('pointerup', 45, 60));
+    expect(onChange).toHaveBeenCalledWith([cards[1], cards[0], ...cards.slice(2)]);
+  });
+
+  it('does not report keyboard moves beyond either boundary', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
+    const onChange = vi.fn();
+    render(<Hand cards={cards} onChange={onChange} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: '3 of spades' }), {
+      key: 'ArrowLeft',
+      shiftKey: true,
+    });
+    fireEvent.keyDown(screen.getByRole('button', { name: '4 of clubs' }), {
+      key: 'ArrowRight',
+      altKey: true,
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('gathers selected first and last cards at the front when moved left', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs'), makeCard('5', 'hearts')];
+    const onChange = vi.fn();
+    render(<Hand cards={cards} selectedIds={['3S', '5H']} onChange={onChange} />);
+
+    const moveLeft = screen.getByRole('button', { name: 'Move card left' });
+    expect(moveLeft).toBeEnabled();
+    fireEvent.click(moveLeft);
+    expect(onChange).toHaveBeenCalledWith([cards[0], cards[2], cards[1]]);
+  });
+
+  it('focuses a moved card after using a move button', async () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs'), makeCard('5', 'hearts')];
+    render(<Hand cards={cards} selectedIds={['4C', '5H']} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Move card left' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '4 of clubs' })).toHaveFocus());
+
+    const activeCard = screen.getByRole('button', { name: '5 of hearts' });
+    activeCard.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Move card left' }));
+    await waitFor(() => expect(activeCard).toHaveFocus());
+  });
+
+  it('moves selected cards together using buttons, keyboard and drag, and cancels drags', () => {
+    const cards = [
+      makeCard('3', 'spades'),
+      makeCard('4', 'clubs'),
+      makeCard('5', 'hearts'),
+      makeCard('6', 'hearts'),
+    ];
+    const onChange = vi.fn();
+    render(<Hand cards={cards} selectedIds={['4C', '6H']} onChange={onChange} />);
+    fireEvent.focus(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move card left' }));
+    expect(onChange.mock.lastCall?.[0].map((c: PlayingCard) => c.id)).toEqual([
+      '4C',
+      '6H',
+      '3S',
+      '5H',
+    ]);
+    fireEvent.keyDown(screen.getByRole('button', { name: '4 of clubs' }), {
+      key: 'ArrowLeft',
+      shiftKey: true,
+    });
+    expect(onChange.mock.lastCall?.[0].map((c: PlayingCard) => c.id)).toEqual([
+      '4C',
+      '6H',
+      '3S',
+      '5H',
+    ]);
+    fireEvent.keyDown(screen.getByRole('button', { name: '5 of hearts' }), {
+      key: 'ArrowLeft',
+      altKey: true,
+    });
+    expect(onChange.mock.lastCall?.[0].map((c: PlayingCard) => c.id)).toEqual([
+      '3S',
+      '5H',
+      '4C',
+      '6H',
+    ]);
+    onChange.mockClear();
+    const card = screen.getByRole('button', { name: '4 of clubs' });
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 0, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(card, pointer('pointerdown', 60));
+    fireEvent(window, pointer('pointermove', 0));
+    fireEvent(window, pointer('pointerup', 0));
+    expect(onChange.mock.lastCall?.[0].map((c: PlayingCard) => c.id)).toEqual([
+      '4C',
+      '6H',
+      '3S',
+      '5H',
+    ]);
+    onChange.mockClear();
+    fireEvent(card, pointer('pointerdown', 60));
+    fireEvent(window, pointer('pointermove', 0));
+    fireEvent(window, pointer('pointercancel', 0));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('previews and moves a card between rows with vertical drag, including an unselected card', () => {
+    const cards = createDeck().slice(0, 13);
+    const onChange = vi.fn();
+    render(<Hand cards={cards} selectedIds={[cards[0]!.id, cards[2]!.id]} onChange={onChange} />);
+    const card = screen.getByRole('button', { name: '2 of spades' });
+    const pointer = (type: string, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: 0, clientY: y });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(card, pointer('pointerdown', 0));
+    fireEvent(window, pointer('pointermove', 90));
+    expect(
+      (screen.getByRole('button', { name: '9 of spades' }).parentElement as HTMLElement).style.left,
+    ).toBe('0px');
+    fireEvent(window, pointer('pointerup', 90));
+    expect(onChange.mock.lastCall?.[0].map((item: PlayingCard) => item.id)).toEqual([
+      ...cards.slice(0, 1).map((item) => item.id),
+      ...cards.slice(2, 9).map((item) => item.id),
+      cards[1]!.id,
+      ...cards.slice(9).map((item) => item.id),
+    ]);
+  });
+
   it('supports multi-select by tap and sorting via supplied comparator', () => {
     const cards = [makeCard('2', 'hearts'), makeCard('3', 'spades'), makeCard('A', 'clubs')];
     const onSelect = vi.fn();
