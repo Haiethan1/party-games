@@ -32,7 +32,6 @@ describe('warm palettes', () => {
     'timer-fill',
     'overlay',
     'overlay-inverse',
-    'card-face',
     'inset',
     'game-panel-top',
     'game-panel-inset',
@@ -64,6 +63,13 @@ describe('warm palettes', () => {
       }
     });
   }
+  it('keeps card colors identical across themes', () => {
+    for (const theme of ['light', 'warm', 'warm-dark']) {
+      for (const name of ['card-face', 'card-border', 'card-red', 'card-ink']) {
+        expect(tokens(theme)[name], `${theme} ${name}`).toBe(tokens('dark')[name]);
+      }
+    }
+  });
   it('gives the dark island every dark token', () => {
     const block = css.match(/:root,\s*\[data-theme='dark'\],\s*\.pg-dark-island\s*\{([^}]+)\}/s);
     expect(block).toBeTruthy();
@@ -137,8 +143,8 @@ describe('theme contrast', () => {
         contrast(color('on-accent'), color('accent')),
         'on-accent on accent',
       ).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(hex('#c91f3b'), hex('#ffffff'))).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(hex('#161a2e'), hex('#ffffff'))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(color('card-red'), color('card-face'))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(color('card-ink'), color('card-face'))).toBeGreaterThanOrEqual(4.5);
     });
   }
 });

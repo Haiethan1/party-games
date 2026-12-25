@@ -92,6 +92,41 @@ describe('ThirteenScreen', () => {
     expect(screen.queryByText(/Your hand|Your turn/)).not.toBeInTheDocument();
   });
 
+  it('uses disconnected borders for spectator and finished opponent seats', () => {
+    const room = {
+      ...ROOM,
+      players: ROOM.players.map((p) =>
+        p.id === 'p1' || p.id === 'p3' ? { ...p, connected: false } : p,
+      ),
+    };
+    render(
+      <ThirteenScreen
+        room={room}
+        playerId=""
+        spectating
+        view={makeView({ finishedOrder: ['p2', 'p3'] })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    const bottom = screen
+      .getByRole('group', { name: /Alice.*disconnected/ })
+      .querySelector('span')!;
+    const opponent = screen
+      .getByRole('group', { name: /Cara.*disconnected/ })
+      .querySelector('[data-testid="opponent-name"]')!;
+    for (const seat of [bottom, opponent]) {
+      expect(seat).toHaveClass('border-dashed', 'border-(--pg-overlay)/30');
+      for (const border of [
+        'border-transparent',
+        'border-(--pg-accent)',
+        'border-(--pg-success)/65',
+      ]) {
+        expect(seat).not.toHaveClass(border);
+      }
+    }
+  });
+
   it('shows the lobby point stack alongside the hand delta in rank order', () => {
     const room = {
       ...ROOM,

@@ -154,7 +154,6 @@
 
   --pg-accent-text: #684600;
   --pg-primary-text: #5030a4;
-  --pg-danger-text: #981832;
   --pg-success-text: #075c3b;
   --pg-on-accent: #12141f;
   --pg-on-primary: #ffffff;
@@ -166,7 +165,6 @@
   --pg-danger-soft: rgba(255, 107, 129, 0.1);
   --pg-success-soft: rgba(53, 196, 139, 0.1);
   --pg-danger-text-strong: #9b1936;
-  --pg-focus-ring: #ffcf4a;
   --pg-danger-text: #9b1936;
   --pg-inset: #f1f2f8;
   --pg-success-icon: #126443;
@@ -255,7 +253,6 @@
 
   --pg-accent-text: #684600;
   --pg-primary-text: #5030a4;
-  --pg-danger-text: #981832;
   --pg-success-text: #075c3b;
   --pg-on-accent: #12141f;
   --pg-on-primary: #ffffff;
@@ -267,7 +264,6 @@
   --pg-danger-soft: rgba(255, 107, 129, 0.1);
   --pg-success-soft: rgba(53, 196, 139, 0.1);
   --pg-danger-text-strong: #9b1936;
-  --pg-focus-ring: #ffcf4a;
   --pg-danger-text: #9b1936;
   --pg-inset: #f4e6cc;
   --pg-success-icon: #126443;
@@ -280,8 +276,8 @@
   --pg-success-text-pale: #075c3b;
   --pg-highlight-border: #facc15;
   --pg-highlight-fill: #fde047;
-  --pg-card-border: #dbc7a8;
-  --pg-card-face: #fff9ec;
+  --pg-card-border: #d5daeb;
+  --pg-card-face: #ffffff;
   --pg-card-red: #c91f3b;
   --pg-card-ink: #161a2e;
   --pg-success-text-bright: #075c3b;
@@ -382,8 +378,8 @@
   --pg-success-text-pale: #d5f5e3;
   --pg-highlight-border: #facc15;
   --pg-highlight-fill: #fde047;
-  --pg-card-border: #dbc7a8;
-  --pg-card-face: #fff9ec;
+  --pg-card-border: #d5daeb;
+  --pg-card-face: #ffffff;
   --pg-card-red: #c91f3b;
   --pg-card-ink: #161a2e;
   --pg-success-text-bright: #5de6af;

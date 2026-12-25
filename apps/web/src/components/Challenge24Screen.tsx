@@ -316,7 +316,7 @@ export function Challenge24Screen({
                     setErrorReason(null);
                     dispatch({ type: 'clear' });
                   }}
-                  className="border border-(--pg-overlay)/12"
+                  className="border border-(--pg-overlay)/12!"
                 >
                   Clear
                 </Button>

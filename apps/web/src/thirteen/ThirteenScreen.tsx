@@ -360,7 +360,7 @@ export function ThirteenScreen({
           className={[
             'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
             nameplateWidthClass,
-            nameplateStateClass,
+            connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
             disconnectedClass,
           ]
             .filter(Boolean)
@@ -635,8 +635,13 @@ export function ThirteenScreen({
                 className={[
                   'rounded-full border px-2.5 py-1',
                   view.currentTurn === anchorId
-                    ? 'border-(--pg-accent) bg-(--pg-accent)/20 text-(--pg-accent-text-pale)'
-                    : 'border-transparent',
+                    ? 'bg-(--pg-accent)/20 text-(--pg-accent-text-pale)'
+                    : '',
+                  playerMap.get(anchorId)?.connected !== false
+                    ? view.currentTurn === anchorId
+                      ? 'border-(--pg-accent)'
+                      : 'border-transparent'
+                    : '',
                   playerMap.get(anchorId)?.connected === false
                     ? 'border-dashed border-(--pg-overlay)/30 opacity-55'
                     : '',
@@ -740,7 +745,7 @@ export function ThirteenScreen({
                         variant="ghost"
                         disabled={selectedIds.length === 0 || submitting}
                         onClick={handleStageSelected}
-                        className="shrink-0 border border-(--pg-overlay)/20"
+                        className="shrink-0 border border-(--pg-overlay)/20!"
                       >
                         Stage pre-move
                       </Button>
