@@ -29,9 +29,7 @@ import {
 import {
   EMPTY_STAGING_STATE,
   clearStaging,
-  evaluateStaging,
-  recheckStaging,
-  reconcileStaging,
+  advance,
   stageSelection,
   type StagingState,
 } from './staging.js';
@@ -109,6 +107,9 @@ export function ThirteenScreen({
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [staging, setStaging] = useState<StagingState>(EMPTY_STAGING_STATE);
+  const [notice, setNotice] = useState<string | null>(null);
+  const stagingRef = useRef(staging);
+  stagingRef.current = staging;
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
 
@@ -124,7 +125,6 @@ export function ThirteenScreen({
     const handSet = new Set(view.hand);
     setHandCards((prev) => reconcileHandOrder(prev, view.hand));
     setSelectedIds((prev) => prev.filter((id) => handSet.has(id)));
-    setStaging((prev) => reconcileStaging(prev, view.hand));
   }, [handKey]);
 
   // Clear action error when version advances.
@@ -177,10 +177,6 @@ export function ThirteenScreen({
     [view, playerId, selectedIds],
   );
   const passEval = useMemo(() => evaluatePass(view, playerId), [view, playerId]);
-  const stagingEval = useMemo(
-    () => evaluateStaging(staging, view, playerId, version),
-    [staging, view, playerId, version],
-  );
 
   const lastPlayCards = useMemo(
     () => (view.lastPlay ? toPlayingCards(view.lastPlay.cards) : []),
@@ -212,24 +208,31 @@ export function ThirteenScreen({
     ? (playerMap.get(view.lastPlay.player)?.name ?? view.lastPlay.player)
     : null;
 
-  const submitAction = async (action: ThirteenAction, clearStagedOnSuccess: boolean) => {
+  const submitAction = async (action: ThirteenAction, auto = false) => {
     if (submitting) {
       return;
     }
     setSubmitting(true);
     setErrorReason(null);
-    const res = await onAction(action, version);
-    setSubmitting(false);
-    if (!res.ok) {
-      setErrorReason(res.errorMessage ?? 'Action rejected');
-      return;
-    }
-    if (action.type === 'play') {
-      const played = new Set(action.cards);
-      setSelectedIds((prev) => prev.filter((id) => !played.has(id)));
-    }
-    if (clearStagedOnSuccess) {
-      setStaging(clearStaging());
+    setNotice(null);
+    try {
+      const res = await onAction(action, version);
+      if (!res.ok) {
+        const reason = res.errorMessage ?? 'Action rejected';
+        setErrorReason(reason);
+        if (auto) cancelPreMove(`could not be played: ${reason}`, false);
+        return;
+      }
+      if (action.type === 'play') {
+        const played = new Set(action.cards);
+        setSelectedIds((prev) => prev.filter((id) => !played.has(id)));
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Action failed';
+      setErrorReason(reason);
+      if (auto) cancelPreMove(`could not be played: ${reason}`, false);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -251,16 +254,37 @@ export function ThirteenScreen({
     if (selectedIds.length === 0 || selfInactive) {
       return;
     }
-    setStaging(stageSelection(selectedIds, view.hand, version));
+    setNotice(null);
+    setStaging(stageSelection(selectedIds, view.hand, version, view.lastPlay !== null));
     setSelectedIds([]);
   };
 
-  const handleSubmitStaged = () => {
-    if (!stagingEval.canSubmit || !stagingEval.action) {
-      return;
+  const cancelPreMove = (reason: string, clear = true) => {
+    console.info(`[pre-move cancelled] ${reason}`);
+    if (clear) {
+      stagingRef.current = clearStaging();
+      setStaging(clearStaging());
     }
-    void submitAction(stagingEval.action, true);
+    setNotice(`Pre-move cancelled: ${reason}`);
   };
+
+  useEffect(() => {
+    const result = advance(stagingRef.current, view, playerId, version);
+    if (result.type === 'cancel') cancelPreMove(result.reason);
+    if (result.type === 'keep' && result.state !== stagingRef.current) {
+      stagingRef.current = result.state;
+      setStaging(result.state);
+    }
+    if (result.type === 'submit') {
+      if (submitting) {
+        cancelPreMove('another action is still submitting');
+        return;
+      }
+      stagingRef.current = clearStaging();
+      setStaging(clearStaging());
+      void submitAction(result.action, true);
+    }
+  }, [version, view, playerId]);
 
   if (!isValidFourPlayerState) {
     return (
@@ -687,7 +711,10 @@ export function ThirteenScreen({
                 <Hand
                   cards={handCards}
                   selectedIds={selectedIds}
-                  onSelect={setSelectedIds}
+                  onSelect={(ids) => {
+                    setNotice(null);
+                    setSelectedIds(ids);
+                  }}
                   onChange={setHandCards}
                   sortOptions={THIRTEEN_SORT_OPTIONS}
                   disabled={submitting || selfInactive}
@@ -719,18 +746,27 @@ export function ThirteenScreen({
                   </div>
 
                   <div className="flex h-[44px] items-center justify-between gap-2">
-                    {!playEval.canPlay && playEval.disabledReason ? (
+                    <div className="min-w-0">
                       <p
-                        data-testid="play-disabled-reason"
-                        className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
+                        role="status"
+                        data-testid="pre-move-notice"
+                        className="line-clamp-2 text-xs leading-tight text-[#ffe29a]"
                       >
-                        {playEval.disabledReason}
+                        {notice}
                       </p>
-                    ) : (
-                      <span className="truncate text-xs font-medium text-[#86ecc2]">
-                        {playEval.canPlay ? 'Ready to play' : ''}
-                      </span>
-                    )}
+                      {notice ? null : !playEval.canPlay && playEval.disabledReason ? (
+                        <p
+                          data-testid="play-disabled-reason"
+                          className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
+                        >
+                          {playEval.disabledReason}
+                        </p>
+                      ) : (
+                        <span className="truncate text-xs font-medium text-[#86ecc2]">
+                          {playEval.canPlay ? 'Ready to play' : ''}
+                        </span>
+                      )}
+                    </div>
 
                     {!isMyTurn && !selfInactive ? (
                       <Button
@@ -752,13 +788,15 @@ export function ThirteenScreen({
                 <StagingTray
                   cards={stagedCards}
                   stateVersion={version}
-                  stagedAtVersion={staging.stagedAtVersion}
-                  submitDisabled={!stagingEval.canSubmit || submitting}
-                  statusMessage={stagingEval.statusMessage}
-                  emptyMessage="While waiting, select cards and tap Stage pre-move"
-                  onSubmit={handleSubmitStaged}
-                  onClear={() => setStaging(clearStaging())}
-                  onRecheck={() => setStaging((prev) => recheckStaging(prev, view.hand, version))}
+                  stagedAtVersion={null}
+                  statusMessage={
+                    notice ??
+                    (staging.cardIds.length
+                      ? 'Waiting for your turn — plays automatically when your turn arrives'
+                      : undefined)
+                  }
+                  emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
+                  onClear={() => cancelPreMove('cleared by player')}
                   className="h-full"
                 />
               ) : null}

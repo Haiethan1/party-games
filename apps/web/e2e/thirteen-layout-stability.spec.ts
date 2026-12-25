@@ -90,7 +90,7 @@ const SCREEN_STATES = [
     selectedIds: [] as string[],
     stagedCards: [] as string[],
     transfers: [{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' as const }],
-    version: 5,
+    version: 4,
   },
 ];
 
@@ -382,16 +382,17 @@ for (const viewport of [
       await page.waitForTimeout(120);
       snapshots.push(await measureLayout(page, 'staged-5-cards-fresh'));
 
-      // Advance board version so staged cards go stale (shows 3-line warning + Re-check button)
-      const staleState = {
+      // A missed board update cancels the pre-move while preserving the tray layout.
+      const cancelledState = {
         ...SCREEN_STATES[3]!,
-        label: 'staged-5-cards-stale',
+        label: 'staged-5-cards-cancelled',
         version: 6,
       };
-      await renderThirteenState(page, staleState, false);
-      await expect(page.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
-      await expect(page.getByRole('button', { name: 'Re-check' })).toBeVisible();
-      snapshots.push(await measureLayout(page, 'staged-5-cards-stale'));
+      await renderThirteenState(page, cancelledState, false);
+      await expect(page.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
+      await expect(page.getByTestId('staging-tray')).toContainText('missed a table update');
+      await expect(page.locator('[data-testid="staging-tray"] [data-card-id]')).toHaveCount(0);
+      snapshots.push(await measureLayout(page, 'staged-5-cards-cancelled'));
 
       const baseline = snapshots[0]!;
       for (const snap of snapshots) {
