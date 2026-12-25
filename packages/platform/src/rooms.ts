@@ -778,15 +778,18 @@ export class RoomManager {
     room.lastActiveAt = this.now();
   }
 
-  reopenForStrandedWaiter(code: string): void {
+  reopenForStrandedWaiter(code: string): boolean {
     const room = this.getRoom(code);
     if (
       room.started &&
       room.settled &&
       room.waiting.some((p) => p.connected) &&
       !room.players.some((p) => !p.isBot && p.connected)
-    )
+    ) {
       this.reopenLobby(room);
+      return true;
+    }
+    return false;
   }
 
   reconnect(seatToken: string): ReconnectResult {

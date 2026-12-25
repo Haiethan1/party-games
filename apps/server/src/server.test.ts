@@ -1141,6 +1141,54 @@ describe('private rooms', () => {
 });
 
 describe('turn timer', () => {
+  it('broadcasts the reopened lobby to a waiter when an unattended game settles', async () => {
+    let releaseAppend!: () => void;
+    const appendPending = new Promise<void>((resolve) => {
+      releaseAppend = resolve;
+    });
+    const srv = await createServer({
+      port: 0,
+      gameLog: {
+        start: async () => {},
+        append: async () => appendPending,
+        remove: async () => {},
+        load: async () => [],
+      },
+    });
+    const url = serverUrl(srv);
+    const [ann, ben, waiter] = await Promise.all([0, 1, 2].map(() => connectClient(url, [])));
+    const states: LobbyInfo[] = [];
+    waiter!.on('room:state', (info: LobbyInfo) => states.push(info));
+    try {
+      const host = await emitAck<{ code: string }>(ann!, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        config: { rounds: 1 },
+        turnSeconds: 5,
+      });
+      await emitAck(ben!, 'room:join', { code: host.code, name: 'Ben' });
+      await emitAck(ann!, 'room:start', {});
+      const joined = await emitAck<{ playerId: string }>(waiter!, 'room:join', {
+        code: host.code,
+        name: 'Charlie',
+      });
+      ann!.disconnect();
+      ben!.disconnect();
+      await waitForCondition(() =>
+        srv.manager.lobbyInfo(host.code).players.every((p) => !p.connected),
+      );
+      await waitForCondition(() => !srv.manager.lobbyInfo(host.code).started, 8000);
+      await waitForCondition(() => states.some((s) => !s.started && s.host === joined.playerId));
+      expect(states.at(-1)?.players.map((p) => p.id)).toContain(joined.playerId);
+    } finally {
+      releaseAppend();
+      ann!.close();
+      ben!.close();
+      waiter!.close();
+      await srv.close();
+    }
+  }, 15_000);
+
   it('passes a stalled turn on its own and puts the next player on the clock', async () => {
     type S = { n: number };
     const timed = {

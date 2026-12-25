@@ -243,7 +243,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const forgetIfTerminal = async (code: string, logged: Promise<void>): Promise<void> => {
     if (!manager.roomGameId(code) || !manager.settleIfTerminal(code)) return;
     const roomId = gameLog ? manager.gameSetup(code).roomId : undefined;
-    manager.reopenForStrandedWaiter(code);
+    if (manager.reopenForStrandedWaiter(code)) emitRoomUpdate(code);
     if (!gameLog || !roomId) return;
     await logged;
     await persist(roomId, code, () => forget(roomId));
