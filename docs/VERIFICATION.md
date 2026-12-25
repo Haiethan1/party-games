@@ -16,7 +16,7 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
   1. `pnpm verify:fast`
   2. Contract suites (`runContractSuite` files) with `FUZZ_GAMES=5000`
   3. `pnpm coverage` (`vitest run --coverage`, `text-summary` reporter, no thresholds)
-  4. `pnpm e2e` (Playwright Chromium; no screenshot-diff or accessibility checks)
+  4. `pnpm e2e` (Playwright Chromium; screenshot comparison runs only when `CI` is set; accessibility checks are not built)
 - Separate manual commands (not in `verify:full` or CI):
   - `pnpm mutate`: Stryker mutation testing on `games/*/src` (~1h; see [MUTATION.md](MUTATION.md)).
   - `pnpm smoke`: Socket.IO smoke check against a running Docker stack (`docker compose up -d --build` first).
@@ -29,11 +29,17 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
   - `protected-paths.yml`: runs `packages/verify/src/protected-paths.ts --label <pr>` to apply `needs-human` and comment (label-only; `.github/CODEOWNERS` mirrors `.github/protected-paths.txt`).
 - **Reviewer:** reviews follow `REVIEW.md` and end with a `VERDICT:` line. The owner runs them with their own tooling; the repo ships no review script. Automated reviewer runs in CI are **not built**.
 
+## Screenshot baselines
+
+Playwright compares screenshots only when `CI` is set. Baselines live in `apps/web/e2e/__screenshots__/` and must be rendered by the Ubuntu CI e2e job; never commit images rendered on another machine. This is a protected path: the owner approves changes, and GitHub shows the image diff in the PR.
+
+After an intended UI change, push and let e2e fail, then run `gh run download <run-id> -n playwright-report`. Copy each `<name>-actual.png` over `apps/web/e2e/__screenshots__/<name>.png`, inspect the images, and commit them.
+
 ## Outer loop & learning
 
 - **Human judgment calls:** game-rule scenarios (`games/*/scenarios/`), protected paths (`.github/protected-paths.txt`), UI feel, plugin-contract changes, and new dependencies.
 - **Fuzz regressions:** `packages/verify/src/regressions.ts` saves failing `FUZZ_GAMES` game numbers to `packages/verify/regressions/<plugin>.json` (created on first failure) for permanent replay.
-- **Not built:** `docs/LESSONS.md` learning loop, visual screenshot-diff / accessibility checks in `verify:full`, CI mutation testing, CI coverage-drop gating, and automated verification metrics.
+- **Not built:** `docs/LESSONS.md` learning loop, accessibility checks in `verify:full`, CI mutation testing, CI coverage-drop gating, and automated verification metrics.
 
 ## Rollout status
 
@@ -42,4 +48,4 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
 | V0   | Done (local & CI) | `verify:fast`, `AGENTS.md` rules, Stop + format-only PostToolUse hooks, local `verify:full` script; CI runs `pnpm verify` + `e2e`, not `verify:full` |
 | V1   | Partial           | `CODEOWNERS` + `needs-human` labeler done (label-only); `REVIEW.md` rubric done; automated CI reviewer **not built**                                 |
 | V2   | Partial           | `regressions.ts` replay helper done; `docs/LESSONS.md` loop **not built**                                                                            |
-| V3   | Partial           | `canary.test.ts` done; `pnpm mutate` works locally; CI mutation, screenshot-diff/a11y checks, coverage gate, and metrics **not built**               |
+| V3   | Partial           | `canary.test.ts` and CI screenshot comparison done; `pnpm mutate` works locally; CI mutation, a11y checks, coverage gate, and metrics **not built**  |
