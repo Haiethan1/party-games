@@ -135,31 +135,33 @@ export function StagingTray({
             <RefreshIcon size={16} />
             <span>{recheckLabel}</span>
           </Button>
-        ) : (
+        ) : onSubmit ? (
           <div aria-hidden="true" className="min-h-[44px]" />
-        )}
+        ) : null}
 
         <Button
           size="sm"
           variant="ghost"
           disabled={disabled || !hasCards}
           onClick={onClear}
-          className="w-full"
+          className={!onSubmit && !stale ? 'col-span-2 w-full' : 'w-full'}
         >
           <CloseIcon size={16} />
           <span>{clearLabel}</span>
         </Button>
 
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={!canSubmit}
-          onClick={handleSubmit}
-          className="col-span-2 w-full"
-        >
-          <CheckIcon size={16} />
-          <span>{submitLabel}</span>
-        </Button>
+        {onSubmit ? (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!canSubmit}
+            onClick={handleSubmit}
+            className="col-span-2 w-full"
+          >
+            <CheckIcon size={16} />
+            <span>{submitLabel}</span>
+          </Button>
+        ) : null}
       </div>
     </section>
   );
