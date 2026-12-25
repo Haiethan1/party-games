@@ -368,6 +368,7 @@ export class RoomManager {
     };
     if (room.started) room.waiting.push(player);
     else {
+      if (!room.players.some((p) => p.id === room.hostId)) room.hostId = player.id;
       room.players.push(player);
       delete room.leader;
     }

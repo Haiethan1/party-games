@@ -18,6 +18,26 @@ function makeCounterRandomBytes(start = 0): (n: number) => Uint8Array {
 }
 
 describe('RoomManager', () => {
+  it('assigns a newcomer as host when a restored bot-only lobby has no seated host', () => {
+    const manager = new RoomManager({ challenge24 });
+    manager.restore({
+      setup: {
+        roomId: 'r',
+        code: 'ABCD',
+        gameId: 'challenge24',
+        config: { rounds: 1 },
+        seed: null,
+        hostId: 'p1',
+        players: [{ id: 'p2', name: 'Bot', seatToken: 'bot', isBot: true }],
+      },
+      moves: [],
+    });
+
+    const newcomer = manager.join('ABCD', 'Alice');
+    expect(manager.lobbyInfo('ABCD').host).toBe(newcomer.playerId);
+    expect(() => manager.start('ABCD', newcomer.playerId)).not.toThrow();
+  });
+
   it('creates rooms with 4-letter codes (no I/O) and 16-byte hex seat tokens', () => {
     const manager = new RoomManager({ challenge24 });
     const created = manager.createRoom('challenge24', '  Alice  ');

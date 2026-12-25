@@ -77,7 +77,7 @@ export interface CreateServerOptions {
   trustProxy?: boolean | undefined;
   telemetry?: ServerTelemetry | undefined;
   logger?: Logger | undefined;
-  /** When set, games in progress are logged and come back after a restart. */
+  /** When set, open rooms and games in progress are saved and come back after a restart. */
   gameLog?: GameLog | undefined;
 }
 
@@ -199,9 +199,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     if (!snapshot && manager.roomGameId(code)) return;
     logQueue = logQueue.then(async () => {
       if (snapshot) {
+        loggedRooms.set(snapshot.roomId, code);
         try {
           await gameLog.start(snapshot);
-          loggedRooms.set(snapshot.roomId, code);
           unloggable.delete(snapshot.roomId);
           unremoved.delete(snapshot.roomId);
         } catch (err) {
@@ -899,8 +899,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
         const { code, logged } = submitOutcome;
         finishIfTerminal(code);
-        // Write-ahead: nobody hears of the move until it is logged. A slow ledger write still
-        // must not stall the game-over screen, so that is only awaited after the reply.
+        // Write-ahead: nobody hears of the move until it is logged.
         await logged;
         try {
           emitRoomUpdate(code);

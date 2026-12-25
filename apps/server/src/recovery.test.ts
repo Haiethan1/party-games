@@ -193,6 +193,32 @@ describe('recovery after a restart', () => {
     expect(third.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([1, -1, 0]);
   });
 
+  it('saves a room at shutdown when its first save failed', async () => {
+    const db = createPgliteExecutor();
+    await migrate(db);
+    const gameLog = new SqlGameLog(db);
+    let failed = false;
+    const flaky: GameLog = {
+      start: async (setup) => {
+        if (!failed) {
+          failed = true;
+          throw new Error('database down');
+        }
+        await gameLog.start(setup);
+      },
+      append: (...args) => gameLog.append(...args),
+      remove: (roomId) => gameLog.remove(roomId),
+      load: (maxAge) => gameLog.load(maxAge),
+    };
+    const first = await createServer({ port: 0, gameLog: flaky, logger: createNoopLogger() });
+    servers.push(first);
+    const ann = await connect(first);
+    const host = await emit<Seat>(ann, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    await servers.splice(0)[0]!.close();
+    expect(failed).toBe(true);
+    expect((await gameLog.load(60_000)).map((g) => g.setup.code)).toEqual([host.code]);
+  });
+
   it('keeps a kicked token invalid after restart', async () => {
     const db = createPgliteExecutor();
     await migrate(db);
