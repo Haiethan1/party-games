@@ -729,7 +729,14 @@ export function ThirteenScreen({
                   </div>
 
                   <div className="flex h-[44px] items-center justify-between gap-2">
-                    {!playEval.canPlay && playEval.disabledReason ? (
+                    {notice && selectedIds.length === 0 ? (
+                      <p
+                        data-testid="pre-move-notice"
+                        className="line-clamp-2 text-xs leading-tight text-[#ffe29a]"
+                      >
+                        {notice}
+                      </p>
+                    ) : !playEval.canPlay && playEval.disabledReason ? (
                       <p
                         data-testid="play-disabled-reason"
                         className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
