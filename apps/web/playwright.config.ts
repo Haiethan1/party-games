@@ -8,6 +8,9 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: 'list',
+  // Baselines are Linux renders from CI, so other machines run the specs without comparing.
+  ignoreSnapshots: !process.env.CI,
+  snapshotPathTemplate: '{testDir}/__screenshots__/{arg}{ext}',
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'on-first-retry',
