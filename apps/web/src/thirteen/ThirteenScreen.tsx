@@ -719,10 +719,12 @@ export function ThirteenScreen({
               >
                 <div className="flex min-h-[44px] items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="relative font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
+                    <div className="relative">
                       <ChatBubble playerId={playerId} />
-                      Your hand ({view.hand.length})
-                    </h2>
+                      <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
+                        Your hand ({view.hand.length})
+                      </h2>
+                    </div>
                     {selfPassed ? <Badge variant="default">Passed</Badge> : null}
                     {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
                     {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}

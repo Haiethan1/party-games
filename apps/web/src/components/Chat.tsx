@@ -1,21 +1,36 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { Socket } from 'socket.io-client';
 import type { LobbyInfo } from '@party-games/platform';
 import { emitAck, formatServerError } from '../lib/socket.js';
 
 type Message = { playerId: string; text: string; id: number; expired: boolean };
-const ChatContext = createContext<{ messages: Message[]; openChat: () => void } | null>(null);
+const ChatContext = createContext<{
+  messages: Message[];
+  openChat: () => void;
+  unread: boolean;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+} | null>(null);
 export const ChatAvailableContext = createContext(false);
 const muteKey = 'party-games-chat-muted';
 
 export function ChatProvider({
   socket,
   room,
+  playerId,
   enabled,
   children,
 }: {
   socket: Socket;
   room: LobbyInfo | null;
+  playerId?: string | null;
   enabled: boolean;
   children: ReactNode;
 }) {
@@ -30,13 +45,26 @@ export function ChatProvider({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [unread, setUnread] = useState(false);
+  const [announcement, setAnnouncement] = useState<{ playerId: string; text: string } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const current = useRef({ open, muted, playerId });
+  current.current = { open, muted, playerId };
   useEffect(() => {
     setMessages([]);
     setOpen(false);
+    setUnread(false);
+    setAnnouncement(null);
     if (!enabled) return;
     let nextId = 0;
     const timers = new Set<number>();
     const receive = (message: { playerId: string; text: string }) => {
+      if (!current.current.muted && message.playerId !== current.current.playerId) {
+        setAnnouncement(message);
+        if (!current.current.open) setUnread(true);
+      }
       const id = ++nextId;
       setMessages((previous) => [...previous.slice(-19), { ...message, id, expired: false }]);
       const timer = window.setTimeout(() => {
@@ -54,11 +82,22 @@ export function ChatProvider({
     };
   }, [socket, room?.code, enabled]);
   useEffect(() => {
+    if (open) panelRef.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [open, messages]);
+  const closeChat = () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  };
+  useEffect(() => {
     if (!open) return;
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        setOpen(false);
+        closeChat();
       }
     };
     window.addEventListener('keydown', close, true);
@@ -68,9 +107,9 @@ export function ChatProvider({
     const ack = await emitAck(socket, 'chat:send', { text: value });
     if (!ack.ok) setError(formatServerError(ack.error));
     else {
-      setText('');
+      if (!preset) setText((currentText) => (currentText === value ? '' : currentText));
       setError('');
-      if (preset) setOpen(false);
+      if (preset) closeChat();
     }
   };
   const names = [...(room?.players ?? []), ...(room?.waiting ?? [])];
@@ -81,8 +120,11 @@ export function ChatProvider({
           enabled
             ? {
                 messages: muted ? [] : messages,
+                unread,
+                buttonRef,
                 openChat: () => {
                   setError('');
+                  setUnread(false);
                   setOpen(true);
                 },
               }
@@ -90,25 +132,42 @@ export function ChatProvider({
         }
       >
         {children}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {!muted &&
+            announcement &&
+            `${names.find((p) => p.id === announcement.playerId)?.name ?? 'Player'}: ${announcement.text}`}
+        </div>
         {enabled && (
           <>
             {open && (
               <section
                 aria-label="Room chat"
-                className="fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[45vh] overflow-y-auto flex-col gap-2 rounded-xl border border-white/20 bg-[#141726] p-3 text-white shadow-xl"
+                ref={panelRef}
+                tabIndex={-1}
+                className="fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[60vh] overflow-y-auto flex-col gap-2 rounded-xl border border-white/20 bg-[#141726] p-3 text-white shadow-xl"
               >
                 <div className="flex justify-between">
                   <strong>Room chat</strong>
-                  <button type="button" aria-label="Close chat" onClick={() => setOpen(false)}>
+                  <button
+                    type="button"
+                    aria-label="Close chat"
+                    onClick={closeChat}
+                    className="min-h-[44px] min-w-[44px] focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                  >
                     Close
                   </button>
                 </div>
-                <label>
+                <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-[#ffcf4a]">
                   <input
                     type="checkbox"
+                    className="focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
                     checked={muted}
                     onChange={(e) => {
                       setMuted(e.target.checked);
+                      if (e.target.checked) {
+                        setUnread(false);
+                        setAnnouncement(null);
+                      }
                       try {
                         localStorage.setItem(muteKey, String(e.target.checked));
                       } catch {
@@ -119,8 +178,9 @@ export function ChatProvider({
                   Mute chat
                 </label>
                 <ol
+                  ref={listRef}
                   aria-label="Recent messages"
-                  className="min-h-12 max-h-40 overflow-y-auto break-all"
+                  className="min-h-12 max-h-32 shrink-0 overflow-y-auto break-words"
                 >
                   {!muted &&
                     messages.map((message) => (
@@ -139,7 +199,7 @@ export function ChatProvider({
                       key={preset}
                       aria-label={`Send ${preset}`}
                       onClick={() => void send(preset, true)}
-                      className="rounded bg-white/10 px-2 py-1"
+                      className="min-h-[44px] min-w-[44px] rounded bg-white/10 px-2 py-1 focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
                     >
                       {preset}
                     </button>
@@ -157,9 +217,14 @@ export function ChatProvider({
                     maxLength={100}
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    className="min-w-0 flex-1 rounded bg-white/10 px-2 text-base"
+                    className="min-h-[44px] min-w-0 flex-1 rounded bg-white/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
                   />
-                  <button type="submit">Send</button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                  >
+                    Send
+                  </button>
                 </form>
                 {error && <p role="alert">{error}</p>}
               </section>
@@ -178,10 +243,18 @@ export function ChatButton() {
     <button
       type="button"
       aria-label="Open chat"
+      ref={chat.buttonRef}
       onClick={chat.openChat}
-      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
     >
       <span aria-hidden="true">💬</span>
+      {chat.unread && (
+        <span
+          data-testid="chat-unread"
+          aria-hidden="true"
+          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#ffcf4a]"
+        />
+      )}
     </button>
   );
 }

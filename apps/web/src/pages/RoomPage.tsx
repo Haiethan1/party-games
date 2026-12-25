@@ -659,6 +659,7 @@ export function RoomPage() {
     <ChatProvider
       socket={socket}
       room={roomState}
+      playerId={playerId}
       enabled={inRoom && !spectating && playerId !== null}
     >
       <main
