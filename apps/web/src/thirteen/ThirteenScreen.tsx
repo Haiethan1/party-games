@@ -1,3 +1,4 @@
+import { ChatBubble } from '../components/Chat.js';
 import {
   useEffect,
   useLayoutEffect,
@@ -397,18 +398,21 @@ export function ThirteenScreen({
         aria-label={statusParts.join(', ')}
         className={['flex min-w-0 p-1', seatWidthClass, seatLayoutClass].join(' ')}
       >
-        <span
-          data-testid="opponent-name"
-          className={[
-            'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
-            nameplateWidthClass,
-            nameplateStateClass,
-            disconnectedClass,
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        >
-          {name}
+        <span className={['relative flex flex-col', nameplateWidthClass].join(' ')}>
+          <ChatBubble playerId={oppId} />
+          <span
+            data-testid="opponent-name"
+            className={[
+              'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
+              nameplateWidthClass,
+              nameplateStateClass,
+              disconnectedClass,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            {name}
+          </span>
         </span>
 
         {spectating ? (
@@ -716,9 +720,12 @@ export function ThirteenScreen({
               >
                 <div className="flex min-h-[44px] items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
-                      Your hand ({view.hand.length})
-                    </h2>
+                    <div className="relative">
+                      <ChatBubble playerId={playerId} />
+                      <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
+                        Your hand ({view.hand.length})
+                      </h2>
+                    </div>
                     {selfPassed ? <Badge variant="default">Passed</Badge> : null}
                     {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
                     {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}

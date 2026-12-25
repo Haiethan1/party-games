@@ -1,3 +1,4 @@
+import { ChatBubble } from './Chat.js';
 import { useEffect, useState } from 'react';
 import { defaultGame, getGame } from '../games/registry.js';
 import type { LobbyInfo } from '@party-games/platform';
@@ -221,14 +222,17 @@ export function LobbyView({
               className="flex items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#141726]/80 px-2.5 py-1.5"
             >
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <PlayerChip
-                  name={player.name}
-                  isHost={player.id === room.host}
-                  isBot={player.isBot}
-                  connected={player.connected}
-                  isSelf={player.id === playerId}
-                  className="min-w-0 border-transparent bg-transparent px-0 py-1"
-                />
+                <div className="relative min-w-0">
+                  <ChatBubble playerId={player.id} />
+                  <PlayerChip
+                    name={player.name}
+                    isHost={player.id === room.host}
+                    isBot={player.isBot}
+                    connected={player.connected}
+                    isSelf={player.id === playerId}
+                    className="min-w-0 border-transparent bg-transparent px-0 py-1"
+                  />
+                </div>
                 {player.score !== undefined ? (
                   <span className="shrink-0 text-xs font-semibold tabular-nums text-[#ffcf4a]">
                     {formatPoints(player.score)}
