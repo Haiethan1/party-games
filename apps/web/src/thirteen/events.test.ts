@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThirteenView } from '@party-games/thirteen';
-import { detectBreakerToast, detectKnockoutToast, detectCues } from './events.js';
+import { announceThirteen, detectBreakerToast, detectKnockoutToast, detectCues } from './events.js';
 
 function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
   return {
@@ -148,5 +148,36 @@ describe('thirteen events', () => {
       description: 'Pays the knock-out amount plus any held 2s',
       variant: 'danger',
     });
+  });
+});
+
+describe('screen reader announcements', () => {
+  it('announces new hands, self and spectator turns, and ignores unchanged views', () => {
+    const deal = makeView({ handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 } });
+    expect(announceThirteen(null, deal, NAMES, 'p1')).toBe('New hand. Your turn.');
+    expect(announceThirteen(null, deal, NAMES, null)).toBe("New hand. Alice's turn.");
+    expect(announceThirteen(deal, deal, NAMES, 'p1')).toBeUndefined();
+  });
+  it('announces a play, finish, turn and passes', () => {
+    const prev = makeView();
+    const play = makeView({
+      lastPlay: { player: 'p1', cards: ['3S'], comboKind: 'single', length: 1 },
+      currentTurn: 'p2',
+      finishedOrder: ['p1'],
+      handCounts: { p1: 0, p2: 1, p3: 1, p4: 1 },
+    });
+    expect(announceThirteen(prev, play, NAMES, 'p1')).toBe(
+      "You played Single: 3 of spades. You finished 1st. Bob's turn.",
+    );
+    expect(
+      announceThirteen(play, makeView({ ...play, currentTurn: 'p3', passed: ['p2'] }), NAMES, null),
+    ).toBe("Bob passed. Cara's turn.");
+  });
+  it('announces all instant winners', () => {
+    const over = makeView({
+      over: true,
+      instantWins: { p1: 'six_pairs', p2: 'six_pairs' },
+    });
+    expect(announceThirteen(null, over, NAMES, null)).toBe('Alice and Bob win immediately.');
   });
 });

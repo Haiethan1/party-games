@@ -43,6 +43,67 @@ export function detectCues(
   return cues;
 }
 
+export function announceThirteen(
+  prev: ThirteenView | null,
+  next: ThirteenView,
+  names: ReadonlyMap<string, string>,
+  selfId: string | null,
+): string | undefined {
+  const name = (id: string) => (id === selfId ? 'You' : (names.get(id) ?? id));
+  const messages: string[] = [];
+  const deal =
+    !next.over &&
+    !next.lastPlay &&
+    Object.values(next.handCounts).length > 0 &&
+    Object.values(next.handCounts).every((count) => count === 13) &&
+    (!prev || prev.over || JSON.stringify(prev.hand) !== JSON.stringify(next.hand));
+  if (deal) messages.push('New hand.');
+  if (prev && !deal && !prev.over) {
+    if (next.lastPlay && JSON.stringify(next.lastPlay) !== JSON.stringify(prev.lastPlay)) {
+      const play = next.lastPlay;
+      const cards = play.cards
+        .map((id) => {
+          const card = parseCardId(id);
+          return card ? formatCardLabel(card) : id;
+        })
+        .join(', ');
+      messages.push(
+        `${name(play.player)} played ${formatComboName(play.comboKind, play.length)}: ${cards}.`,
+      );
+    } else if (detectCues(prev, next, selfId).includes('pass') && prev.currentTurn) {
+      messages.push(`${name(prev.currentTurn)} passed.`);
+    }
+    next.finishedOrder.slice(prev.finishedOrder.length).forEach((id, index) => {
+      const rank = prev.finishedOrder.length + index + 1;
+      const suffix =
+        rank % 100 >= 11 && rank % 100 <= 13
+          ? 'th'
+          : (({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[rank % 10] ?? 'th');
+      messages.push(`${name(id)} finished ${rank}${suffix}.`);
+    });
+  }
+  if (next.over && (!prev || !prev.over)) {
+    const instant = Object.keys(next.instantWins);
+    const winners = instant.length
+      ? instant
+      : [next.rankings?.[0] ?? next.finishedOrder[0] ?? next.players[0]].filter(
+          (id): id is string => !!id,
+        );
+    if (winners.length) {
+      const winnerNames = winners.map(name).join(' and ');
+      const verb = winners.length > 1 || winners[0] === selfId ? 'win' : 'wins';
+      messages.push(`${winnerNames} ${verb}${instant.length ? ' immediately' : ''}.`);
+    }
+  } else if (
+    !next.over &&
+    next.currentTurn &&
+    (deal || !prev || prev.over || prev.currentTurn !== next.currentTurn)
+  ) {
+    messages.push(next.currentTurn === selfId ? 'Your turn.' : `${name(next.currentTurn)}'s turn.`);
+  }
+  return messages.length ? messages.join(' ') : undefined;
+}
+
 export interface ThirteenToastNotice {
   readonly title: string;
   readonly description?: string;

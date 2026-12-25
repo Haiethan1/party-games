@@ -1,7 +1,12 @@
 import type { ThirteenView } from '@party-games/thirteen';
 import { ThirteenScreen } from '../thirteen/ThirteenScreen.js';
 import { ThirteenGameOver } from '../thirteen/ThirteenGameOver.js';
-import { detectBreakerToast, detectKnockoutToast, detectCues } from '../thirteen/events.js';
+import {
+  announceThirteen,
+  detectBreakerToast,
+  detectKnockoutToast,
+  detectCues,
+} from '../thirteen/events.js';
 import type { Game, Values, ValuesProps } from './types.js';
 import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
 
@@ -112,6 +117,7 @@ export const thirteen: Game<ThirteenView> = {
     wide: true,
     update: (prev, next, names, selfId) => ({
       cues: detectCues(prev, next, selfId),
+      announcement: announceThirteen(prev, next, names, selfId),
       toasts: [
         detectBreakerToast(prev, next, names),
         detectKnockoutToast(prev, next, names),

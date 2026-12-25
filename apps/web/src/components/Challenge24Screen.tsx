@@ -295,7 +295,6 @@ export function Challenge24Screen({
                 <Button
                   variant="secondary"
                   size="md"
-                  aria-label="Backspace"
                   disabled={builder.tokens.length === 0}
                   onClick={() => {
                     setErrorReason(null);
@@ -303,7 +302,7 @@ export function Challenge24Screen({
                   }}
                 >
                   <BackspaceIcon size={19} />
-                  <span className="sr-only sm:not-sr-only">Back</span>
+                  <span className="sr-only sm:not-sr-only">Backspace</span>
                 </Button>
 
                 <Button

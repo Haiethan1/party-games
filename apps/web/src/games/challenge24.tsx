@@ -76,6 +76,27 @@ function Screen({
     />
   );
 }
+export function announceChallenge24(
+  prev: Challenge24View | null,
+  next: Challenge24View,
+  names: ReadonlyMap<string, string>,
+  selfId: string | null,
+): string | undefined {
+  const messages: string[] = [];
+  if (prev) {
+    for (const [id, wins] of Object.entries(next.wins)) {
+      if (wins > (prev.wins[id] ?? 0))
+        messages.push(`${id === selfId ? 'You' : (names.get(id) ?? id)} won the hand.`);
+    }
+  }
+  if (!next.over && (!prev || next.round !== prev.round)) {
+    messages.push(
+      `Round ${next.round + 1} of ${next.rounds}. Numbers: ${(next.hand ?? []).join(', ')}.`,
+    );
+  }
+  return messages.length ? messages.join(' ') : undefined;
+}
+
 export const challenge24: Game<Challenge24View> = {
   id: 'challenge24',
   label: 'Challenge 24',
@@ -132,7 +153,8 @@ export const challenge24: Game<Challenge24View> = {
     Screen,
     GameOver: GameOverScreen,
     wide: false,
-    update: (prev, next, names) => {
+    update: (prev, next, names, selfId) => {
+      const announcement = announceChallenge24(prev, next, names, selfId);
       const cues: ('deal' | 'win')[] = [];
       if (!next.over && (!prev || next.round !== prev.round)) cues.push('deal');
       if (prev) {
@@ -140,6 +162,7 @@ export const challenge24: Game<Challenge24View> = {
           if (score > (prev.wins[playerId] ?? 0))
             return {
               cues: ['win', ...cues],
+              announcement,
               winner: {
                 playerId,
                 ...(!next.over
@@ -154,7 +177,7 @@ export const challenge24: Game<Challenge24View> = {
             };
         }
       }
-      return { cues };
+      return { cues, announcement };
     },
   },
 };
