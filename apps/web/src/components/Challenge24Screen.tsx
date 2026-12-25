@@ -301,7 +301,7 @@ export function Challenge24Screen({
                     dispatch({ type: 'backspace' });
                   }}
                 >
-                  <BackspaceIcon size={19} />
+                  <BackspaceIcon size={19} className="sm:hidden" />
                   <span className="sr-only sm:not-sr-only">Backspace</span>
                 </Button>
 

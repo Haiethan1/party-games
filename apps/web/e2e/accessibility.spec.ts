@@ -11,6 +11,15 @@ async function join(page: Page, name: string, code: string) {
 
 async function scan(page: Page) {
   await page.evaluate(() => document.fonts.ready);
+  // Reduced motion keeps entry delays; a half-faded element is skipped or misjudged by axe.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished),
+    ),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
