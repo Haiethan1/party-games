@@ -15,6 +15,7 @@
     "@opentelemetry/sdk-trace": "^3.1.2",
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "@party-games/challenge24": "workspace:*",
+    "@party-games/game-kit": "workspace:*",
     "@party-games/platform": "workspace:*",
     "@party-games/thirteen": "workspace:*",
     "socket.io": "^4.8.1",
