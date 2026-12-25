@@ -107,6 +107,7 @@ async function renderThirteenState(
 ): Promise<LayoutSnapshot> {
   if (init) {
     await page.goto('/');
+    await page.locator('footer').waitFor();
   }
 
   return page.evaluate(
@@ -114,6 +115,7 @@ async function renderThirteenState(
       const win = window as unknown as {
         __pgRoot?: { render: (node: import('react').ReactNode) => void };
         __pgCreateElement?: typeof import('react').createElement;
+        __pgFooterClass?: string;
         __pgScreen?: typeof import('../src/thirteen/ThirteenScreen.js').ThirteenScreen;
       };
 
@@ -130,6 +132,13 @@ async function renderThirteenState(
           }
           return match[1];
         };
+
+        // The app's own footer classes, read before this root replaces the page: a copy drifts.
+        const footerClass = document.querySelector('footer')?.className;
+        if (!footerClass) {
+          throw new Error('App footer not found');
+        }
+        win.__pgFooterClass = footerClass;
 
         const reactUrl = extractImport(screenJs, /from\s+["']([^"']*\/react\.js[^"']*)["']/);
         const reactDomUrl = extractImport(
@@ -184,7 +193,10 @@ async function renderThirteenState(
         hand: s.finished
           ? []
           : ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH', '2S'],
-        handCounts: { p1: s.finished ? 0 : 13, p2: 12, p3: 10, p4: s.knockedOut ? 0 : 9 },
+        // The opening deal is 13 each, the tallest the side seats get.
+        handCounts: s.isFirstPlayOfGame
+          ? { p1: 13, p2: 13, p3: 13, p4: 13 }
+          : { p1: s.finished ? 0 : 13, p2: 12, p3: 10, p4: s.knockedOut ? 0 : 9 },
         currentTurn: s.currentTurn,
         trickLeader: s.lastPlay?.player ?? 'p1',
         lastPlay: s.lastPlay,
@@ -251,7 +263,7 @@ async function renderThirteenState(
           ),
           h(
             'footer',
-            { className: 'px-4 pb-2 text-center text-xs text-[#9aa3c7]' },
+            { className: win.__pgFooterClass },
             'Points are for fun only and have no cash value.',
           ),
         ),
