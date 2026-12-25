@@ -580,7 +580,7 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     expect(screen.queryByTestId('card-table')).toBeNull();
   });
 
-  it('renders exact face-down card-back counts across 13/8/1/0, name-only without numeric badges, and zero hidden-info leaks', () => {
+  it('renders exact card counts across 13/8/1/0 and face-down card backs without hidden-info leaks', () => {
     const { container, rerender } = render(
       <ThirteenScreen
         room={ROOM}
@@ -606,9 +606,8 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       expect(seat!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(count);
       const nameEl = seat!.querySelector('[data-testid="opponent-name"]');
       expect(nameEl).toHaveTextContent(name);
-      // Nameplate + seat text must show only the player's name and no numeric count badge
-      expect(seat!.textContent?.trim()).toBe(name);
-      expect(seat!.textContent).not.toMatch(/\d/);
+      expect(nameEl!.textContent).toBe(name);
+      expect(seat!.textContent?.trim()).toBe(`${name}${count} ${count === 1 ? 'card' : 'cards'}`);
     }
 
     // Hidden-info DOM guarantees inside opponent seats
@@ -624,7 +623,7 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       expect(back).toHaveAttribute('aria-label', 'Face-down card');
     }
 
-    // Transition p4 down to 0 cards -> 0 card backs and no '0' or 'Empty' text
+    // Transition p4 down to 0 cards.
     rerender(
       <ThirteenScreen
         room={ROOM}
@@ -639,16 +638,16 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     );
     const danSeat = container.querySelector('[data-testid="player-seat"][data-player-id="p4"]');
     expect(danSeat!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(0);
-    expect(danSeat!.textContent?.trim()).toBe('Dan');
+    expect(danSeat!.textContent?.trim()).toBe('Dan0 cards');
   });
 
-  it('exposes accessible turn, passed, knocked-out, finished, and disconnected states while keeping visible text name-only', () => {
+  it('exposes accessible states and visible counts and pass status', () => {
     const roomWithDisconnect: LobbyInfo = {
       ...ROOM,
       players: ROOM.players.map((p) => (p.id === 'p4' ? { ...p, connected: false } : p)),
     };
 
-    render(
+    const { rerender } = render(
       <ThirteenScreen
         room={roomWithDisconnect}
         playerId="p1"
@@ -672,19 +671,36 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('5 cards'));
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('current turn'));
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
-    expect(seats[0]!.textContent?.trim()).toBe('Bob');
+    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cardsPassed');
 
     expect(seats[1]).toHaveAttribute('role', 'group');
     expect(seats[1]).toHaveAttribute('data-knocked-out', 'true');
     expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('13 cards'));
     expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('knocked out'));
-    expect(seats[1]!.textContent?.trim()).toBe('Cara');
+    expect(seats[1]!.textContent?.trim()).toBe('Cara13 cards');
 
     expect(seats[2]).toHaveAttribute('role', 'group');
     expect(seats[2]).toHaveAttribute('data-connected', 'false');
     expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('7 cards'));
     expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('disconnected'));
-    expect(seats[2]!.textContent?.trim()).toBe('Dan');
+    expect(seats[2]!.textContent?.trim()).toBe('Dan7 cards');
+
+    rerender(
+      <ThirteenScreen
+        room={roomWithDisconnect}
+        playerId="p1"
+        view={makeView({
+          currentTurn: 'p2',
+          passed: [],
+          knockedOut: ['p3'],
+          finishedOrder: [],
+          handCounts: { p1: 6, p2: 5, p3: 13, p4: 7 },
+        })}
+        version={5}
+        onAction={vi.fn()}
+      />,
+    );
+    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cards');
   });
 
   it('switches left/right OpponentHand orientation on desktop matchMedia without duplicating DOM card backs', () => {

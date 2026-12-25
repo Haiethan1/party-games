@@ -73,6 +73,7 @@ async function assertLayoutBoundsAndNoOverlap(
     const seatData = seats.map((seat) => ({
       playerId: seat.getAttribute('data-player-id') ?? '',
       position: seat.getAttribute('data-seat-position') ?? '',
+      passed: seat.getAttribute('data-passed') === 'true',
       nameText: seat.querySelector('[data-testid="opponent-name"]')?.textContent?.trim() ?? '',
       fullText: seat.textContent?.trim() ?? '',
       cardBackCount: seat.querySelectorAll('[data-testid="opponent-card-back"]').length,
@@ -123,9 +124,11 @@ async function assertLayoutBoundsAndNoOverlap(
     expect(seat.box!.height).toBeGreaterThan(0);
     expect(seat.box!.left).toBeGreaterThanOrEqual(-1);
     expect(seat.box!.right).toBeLessThanOrEqual(metrics.viewportWidth + 1);
-    // Name-only display, zero numeric card-count badge
+    // Nameplate and visible count/pass status
     expect(seat.nameText).toMatch(/^Bot [123]$/);
-    expect(seat.fullText).toBe(seat.nameText);
+    expect(seat.fullText).toBe(
+      `${seat.nameText}${seat.cardBackCount} ${seat.cardBackCount === 1 ? 'card' : 'cards'}${seat.passed ? 'Passed' : ''}`,
+    );
     // Zero hidden-info leaks in DOM
     expect(seat.leakedCardAttrs).toBe(0);
     // No seat overlaps center or local hand
