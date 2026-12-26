@@ -376,7 +376,7 @@ export function ThirteenScreen({
           : rank !== undefined
             ? 'border-(--pg-success)/65 bg-(--pg-success)/18 text-(--pg-success-text)'
             : passed
-              ? 'border-(--pg-overlay)/15 bg-(--pg-inset)/65 text-(--pg-text-muted) opacity-65'
+              ? 'border-(--pg-overlay)/15 bg-(--pg-inset) text-(--pg-text-secondary)'
               : 'border-(--pg-overlay)/20 bg-(--pg-success-inset)/80 text-(--pg-text)';
 
     const disconnectedClass = !connected ? 'border-dashed border-(--pg-overlay)/30 opacity-55' : '';
@@ -437,11 +437,11 @@ export function ThirteenScreen({
                   : 'left-1/2 -translate-x-1/2'
               }`}
             >
-              <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-on-primary) shadow">
+              <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-text) shadow">
                 {cardsLabel(cardCount)}
               </span>
               {passed ? (
-                <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-on-primary) shadow">
+                <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-text) shadow">
                   Passed
                 </span>
               ) : null}

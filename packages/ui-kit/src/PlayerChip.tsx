@@ -54,6 +54,7 @@ export function PlayerChip({
       {isHost ? (
         <span
           className="inline-flex shrink-0 items-center text-(--pg-accent-text)"
+          role="img"
           title="Host"
           aria-label="Host"
         >

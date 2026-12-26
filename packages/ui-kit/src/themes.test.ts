@@ -92,6 +92,11 @@ describe('theme contrast', () => {
         expect(tokens[name], name).toMatch(/^#[\da-f]{6}$/i);
         return hex(tokens[name]!);
       };
+      for (const text of ['text', 'text-secondary']) {
+        expect(contrast(color(text), color('inset')), `${text} on inset`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
       for (const surface of ['bg', 'surface-1', 'surface-2', 'surface-3']) {
         const background = color(surface);
         for (const text of [

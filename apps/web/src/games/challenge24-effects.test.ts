@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { challenge24 } from './challenge24.js';
+import { announceChallenge24, challenge24 } from './challenge24.js';
 
 describe('Challenge 24 room effects', () => {
   it('does not deal when loading a finished game', () => {
@@ -16,5 +16,33 @@ describe('Challenge 24 room effects', () => {
       'win',
       'deal',
     ]);
+  });
+});
+
+describe('Challenge 24 announcements', () => {
+  const names = new Map([['p1', 'Alex']]);
+  const before = {
+    players: ['p1'],
+    wins: { p1: 0 },
+    round: 0,
+    rounds: 2,
+    hand: [1, 2, 3, 4],
+    pool: 0,
+    over: false,
+  };
+  it('announces winners and new rounds, including an unsolved round', () => {
+    const next = { ...before, wins: { p1: 1 }, round: 1, hand: [2, 3, 4, 5] };
+    expect(announceChallenge24(before, next, names, 'p1')).toBe(
+      'You won the hand. Round 2 of 2. Numbers: 2, 3, 4, 5.',
+    );
+    expect(announceChallenge24(before, { ...next, wins: before.wins }, names, null)).toBe(
+      'Round 2 of 2. Numbers: 2, 3, 4, 5.',
+    );
+    expect(announceChallenge24(before, before, names, null)).toBeUndefined();
+  });
+  it('announces a final round winner without a new round', () => {
+    expect(
+      announceChallenge24(before, { ...before, wins: { p1: 1 }, over: true }, names, null),
+    ).toBe('Alex won the hand.');
   });
 });
