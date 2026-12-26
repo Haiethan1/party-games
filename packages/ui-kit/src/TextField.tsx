@@ -19,7 +19,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={inputId} className="text-sm font-medium text-[#eef0ff]">
+      <label htmlFor={inputId} className="text-sm font-medium text-(--pg-text)">
         {label}
       </label>
       <input
@@ -29,13 +29,13 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={[
-          'min-h-[46px] w-full rounded-[14px] px-3.5 py-2.5 text-base text-[#eef0ff]',
-          'bg-[#141726] border placeholder:text-[#9aa3c7]/70',
+          'min-h-[46px] w-full rounded-[14px] px-3.5 py-2.5 text-base text-(--pg-text)',
+          'bg-(--pg-inset) border placeholder:text-(--pg-text-muted)/70',
           'transition-colors duration-150',
-          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
           error
-            ? 'border-[#ff6b81] focus-visible:outline-[#ff6b81]'
-            : 'border-white/15 hover:border-white/25 focus:border-[#7c5cff]',
+            ? 'border-(--pg-danger) focus-visible:outline-(--pg-danger)'
+            : 'border-(--pg-overlay)/15 hover:border-(--pg-overlay)/25 focus:border-(--pg-primary)',
           className,
         ]
           .filter(Boolean)
@@ -43,11 +43,11 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
         {...props}
       />
       {error ? (
-        <p id={errorId} role="alert" className="text-xs font-medium text-[#ff8fa0]">
+        <p id={errorId} role="alert" className="text-xs font-medium text-(--pg-danger-text-strong)">
           {error}
         </p>
       ) : hint ? (
-        <p id={hintId} className="text-xs text-[#9aa3c7]">
+        <p id={hintId} className="text-xs text-(--pg-text-muted)">
           {hint}
         </p>
       ) : null}

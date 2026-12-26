@@ -1,6 +1,115 @@
 import { isBreakerKind, parseCardId, type ThirteenView } from '@party-games/thirteen';
 import { formatCardLabel, type ToastVariant } from '@party-games/ui-kit';
 import { formatComboName } from './logic.js';
+import type { Cue } from '../games/types.js';
+
+export function detectCues(
+  prev: ThirteenView | null,
+  next: ThirteenView,
+  selfId: string | null,
+): Cue[] {
+  const cues: Cue[] = [];
+  const deal =
+    !next.over &&
+    !next.lastPlay &&
+    Object.values(next.handCounts).length > 0 &&
+    Object.values(next.handCounts).every((count) => count === 13) &&
+    (!prev || prev.over);
+  if (deal) cues.push('deal');
+  if (prev && !deal && !prev.over) {
+    const total = (view: ThirteenView) =>
+      Object.values(view.handCounts).reduce((sum, n) => sum + n, 0);
+    const played = total(next) < total(prev);
+    const chopped =
+      JSON.stringify(prev.transfers) !== JSON.stringify(next.transfers) ||
+      (played && !!prev.lastPlay && !!next.lastPlay && isBreakerKind(next.lastPlay.comboKind));
+    if (chopped) cues.push('chop');
+    else if (played) cues.push('play');
+    else if (
+      total(next) === total(prev) &&
+      prev.lastPlay &&
+      (!next.lastPlay || prev.currentTurn !== next.currentTurn)
+    )
+      cues.push('pass');
+    if (next.over) cues.push('win');
+  }
+  if (
+    selfId &&
+    !next.over &&
+    next.currentTurn === selfId &&
+    (!prev || prev.over || prev.currentTurn !== selfId)
+  )
+    cues.push('turn');
+  return cues;
+}
+
+export function announceThirteen(
+  prev: ThirteenView | null,
+  next: ThirteenView,
+  names: ReadonlyMap<string, string>,
+  selfId: string | null,
+): string | undefined {
+  const name = (id: string) => (id === selfId ? 'You' : (names.get(id) ?? id));
+  const messages: string[] = [];
+  const deal =
+    !next.over &&
+    !next.lastPlay &&
+    Object.values(next.handCounts).length > 0 &&
+    Object.values(next.handCounts).every((count) => count === 13) &&
+    (!prev || prev.over || JSON.stringify(prev.hand) !== JSON.stringify(next.hand));
+  if (deal) messages.push('New hand.');
+  // A play that ends the trick at once is already gone from the view; only the counts show it.
+  let endedTrick = false;
+  if (prev && !deal && !prev.over) {
+    const actor = prev.currentTurn;
+    const dropped = actor ? (prev.handCounts[actor] ?? 0) - (next.handCounts[actor] ?? 0) : 0;
+    if (next.lastPlay && JSON.stringify(next.lastPlay) !== JSON.stringify(prev.lastPlay)) {
+      const play = next.lastPlay;
+      const cards = play.cards
+        .map((id) => {
+          const card = parseCardId(id);
+          return card ? formatCardLabel(card) : id;
+        })
+        .join(', ');
+      messages.push(
+        `${name(play.player)} played ${formatComboName(play.comboKind, play.length)}: ${cards}.`,
+      );
+    } else if (actor && !next.lastPlay && dropped > 0) {
+      endedTrick = true;
+      messages.push(`${name(actor)} played ${dropped} ${dropped === 1 ? 'card' : 'cards'}.`);
+    } else if (detectCues(prev, next, selfId).includes('pass') && prev.currentTurn) {
+      messages.push(`${name(prev.currentTurn)} passed.`);
+    }
+    next.finishedOrder.slice(prev.finishedOrder.length).forEach((id, index) => {
+      const rank = prev.finishedOrder.length + index + 1;
+      const suffix =
+        rank % 100 >= 11 && rank % 100 <= 13
+          ? 'th'
+          : (({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[rank % 10] ?? 'th');
+      messages.push(`${name(id)} finished ${rank}${suffix}.`);
+    });
+  }
+  if (next.over && (!prev || !prev.over)) {
+    const instant = Object.keys(next.instantWins);
+    const winners = instant.length
+      ? instant
+      : [next.rankings?.[0] ?? next.finishedOrder[0] ?? next.players[0]].filter(
+          (id): id is string => !!id,
+        );
+    if (winners.length) {
+      const winnerNames = winners.map(name).join(' and ');
+      const verb = winners.length > 1 || winners[0] === selfId ? 'win' : 'wins';
+      messages.push(`${winnerNames} ${verb}${instant.length ? ' immediately' : ''}.`);
+    }
+  } else if (
+    !next.over &&
+    next.currentTurn &&
+    (deal || endedTrick || !prev || prev.over || prev.currentTurn !== next.currentTurn)
+  ) {
+    messages.push(next.currentTurn === selfId ? 'Your turn.' : `${name(next.currentTurn)}'s turn.`);
+  }
+  return messages.length ? messages.join(' ') : undefined;
+}
 
 export interface ThirteenToastNotice {
   readonly title: string;

@@ -95,15 +95,35 @@ describe('game registry', () => {
   it('reports room update effects', () => {
     const names = new Map([['p1', 'Alex']]);
     const c24 = getGame('challenge24')!.room;
-    const previous = { wins: { p1: 0 }, over: false } as never;
-    const next = { wins: { p1: 1 }, over: false } as never;
-    expect(c24.update(null, next, names)).toEqual({});
-    expect(c24.update(previous, next, names)).toEqual({
+    const previous = {
+      wins: { p1: 0 },
+      over: false,
+      round: 0,
+      rounds: 2,
+      hand: [1, 2, 3, 4],
+    } as never;
+    const next = { wins: { p1: 1 }, over: false, round: 0, rounds: 2, hand: [1, 2, 3, 4] } as never;
+    expect(c24.update(null, next, names, null)).toEqual({
+      cues: ['deal'],
+      announcement: 'Round 1 of 2. Numbers: 1, 2, 3, 4.',
+    });
+    expect(c24.update(previous, next, names, null)).toEqual({
+      cues: ['win'],
+      announcement: 'Alex won the hand.',
       winner: { playerId: 'p1', toast: { title: 'Alex got it!', variant: 'success' } },
     });
-    expect(c24.update(previous, { wins: { p1: 1 }, over: true } as never, names)).toEqual({
+    expect(c24.update(previous, { wins: { p1: 1 }, over: true } as never, names, null)).toEqual({
+      cues: ['win'],
+      announcement: 'Alex won the hand.',
       winner: { playerId: 'p1' },
     });
-    expect(getGame('thirteen')!.room.update(null, {} as never, names)).toEqual({ toasts: [] });
+    expect(
+      getGame('thirteen')!.room.update(
+        null,
+        { handCounts: {}, lastPlay: null, over: false } as never,
+        names,
+        null,
+      ),
+    ).toEqual({ toasts: [], cues: [], announcement: undefined });
   });
 });

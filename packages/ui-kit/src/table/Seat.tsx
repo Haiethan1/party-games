@@ -52,10 +52,10 @@ export function Seat({
         'flex min-w-0 flex-col rounded-[16px] border transition-all duration-150',
         compact ? 'gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5' : 'gap-2 px-3.5 py-2.5',
         isActiveTurn
-          ? 'border-[#ffcf4a] bg-gradient-to-b from-[#2a2f52] to-[#1f2440] shadow-[0_0_0_2px_rgba(255,207,74,0.22),0_12px_26px_rgba(7,9,18,0.5)]'
+          ? 'border-(--pg-accent) bg-gradient-to-b from-(--pg-seat-top) to-(--pg-seat-bottom) shadow-(--pg-shadow-seat-selected)'
           : isSelf
-            ? 'border-[#7c5cff]/55 bg-[#222742]'
-            : 'border-white/12 bg-[#1b1f33]',
+            ? 'border-(--pg-primary)/55 bg-(--pg-score-surface)'
+            : 'border-(--pg-overlay)/12 bg-(--pg-surface-1)',
         !connected ? 'opacity-65' : '',
         className,
       ]
@@ -71,14 +71,16 @@ export function Seat({
             title={connected ? 'Connected' : 'Disconnected'}
             className={[
               'h-2.5 w-2.5 shrink-0 rounded-full',
-              connected ? 'bg-[#35c48b] shadow-[0_0_8px_rgba(53,196,139,0.75)]' : 'bg-[#9aa3c7]/50',
+              connected
+                ? 'bg-(--pg-success) shadow-(--pg-shadow-success-glow)'
+                : 'bg-(--pg-text-muted)/50',
             ].join(' ')}
           />
-          <span className="truncate font-display text-sm sm:text-base font-semibold text-[#eef0ff]">
+          <span className="truncate font-display text-sm sm:text-base font-semibold text-(--pg-text)">
             {name}
           </span>
           {isSelf ? (
-            <span className="shrink-0 text-[11px] font-medium text-[#c5b8ff]">(you)</span>
+            <span className="shrink-0 text-[11px] font-medium text-(--pg-primary-text)">(you)</span>
           ) : null}
         </div>
 
@@ -87,7 +89,7 @@ export function Seat({
             role="img"
             aria-label="Dealer"
             title="Dealer"
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#ffcf4a]/70 bg-[#ffcf4a] font-display text-xs font-bold text-[#12141f] shadow-sm"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-(--pg-accent)/70 bg-(--pg-accent) font-display text-xs font-bold text-(--pg-on-accent) shadow-sm"
           >
             D
           </span>
@@ -97,16 +99,18 @@ export function Seat({
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span
           aria-label={cardLabel}
-          className="inline-flex items-center gap-1 rounded-full bg-[#12141f]/80 px-2 py-0.5 text-xs font-semibold text-[#eef0ff] tabular-nums"
+          className="inline-flex items-center gap-1 rounded-full bg-(--pg-bg)/80 px-2 py-0.5 text-xs font-semibold text-(--pg-text) tabular-nums"
         >
-          <CardsStackIcon size={13} className="text-[#c5b8ff]" />
+          <CardsStackIcon size={13} className="text-(--pg-primary-text)" />
           <span>{cardCount}</span>
         </span>
 
         <div className="flex flex-wrap items-center gap-1">
           {isBot ? <Badge variant="primary">Bot</Badge> : null}
           {score !== undefined ? (
-            <span className="text-xs font-semibold text-[#9aa3c7] tabular-nums">{score} pts</span>
+            <span className="text-xs font-semibold text-(--pg-text-muted) tabular-nums">
+              {score} pts
+            </span>
           ) : null}
           {knockedOut ? <Badge variant="danger">KO</Badge> : null}
           {rank !== undefined ? (

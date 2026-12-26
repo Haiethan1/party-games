@@ -28,6 +28,8 @@ function setDesktopMatchMedia(matches: boolean): void {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,
@@ -73,6 +75,62 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('keeps hints off by default, stages off-turn cards, and deselects cards that become unavailable', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const lastPlay = { player: 'p2', cards: ['2S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen {...props} view={makeView({ currentTurn: 'p2', lastPlay })} />,
+    );
+    const card = screen.getByRole('button', { name: '3 of spades' });
+    expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Stage pre-move' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    expect(screen.getByRole('region', { name: 'Staging tray' })).toHaveTextContent('3');
+    fireEvent.click(card);
+    rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p1', lastPlay })} />);
+    expect(card).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    expect(card).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('persists hints and sends a pass from the combined recommendation', async () => {
+    const onAction = vi.fn().mockResolvedValue({ ok: true });
+    const view = makeView({
+      hand: ['3S'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction, view };
+    const { unmount } = render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: /^Pass$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play$/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    unmount();
+    render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      'Nothing in your hand can play, so pass',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Pass — no legal play' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
+    expect(screen.queryByRole('button', { name: /^Play$/ })).not.toBeInTheDocument();
+  });
+  it('animates the turn badge only on the player’s turn', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const { rerender } = render(<ThirteenScreen {...props} view={makeView()} />);
+    expect(screen.getByTestId('thirteen-turn-indicator')).toHaveClass('pg-animate-score-bump');
+    rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p2' })} />);
+    expect(screen.getByTestId('thirteen-turn-indicator')).not.toHaveClass('pg-animate-score-bump');
+  });
   it('shows all four public seats without spectator actions', () => {
     render(
       <ThirteenScreen
@@ -90,6 +148,41 @@ describe('ThirteenScreen', () => {
     expect(screen.getByRole('group', { name: /Bob, 10 cards, passed/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Play|Pass)/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Your hand|Your turn/)).not.toBeInTheDocument();
+  });
+
+  it('uses disconnected borders for spectator and finished opponent seats', () => {
+    const room = {
+      ...ROOM,
+      players: ROOM.players.map((p) =>
+        p.id === 'p1' || p.id === 'p3' ? { ...p, connected: false } : p,
+      ),
+    };
+    render(
+      <ThirteenScreen
+        room={room}
+        playerId=""
+        spectating
+        view={makeView({ finishedOrder: ['p2', 'p3'] })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    const bottom = screen
+      .getByRole('group', { name: /Alice.*disconnected/ })
+      .querySelector('span')!;
+    const opponent = screen
+      .getByRole('group', { name: /Cara.*disconnected/ })
+      .querySelector('[data-testid="opponent-name"]')!;
+    for (const seat of [bottom, opponent]) {
+      expect(seat).toHaveClass('border-dashed', 'border-(--pg-overlay)/30');
+      for (const border of [
+        'border-transparent',
+        'border-(--pg-accent)',
+        'border-(--pg-success)/65',
+      ]) {
+        expect(seat).not.toHaveClass(border);
+      }
+    }
   });
 
   it('shows the lobby point stack alongside the hand delta in rank order', () => {
@@ -167,57 +260,284 @@ describe('ThirteenScreen', () => {
     });
   });
 
-  it('supports Pass and StagingTray stale re-check when version advances', async () => {
+  it('automatically plays a staged pre-move when the turn arrives', async () => {
     const onAction = vi.fn(async () => ({ ok: true }));
-    const waitingView = makeView({
-      currentTurn: 'p2',
-      lastPlay: { player: 'p2', cards: ['4S'], comboKind: 'single', length: 1 },
-    });
-
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
     const { rerender } = render(
       <ThirteenScreen
         room={ROOM}
         playerId="p1"
-        view={waitingView}
+        view={makeView({ currentTurn: 'p2', lastPlay })}
         version={4}
         onAction={onAction}
       />,
     );
-
-    // Stage 2 of hearts while waiting on p2
     fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
-    expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
-    expect(screen.getByRole('button', { name: 'Submit pre-move' })).toBeDisabled();
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 5);
+  });
 
-    // Table advances to v5 -> becomes p1's turn, staged tray turns stale
+  it('cancels and announces a pre-move when another action is still submitting', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(() => new Promise<{ ok: boolean }>(() => {}));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(status).toHaveTextContent('another action is still submitting');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] another action is still submitting');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    log.mockRestore();
+  });
+
+  it('cancels a pre-move when submission throws and allows another play', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network failed'))
+      .mockResolvedValue({ ok: true });
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Network failed'),
+    );
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Network failed');
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
+
+  it('waits through another player turn before playing at the current version', async () => {
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p4', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={6}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 6);
+  });
+
+  it('cancels an outplayed pre-move, shows the reason, and allows passing', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
     rerender(
       <ThirteenScreen
         room={ROOM}
         playerId="p1"
         view={makeView({
           currentTurn: 'p1',
-          lastPlay: { player: 'p4', cards: ['9S'], comboKind: 'single', length: 1 },
+          lastPlay: { player: 'p4', cards: ['6S'], comboKind: 'single', length: 1 },
         })}
         version={5}
         onAction={onAction}
       />,
     );
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Does not beat current play');
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Does not beat current play');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] Does not beat current play');
+    fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5));
+    log.mockRestore();
+  });
 
-    expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
-    expect(screen.getByRole('button', { name: 'Submit pre-move' })).toBeDisabled();
+  it('clears a rejected automatic play and allows a normal play', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, errorMessage: 'Rejected' })
+      .mockResolvedValue({ ok: true });
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('thirteen-action-error')).toHaveTextContent('Rejected'),
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Rejected');
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Rejected');
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
 
-    // Re-check refreshes version and lets player submit staged 2H
-    fireEvent.click(screen.getByRole('button', { name: 'Re-check' }));
-    expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
+  it('cancels on trick reset before a new lead and logs the reason', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p4', lastPlay: null })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={6}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('the trick reset');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] the trick reset');
+    log.mockRestore();
+  });
 
-    const submitStaged = screen.getByRole('button', { name: 'Submit pre-move' });
-    expect(submitStaged).toBeEnabled();
-    fireEvent.click(submitStaged);
-
-    await waitFor(() => {
-      expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 5);
-    });
+  it('allows a waiting pre-move to be cleared', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2' })}
+        version={4}
+        onAction={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('cleared by player');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] cleared by player');
+    log.mockRestore();
   });
 
   it('renders instant-win and knock-out game-over scoreboards with signed integer deltas and no $', () => {
@@ -773,6 +1093,23 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
 
   it('animates newly played cards into center from the playing seat direction without re-triggering on hand selection', () => {
     setDesktopMatchMedia(true);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const left = this.dataset.playerId === 'p2' ? 10 : 100;
+      const top = this.hasAttribute('data-hand-origin') ? 300 : 100;
+      return {
+        left,
+        top,
+        width: 100,
+        height: 100,
+        right: left + 100,
+        bottom: top + 100,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      };
+    });
     const { rerender } = render(
       <ThirteenScreen
         room={ROOM}
@@ -790,8 +1127,12 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .getByTestId('thirteen-last-play')
       .querySelector('[data-card-id="3S"]') as HTMLElement;
     expect(firstCardEl).toHaveClass('pg-animate-play-to-center');
-    expect(firstCardEl.style.getPropertyValue('--pg-play-from-x')).toBe('0px');
-    expect(firstCardEl.style.getPropertyValue('--pg-play-from-y')).toBe('44px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+    ).toBe('0px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+    ).toBe('200px');
 
     // Selecting a card in hand must not remount the center card element
     fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
@@ -800,7 +1141,7 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .querySelector('[data-card-id="3S"]') as HTMLElement;
     expect(sameCardEl).toBe(firstCardEl);
 
-    // Left opponent (p2) plays -> animates from left (-56px, 0px) and mounts new element
+    // Left opponent (p2) plays from its measured seat and mounts new elements.
     rerender(
       <ThirteenScreen
         room={ROOM}
@@ -819,8 +1160,12 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .querySelectorAll<HTMLElement>('[data-card-id]');
     expect(leftPlayCards).toHaveLength(2);
     expect(leftPlayCards[0]).toHaveClass('pg-animate-play-to-center');
-    expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-x')).toBe('-56px');
-    expect(leftPlayCards[0]!.style.getPropertyValue('--pg-play-from-y')).toBe('0px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+    ).toBe('-90px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+    ).toBe('0px');
     expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
     expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');
   });

@@ -16,7 +16,7 @@ export function App() {
           {import.meta.env.DEV ? <Route path="/kit" element={<KitShowcasePage />} /> : null}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        <footer className="px-4 pb-2 text-center text-xs text-[#9aa3c7]">
+        <footer className="px-4 pb-2 text-center text-xs text-(--pg-text-muted)">
           Points are for fun only and have no cash value.
         </footer>
       </RoomSocketProvider>

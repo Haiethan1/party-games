@@ -3,6 +3,7 @@ import {
   THREE_OF_SPADES,
   beats,
   classifyCombo,
+  enumerateLegalPlays,
   getTopBreakerKind,
   parseCardId,
   type Card,
@@ -25,6 +26,41 @@ export interface PlayEvaluation {
 export interface PassEvaluation {
   readonly canPass: boolean;
   readonly disabledReason: string | null;
+}
+
+export function evaluateHints(
+  view: ThirteenView,
+  playerId: string,
+): {
+  disabledIds: string[];
+  recommendPass: boolean;
+} {
+  if (
+    view.over ||
+    view.currentTurn !== playerId ||
+    view.finishedOrder.includes(playerId) ||
+    view.knockedOut.includes(playerId)
+  ) {
+    return { disabledIds: [], recommendPass: false };
+  }
+  const previousCards = view.lastPlay ? parseAllCards(view.lastPlay.cards) : null;
+  const previous = previousCards
+    ? classifyCombo(previousCards, DEFAULT_THIRTEEN_CONFIG.suitOrder)
+    : null;
+  const invalidPrevious = view.lastPlay !== null && previous === null;
+  const disabledIds = view.hand.filter(
+    (id) =>
+      invalidPrevious ||
+      enumerateLegalPlays(view.hand, previous, DEFAULT_THIRTEEN_CONFIG, {
+        mustIncludeCards: view.isFirstPlayOfGame ? [THREE_OF_SPADES, id] : [id],
+        onlyTopBreaker: view.lastPlay !== null && view.passed.includes(playerId),
+        limit: 1,
+      }).length === 0,
+  );
+  return {
+    disabledIds,
+    recommendPass: evaluatePass(view, playerId).canPass && disabledIds.length === view.hand.length,
+  };
 }
 
 /** Converts a @party-games/thirteen CardId (e.g. '3S') into a ui-kit PlayingCard, or null if invalid. */

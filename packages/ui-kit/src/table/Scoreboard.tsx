@@ -36,8 +36,8 @@ export function Scoreboard({
       {...props}
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-lg font-semibold text-[#eef0ff]">{title}</h2>
-        <span className="text-xs font-medium text-[#9aa3c7]">Points</span>
+        <h2 className="font-display text-lg font-semibold text-(--pg-text)">{title}</h2>
+        <span className="text-xs font-medium text-(--pg-text-muted)">Points</span>
       </div>
 
       <ol className="flex flex-col gap-2">
@@ -48,10 +48,10 @@ export function Scoreboard({
           const deltaText = entry.delta !== undefined ? formatPointsDelta(entry.delta) : '';
           const deltaClass =
             intDelta > 0
-              ? 'bg-[#35c48b]/18 text-[#5de6af] border-[#35c48b]/35'
+              ? 'bg-(--pg-success)/18 text-(--pg-success-text-bright) border-(--pg-success)/35'
               : intDelta < 0
-                ? 'bg-[#ff6b81]/18 text-[#ff9ead] border-[#ff6b81]/35'
-                : 'bg-white/8 text-[#9aa3c7] border-white/12';
+                ? 'bg-(--pg-danger)/18 text-(--pg-danger-text) border-(--pg-danger)/35'
+                : 'bg-(--pg-overlay)/8 text-(--pg-text-muted) border-(--pg-overlay)/12';
 
           return (
             <li
@@ -59,8 +59,8 @@ export function Scoreboard({
               className={[
                 'flex items-center justify-between gap-3 rounded-[14px] border px-3 py-2.5',
                 entry.isSelf
-                  ? 'border-[#7c5cff]/55 bg-[#262b49]/90'
-                  : 'border-white/10 bg-[#141726]/80',
+                  ? 'border-(--pg-primary)/55 bg-(--pg-score-panel)/90'
+                  : 'border-(--pg-overlay)/10 bg-(--pg-inset)/80',
                 entry.connected === false ? 'opacity-65' : '',
               ]
                 .filter(Boolean)
@@ -70,16 +70,20 @@ export function Scoreboard({
                 <span
                   className={[
                     'flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold',
-                    index === 0 ? 'bg-[#ffcf4a] text-[#12141f]' : 'bg-[#242a45] text-[#eef0ff]',
+                    index === 0
+                      ? 'bg-(--pg-accent) text-(--pg-on-accent)'
+                      : 'bg-(--pg-surface-2) text-(--pg-text)',
                   ].join(' ')}
                 >
                   #{index + 1}
                 </span>
-                <span className="truncate font-medium text-sm sm:text-base text-[#eef0ff]">
+                <span className="truncate font-medium text-sm sm:text-base text-(--pg-text)">
                   {entry.name}
                 </span>
                 {entry.isSelf ? (
-                  <span className="shrink-0 text-[11px] font-medium text-[#c5b8ff]">(you)</span>
+                  <span className="shrink-0 text-[11px] font-medium text-(--pg-primary-text)">
+                    (you)
+                  </span>
                 ) : null}
               </div>
 
@@ -95,7 +99,7 @@ export function Scoreboard({
                     {deltaText}
                   </span>
                 ) : null}
-                <span className="min-w-[44px] text-right font-display text-base font-bold text-[#ffcf4a] tabular-nums">
+                <span className="min-w-[44px] text-right font-display text-base font-bold text-(--pg-accent-text) tabular-nums">
                   {intScore}
                 </span>
               </div>

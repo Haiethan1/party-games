@@ -27,6 +27,8 @@ import {
 import { useWakeLock } from '../lib/useWakeLock.js';
 import { getGameForView } from '../games/registry.js';
 import type { GameAction, GameView, GameViewPayload } from '../games/types.js';
+import type { Cue } from '../games/types.js';
+import { playCues } from '../lib/sound.js';
 
 const MAX_NAME_LENGTH = 24;
 const CONNECT_TIMEOUT_MS = 8000;
@@ -42,6 +44,7 @@ export function RoomPage() {
   const { socket, connected, everConnected } = useRoomSocket();
   const { toasts, pushToast, dismissToast } = useToasts();
 
+  const [announcement, setAnnouncement] = useState('');
   const [spectating, setSpectating] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
@@ -74,6 +77,12 @@ export function RoomPage() {
 
   const playerIdRef = useRef<string | null>(null);
   playerIdRef.current = playerId;
+  const spectatingRef = useRef(spectating);
+  spectatingRef.current = spectating;
+  const [effectsOverlay, setEffectsOverlay] = useState<{ id: number; cues: Cue[] }>({
+    id: 0,
+    cues: [],
+  });
 
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -240,6 +249,7 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     prevViewRef.current = null;
+    setAnnouncement('');
     setRoomState(null);
     setGameView(null);
     setPlayerId(null);
@@ -265,6 +275,7 @@ export function RoomPage() {
       if (!info.started) {
         setGameView(null);
         prevViewRef.current = null;
+        setAnnouncement('');
         lastWinnerToastRef.current = null;
         setBumpedPlayerId(null);
         setPlayAgainError(null);
@@ -283,7 +294,13 @@ export function RoomPage() {
         previous && game.room.isView(previous) ? previous : null,
         payload.view,
         names,
+        spectatingRef.current ? null : playerIdRef.current,
       );
+      if (effects.announcement !== undefined) setAnnouncement(effects.announcement);
+      if (effects.cues?.length) {
+        playCues(effects.cues);
+        setEffectsOverlay((previous) => ({ id: previous.id + 1, cues: effects.cues ?? [] }));
+      }
       for (const toast of effects.toasts ?? []) pushToast(toast);
       if (effects.winner) {
         if (lastWinnerToastRef.current) dismissToast(lastWinnerToastRef.current);
@@ -652,6 +669,30 @@ export function RoomPage() {
       ].join(' ')}
     >
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+      <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="game-announcer">
+        {announcement}
+      </div>
+      <div
+        key={effectsOverlay.id}
+        aria-hidden="true"
+        className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      >
+        {effectsOverlay.cues.map((cue) => (
+          <span key={cue} className={`pg-effect pg-effect-${cue}`}>
+            {cue === 'chop'
+              ? '🪓'
+              : cue === 'deal'
+                ? '🎴🎴🎴'
+                : cue === 'win'
+                  ? '✦ 🎉 ✦'
+                  : cue === 'turn'
+                    ? '✦'
+                    : cue === 'play'
+                      ? '✧'
+                      : '💨'}
+          </span>
+        ))}
+      </div>
       <ConnectionBanner visible={showDisconnectBanner} />
       <ConnectionBanner
         visible={showReconnectRetryBanner}
@@ -679,8 +720,8 @@ export function RoomPage() {
 
       {resolvingSeat && !inRoom ? (
         <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
-          <SpinnerIcon size={22} className="text-[#7c5cff]" />
-          <span className="text-sm font-medium text-[#9aa3c7]">
+          <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
+          <span className="text-sm font-medium text-(--pg-text-muted)">
             Connecting to room {roomCode}...
           </span>
         </Panel>
@@ -693,10 +734,10 @@ export function RoomPage() {
             </Button>
           </div>
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#eef0ff]">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
               Join Room
             </h1>
-            <p className="mt-1 text-sm text-[#9aa3c7]">
+            <p className="mt-1 text-sm text-(--pg-text-muted)">
               Enter your name to grab a seat in room {roomCode}.
             </p>
           </div>
@@ -779,11 +820,11 @@ export function RoomPage() {
         ) : isWaiting ? (
           <Panel variant="elevated" className="flex flex-col gap-4">
             <Badge variant="primary">Room {roomCode}</Badge>
-            <h1 className="font-display text-2xl font-bold text-[#eef0ff]">
+            <h1 className="font-display text-2xl font-bold text-(--pg-text)">
               Waiting for the next game
             </h1>
-            <p className="text-sm text-[#9aa3c7]">You have a seat in the next game.</p>
-            <p className="text-sm text-[#eef0ff]">
+            <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
+            <p className="text-sm text-(--pg-text)">
               Waiting: {roomState.waiting?.map((p) => p.name).join(', ')}
             </p>
             <Button variant="ghost" onClick={handleLeave}>
@@ -794,15 +835,15 @@ export function RoomPage() {
           renderStartedGame(roomState, playerId!, gameView)
         ) : (
           <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
-            <SpinnerIcon size={22} className="text-[#7c5cff]" />
-            <span className="text-sm font-medium text-[#9aa3c7]">Loading match...</span>
+            <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
+            <span className="text-sm font-medium text-(--pg-text-muted)">Loading match...</span>
           </Panel>
         )
       ) : (
         <Panel variant="elevated" className="flex flex-col items-center gap-4 py-8 text-center">
           <div role="alert" className="flex flex-col gap-1.5">
-            <h1 className="font-display text-xl font-bold text-[#eef0ff]">Unable to connect</h1>
-            <p className="text-sm text-[#ff8fa0]">
+            <h1 className="font-display text-xl font-bold text-(--pg-text)">Unable to connect</h1>
+            <p className="text-sm text-(--pg-danger-text-strong)">
               {connectError ?? joinError ?? 'Could not connect to room.'}
             </p>
           </div>
@@ -812,7 +853,7 @@ export function RoomPage() {
             </Button>
             <Link
               to="/"
-              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-white/15 bg-[#242a45] px-4 py-2.5 text-base font-semibold text-[#eef0ff] shadow-sm transition-all duration-150 ease-out hover:bg-[#2d3556] hover:border-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]"
+              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-overlay)/15 bg-(--pg-surface-2) px-4 py-2.5 text-base font-semibold text-(--pg-text) shadow-sm transition-all duration-150 ease-out hover:bg-(--pg-surface-3) hover:border-(--pg-overlay)/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
             >
               Back to hub
             </Link>

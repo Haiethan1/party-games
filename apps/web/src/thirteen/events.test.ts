@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThirteenView } from '@party-games/thirteen';
-import { detectBreakerToast, detectKnockoutToast } from './events.js';
+import { announceThirteen, detectBreakerToast, detectKnockoutToast, detectCues } from './events.js';
 
 function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
   return {
@@ -31,6 +31,55 @@ const NAMES = new Map([
   ['p3', 'Cara'],
   ['p4', 'Dan'],
 ]);
+
+describe('sound and visual cues', () => {
+  const play = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
+  const breaker = {
+    player: 'p3',
+    cards: ['9S', '9C', '9D', '9H'],
+    comboKind: 'quad' as const,
+    length: 4,
+  };
+  it('detects trick-ending and repeated passes without relying on passed', () => {
+    const prev = makeView({ lastPlay: play, currentTurn: 'p3', passed: ['p4'] });
+    expect(detectCues(prev, makeView({ currentTurn: 'p2', passed: [] }), null)).toEqual(['pass']);
+    expect(
+      detectCues(prev, makeView({ lastPlay: play, currentTurn: 'p4', passed: ['p4'] }), null),
+    ).toEqual(['pass']);
+    expect(detectCues(prev, prev, null)).toEqual([]);
+  });
+  it('detects a play even when the trick resets, and distinguishes chops and led breakers', () => {
+    const prev = makeView({ lastPlay: play });
+    const counts = { p1: 1, p2: 1, p3: 0, p4: 1 };
+    expect(detectCues(prev, makeView({ handCounts: counts }), null)).toEqual(['play']);
+    expect(detectCues(prev, makeView({ handCounts: counts, lastPlay: breaker }), null)).toEqual([
+      'chop',
+    ]);
+    expect(
+      detectCues(makeView(), makeView({ handCounts: counts, lastPlay: breaker }), null),
+    ).toEqual(['play']);
+    const before = makeView({
+      lastPlay: breaker,
+      transfers: [{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' }],
+    });
+    const after = makeView({
+      handCounts: counts,
+      transfers: [{ from: 'p3', to: 'p4', amount: 3, reason: 'breaker-on-2' }],
+    });
+    expect(detectCues(before, after, null)).toEqual(['chop']);
+  });
+  it('handles fresh deals with carried leads, spectators, reconnects and game over', () => {
+    const deal = makeView({
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      isFirstPlayOfGame: false,
+    });
+    expect(detectCues(null, deal, 'p1')).toEqual(['deal', 'turn']);
+    expect(detectCues(makeView({ over: true }), deal, null)).toEqual(['deal']);
+    expect(detectCues(null, makeView(), null)).toEqual([]);
+    expect(detectCues(null, makeView(), 'p1')).toEqual(['turn']);
+    expect(detectCues(makeView(), makeView({ over: true }), 'p1')).toEqual(['win']);
+  });
+});
 
 describe('thirteen events', () => {
   it('emits breaker toast when a 2 is broken with a transfer', () => {
@@ -99,5 +148,46 @@ describe('thirteen events', () => {
       description: 'Pays the knock-out amount plus any held 2s',
       variant: 'danger',
     });
+  });
+});
+
+describe('screen reader announcements', () => {
+  it('announces new hands, self and spectator turns, and ignores unchanged views', () => {
+    const deal = makeView({ handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 } });
+    expect(announceThirteen(null, deal, NAMES, 'p1')).toBe('New hand. Your turn.');
+    expect(announceThirteen(null, deal, NAMES, null)).toBe("New hand. Alice's turn.");
+    expect(announceThirteen(deal, deal, NAMES, 'p1')).toBeUndefined();
+  });
+  it('announces a play, finish, turn and passes', () => {
+    const prev = makeView();
+    const play = makeView({
+      lastPlay: { player: 'p1', cards: ['3S'], comboKind: 'single', length: 1 },
+      currentTurn: 'p2',
+      finishedOrder: ['p1'],
+      handCounts: { p1: 0, p2: 1, p3: 1, p4: 1 },
+    });
+    expect(announceThirteen(prev, play, NAMES, 'p1')).toBe(
+      "You played Single: 3 of spades. You finished 1st. Bob's turn.",
+    );
+    expect(
+      announceThirteen(play, makeView({ ...play, currentTurn: 'p3', passed: ['p2'] }), NAMES, null),
+    ).toBe("Bob passed. Cara's turn.");
+  });
+  it('announces a play that ends the trick at once', () => {
+    const prev = makeView({
+      currentTurn: 'p4',
+      lastPlay: { player: 'p1', cards: ['3S'], comboKind: 'single', length: 1 },
+      finishedOrder: ['p1'],
+      handCounts: { p1: 0, p2: 2, p3: 2, p4: 2 },
+    });
+    const next = makeView({ ...prev, lastPlay: null, handCounts: { p1: 0, p2: 2, p3: 2, p4: 1 } });
+    expect(announceThirteen(prev, next, NAMES, 'p4')).toBe('You played 1 card. Your turn.');
+  });
+  it('announces all instant winners', () => {
+    const over = makeView({
+      over: true,
+      instantWins: { p1: 'six_pairs', p2: 'six_pairs' },
+    });
+    expect(announceThirteen(null, over, NAMES, null)).toBe('Alice and Bob win immediately.');
   });
 });

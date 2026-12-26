@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 interface LayoutSnapshot {
   label: string;
@@ -90,7 +92,7 @@ const SCREEN_STATES = [
     selectedIds: [] as string[],
     stagedCards: [] as string[],
     transfers: [{ from: 'p2', to: 'p3', amount: 2, reason: 'breaker-on-2' as const }],
-    version: 5,
+    version: 4,
   },
 ];
 
@@ -98,6 +100,7 @@ type ScreenState = (typeof SCREEN_STATES)[number] & {
   rejectAction?: boolean;
   knockedOut?: boolean;
   finished?: boolean;
+  passed?: string[];
 };
 
 async function renderThirteenState(
@@ -200,7 +203,7 @@ async function renderThirteenState(
         currentTurn: s.currentTurn,
         trickLeader: s.lastPlay?.player ?? 'p1',
         lastPlay: s.lastPlay,
-        passed: [],
+        passed: s.passed ?? [],
         finishedOrder: s.finished ? ['p1'] : s.knockedOut ? ['p4'] : [],
         knockedOut: s.knockedOut ? ['p1'] : [],
         hasPlayed: { p1: !s.knockedOut, p2: true, p3: true, p4: true },
@@ -353,6 +356,54 @@ async function measureLayout(page: Page, label: string): Promise<LayoutSnapshot>
   }, label);
 }
 
+test('passed hand header remains stable and fits when all cards are selected', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await renderThirteenState(page, { ...SCREEN_STATES[1]!, passed: ['p1'] }, true);
+  const title = page.getByRole('heading', { name: 'Your hand (13)' });
+  const row = title.locator('../..');
+  await row.evaluate((node) => ((node as HTMLElement).style.maxWidth = '320px'));
+  const toggle = page.getByRole('button', { name: 'Beginner hints' });
+  const before = (await toggle.boundingBox())!;
+  const toggleYBefore = await toggle.evaluate(
+    (node) => node.getBoundingClientRect().y + window.scrollY,
+  );
+  const hand = page.getByTestId('card-hand');
+  const handYBefore = await hand.evaluate(
+    (node) => node.getBoundingClientRect().y + window.scrollY,
+  );
+  const cards = page.locator('[data-testid="card-hand-track"] button[data-card-id]');
+  for (let i = 0; i < 13; i++) await cards.nth(i).click();
+  const clear = page.getByRole('button', { name: 'Clear (13)' });
+  const after = (await toggle.boundingBox())!;
+  expect(after.x).toBe(before.x);
+  expect(await toggle.evaluate((node) => node.getBoundingClientRect().y + window.scrollY)).toBe(
+    toggleYBefore,
+  );
+  expect(await hand.evaluate((node) => node.getBoundingClientRect().y + window.scrollY)).toBe(
+    handYBefore,
+  );
+  const rowBox = (await row.boundingBox())!;
+  const boxes = await Promise.all(
+    [title, row.getByText('Passed', { exact: true }), clear, toggle].map((item) =>
+      item.boundingBox(),
+    ),
+  );
+  for (const [i, box] of boxes.entries()) {
+    expect(box).not.toBeNull();
+    const a = box!;
+    expect(a.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(a.x + a.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    for (const b of boxes.slice(i + 1)) {
+      expect(
+        Math.min(a.x + a.width, b!.x + b!.width) > Math.max(a.x, b!.x) &&
+          Math.min(a.y + a.height, b!.y + b!.height) > Math.max(a.y, b!.y),
+      ).toBe(false);
+    }
+  }
+  expect(after.height).toBeGreaterThanOrEqual(44);
+  expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
 for (const viewport of [
   { width: 360, height: 640 },
   { width: 390, height: 844 },
@@ -382,16 +433,17 @@ for (const viewport of [
       await page.waitForTimeout(120);
       snapshots.push(await measureLayout(page, 'staged-5-cards-fresh'));
 
-      // Advance board version so staged cards go stale (shows 3-line warning + Re-check button)
-      const staleState = {
+      // A missed board update cancels the pre-move while preserving the tray layout.
+      const cancelledState = {
         ...SCREEN_STATES[3]!,
-        label: 'staged-5-cards-stale',
+        label: 'staged-5-cards-cancelled',
         version: 6,
       };
-      await renderThirteenState(page, staleState, false);
-      await expect(page.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
-      await expect(page.getByRole('button', { name: 'Re-check' })).toBeVisible();
-      snapshots.push(await measureLayout(page, 'staged-5-cards-stale'));
+      await renderThirteenState(page, cancelledState, false);
+      await expect(page.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'false');
+      await expect(page.getByTestId('staging-tray')).toContainText('missed a table update');
+      await expect(page.locator('[data-testid="staging-tray"] [data-card-id]')).toHaveCount(0);
+      snapshots.push(await measureLayout(page, 'staged-5-cards-cancelled'));
 
       const baseline = snapshots[0]!;
       for (const snap of snapshots) {
@@ -523,6 +575,82 @@ for (const viewport of [
       const snap = await renderThirteenState(page, SCREEN_STATES[3]!, true);
       expect(snap.docOverflowX).toBe(false);
       expect(snap.docScrollHeight).toBeLessThanOrEqual(viewport.height);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const viewport of [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`hand cards fit without overlap at ${viewport.width}x${viewport.height}`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    try {
+      await renderThirteenState(page, SCREEN_STATES[3]!, true);
+      const cards = page.locator('[data-testid="card-hand-track"] button[data-card-id]');
+      await expect(cards).toHaveCount(13);
+      const check = async () => {
+        const boxes = await cards.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const r = node.getBoundingClientRect();
+            return {
+              left: r.left,
+              right: r.right,
+              top: r.top,
+              bottom: r.bottom,
+              width: r.width,
+              height: r.height,
+            };
+          }),
+        );
+        for (const [i, a] of boxes.entries()) {
+          expect(a.width).toBeGreaterThanOrEqual(44);
+          expect(a.height).toBeGreaterThanOrEqual(44);
+          for (const b of boxes.slice(i + 1)) {
+            expect(
+              Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.1 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.1,
+            ).toBe(false);
+          }
+        }
+        expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(
+          viewport.width === 1280 ? 1 : 2,
+        );
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+      };
+      await check();
+      for (const index of [0, 2, 8, 10]) await cards.nth(index).click();
+      await page.waitForTimeout(200);
+      // Selected cards are lifted, so compare their boxes independently of row count.
+      const boxes = await cards.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const r = node.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        }),
+      );
+      for (const [i, a] of boxes.entries())
+        for (const b of boxes.slice(i + 1)) {
+          expect(
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.1,
+          ).toBe(false);
+        }
+      if (viewport.width !== 390) {
+        const folder = fileURLToPath(new URL('./screenshots/', import.meta.url));
+        await mkdir(folder, { recursive: true });
+        await page.screenshot({
+          path: `${folder}thirteen-hand-${viewport.width}.png`,
+          fullPage: true,
+        });
+      }
     } finally {
       await context.close();
     }

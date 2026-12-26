@@ -1,18 +1,23 @@
 import type { ThirteenView } from '@party-games/thirteen';
 import { ThirteenScreen } from '../thirteen/ThirteenScreen.js';
 import { ThirteenGameOver } from '../thirteen/ThirteenGameOver.js';
-import { detectBreakerToast, detectKnockoutToast } from '../thirteen/events.js';
+import {
+  announceThirteen,
+  detectBreakerToast,
+  detectKnockoutToast,
+  detectCues,
+} from '../thirteen/events.js';
 import type { Game, Values, ValuesProps } from './types.js';
 import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
 
 function Options({ values, set, busy }: ValuesProps) {
   const hardMode = values.hardMode === true;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm text-[#cfd4f0]">
+    <div className="flex flex-wrap items-center gap-2 text-sm text-(--pg-text-secondary)">
       <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
         <input
           type="checkbox"
-          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
           disabled={busy}
           checked={hardMode}
           onChange={(e) => set('hardMode', e.target.checked)}
@@ -26,7 +31,7 @@ function Options({ values, set, busy }: ValuesProps) {
             min={5}
             max={300}
             aria-label="Seconds per turn"
-            className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+            className="min-h-[44px] w-20 rounded border border-(--pg-overlay)/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
             disabled={busy}
             inputMode="numeric"
             value={String(values.turnSeconds)}
@@ -46,11 +51,11 @@ function inputError(values: Values): string | null {
 function Fields({ values, set, busy }: ValuesProps) {
   const turnTimerEnabled = values.turnTimerEnabled === true;
   return (
-    <div className="flex flex-wrap items-center gap-3 text-sm text-[#cfd4f0]">
+    <div className="flex flex-wrap items-center gap-3 text-sm text-(--pg-text-secondary)">
       <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
         <input
           type="checkbox"
-          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+          className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
           disabled={busy}
           checked={turnTimerEnabled}
           onChange={(e) => set('turnTimerEnabled', e.target.checked)}
@@ -62,7 +67,7 @@ function Fields({ values, set, busy }: ValuesProps) {
           <input
             type="text"
             aria-label="Seconds per turn"
-            className="min-h-[44px] w-20 rounded border border-white/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+            className="min-h-[44px] w-20 rounded border border-(--pg-overlay)/20 bg-transparent px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
             disabled={busy}
             inputMode="numeric"
             value={String(values.turnSecondsInput)}
@@ -110,7 +115,9 @@ export const thirteen: Game<ThirteenView> = {
     Screen: ThirteenScreen,
     GameOver: ThirteenGameOver,
     wide: true,
-    update: (prev, next, names) => ({
+    update: (prev, next, names, selfId) => ({
+      cues: detectCues(prev, next, selfId),
+      announcement: announceThirteen(prev, next, names, selfId),
       toasts: [
         detectBreakerToast(prev, next, names),
         detectKnockoutToast(prev, next, names),

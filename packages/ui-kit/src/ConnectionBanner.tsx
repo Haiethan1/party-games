@@ -14,8 +14,8 @@ export interface ConnectionBannerProps {
 }
 
 const VARIANT_CLASSES: Record<ConnectionBannerVariant, string> = {
-  warning: 'border-[#ffcf4a]/45 bg-[#ffcf4a]/15 text-[#ffdf7d]',
-  danger: 'border-[#ff6b81]/55 bg-[#331b24] text-[#eef0ff]',
+  warning: 'border-(--pg-accent)/45 bg-(--pg-accent)/15 text-(--pg-accent-text-warm)',
+  danger: 'border-(--pg-danger)/55 bg-(--pg-danger-surface) text-(--pg-text)',
 };
 
 /** Non-intrusive status or retry banner shown during real-time connection recovery. */
@@ -48,7 +48,7 @@ export function ConnectionBanner({
       <div className="flex min-w-0 items-center gap-2.5">
         <WifiOffIcon
           size={16}
-          className={variant === 'danger' ? 'shrink-0 text-[#ff6b81]' : 'shrink-0'}
+          className={variant === 'danger' ? 'shrink-0 text-(--pg-danger-icon)' : 'shrink-0'}
         />
         <div className="min-w-0">
           <p className="font-semibold leading-snug">{message}</p>
@@ -56,7 +56,9 @@ export function ConnectionBanner({
             <p
               className={[
                 'mt-0.5 text-xs font-normal',
-                variant === 'danger' ? 'text-[#ffb3bf]' : 'text-[#ffdf7d]/85',
+                variant === 'danger'
+                  ? 'text-(--pg-danger-text-soft)'
+                  : 'text-(--pg-accent-text-warm)/85',
               ].join(' ')}
             >
               {description}
