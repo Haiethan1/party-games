@@ -793,7 +793,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         const trimmed = text.trim();
         if (
-          !/[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Mn}\p{Me}\u2800]/u.test(trimmed) ||
+          !/[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Mn}\p{Me}\u2800]/u.test(
+            trimmed,
+          ) ||
           [...trimmed].length > 100
         ) {
           throw new RoomError('invalid', 'Enter a message of up to 100 characters.');
