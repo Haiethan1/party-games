@@ -721,38 +721,44 @@ export function ThirteenScreen({
                 data-hand-origin
                 className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2 max-sm:px-0.5"
               >
-                <div className="flex min-h-[44px] items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
+                <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
+                  <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+                    <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
                       Your hand ({view.hand.length})
                     </h2>
-                    {selfPassed ? <Badge variant="default">Passed</Badge> : null}
+                    {selfPassed ? (
+                      <Badge variant="default" className="max-sm:px-1">
+                        Passed
+                      </Badge>
+                    ) : null}
                     {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
                     {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Beginner hints"
-                    aria-pressed={hintsEnabled}
-                    onClick={() => {
-                      const next = !hintsEnabled;
-                      setHintsEnabled(next);
-                      setBeginnerHints(next);
-                    }}
-                    className={`min-h-[44px] w-[76px] shrink-0 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-[#ffcf4a] bg-[#ffcf4a] text-[#231d4f]' : 'border-white/30 text-white'}`}
-                  >
-                    Hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
-                  </button>
-                  {selectedIds.length > 0 ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setSelectedIds([])}
-                      className="shrink-0 whitespace-nowrap"
+                  <div className="flex shrink-0 items-center justify-end">
+                    {selectedIds.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSelectedIds([])}
+                        className="shrink-0 whitespace-nowrap max-sm:px-1 max-sm:text-xs"
+                      >
+                        Clear ({selectedIds.length})
+                      </Button>
+                    ) : null}
+                    <button
+                      type="button"
+                      aria-label="Beginner hints"
+                      aria-pressed={hintsEnabled}
+                      onClick={() => {
+                        const next = !hintsEnabled;
+                        setHintsEnabled(next);
+                        setBeginnerHints(next);
+                      }}
+                      className={`min-h-[44px] w-[64px] sm:w-[76px] shrink-0 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-[#ffcf4a] bg-[#ffcf4a] text-[#231d4f]' : 'border-white/30 text-white'}`}
                     >
-                      Clear ({selectedIds.length})
-                    </Button>
-                  ) : null}
+                      Hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+                    </button>
+                  </div>
                 </div>
 
                 <Hand

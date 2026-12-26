@@ -434,10 +434,10 @@ export function Hand({
                     style={{ width: cardWidth, height: cardHeight }}
                     selected={isSelected}
                     disabled={disabled}
-                    aria-disabled={disabledSet.has(card.id) || undefined}
+                    aria-disabled={(disabledSet.has(card.id) && !isSelected) || undefined}
                     className={
-                      disabledSet.has(card.id)
-                        ? `opacity-45 grayscale-[30%] ${!isSelected ? '!cursor-not-allowed hover:!translate-y-0' : ''}`
+                      disabledSet.has(card.id) && !isSelected
+                        ? 'opacity-45 grayscale-[30%] !cursor-not-allowed hover:!translate-y-0'
                         : undefined
                     }
                     interactive

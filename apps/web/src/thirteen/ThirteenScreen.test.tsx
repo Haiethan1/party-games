@@ -94,9 +94,10 @@ describe('ThirteenScreen', () => {
     expect(screen.getByRole('region', { name: 'Staging tray' })).toHaveTextContent('3');
     fireEvent.click(card);
     rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p1', lastPlay })} />);
-    expect(card).toHaveAttribute('aria-disabled', 'true');
+    expect(card).not.toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(card);
     expect(card).toHaveAttribute('aria-pressed', 'false');
+    expect(card).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('persists hints and sends a pass from the combined recommendation', async () => {

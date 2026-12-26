@@ -28,6 +28,19 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('thirteen staging', () => {
+  it('identifies a four consecutive pair breaker for a passed player', () => {
+    const view = makeView({
+      currentTurn: 'p1',
+      passed: ['p1'],
+      lastPlay: { player: 'p2', cards: ['2S'], comboKind: 'single', length: 1 },
+      hand: ['3S', '3C', '4S', '4C', '5S', '5C', '6S', '6C', '9D', 'JH', '2H'],
+    });
+    expect(evaluateHints(view, 'p1')).toEqual({
+      disabledIds: ['9D', 'JH', '2H'],
+      recommendPass: false,
+    });
+  });
+
   it('matches exhaustive selections in seeded first, leading, following and passed positions', () => {
     const seen = new Set<string>();
     for (let game = 0; game < 12; game++) {
