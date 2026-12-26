@@ -100,6 +100,7 @@ type ScreenState = (typeof SCREEN_STATES)[number] & {
   rejectAction?: boolean;
   knockedOut?: boolean;
   finished?: boolean;
+  passed?: string[];
 };
 
 async function renderThirteenState(
@@ -202,7 +203,7 @@ async function renderThirteenState(
         currentTurn: s.currentTurn,
         trickLeader: s.lastPlay?.player ?? 'p1',
         lastPlay: s.lastPlay,
-        passed: [],
+        passed: s.passed ?? [],
         finishedOrder: s.finished ? ['p1'] : s.knockedOut ? ['p4'] : [],
         knockedOut: s.knockedOut ? ['p1'] : [],
         hasPlayed: { p1: !s.knockedOut, p2: true, p3: true, p4: true },
@@ -354,6 +355,54 @@ async function measureLayout(page: Page, label: string): Promise<LayoutSnapshot>
     };
   }, label);
 }
+
+test('passed hand header remains stable and fits when all cards are selected', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await renderThirteenState(page, { ...SCREEN_STATES[1]!, passed: ['p1'] }, true);
+  const title = page.getByRole('heading', { name: 'Your hand (13)' });
+  const row = title.locator('../..');
+  await row.evaluate((node) => ((node as HTMLElement).style.maxWidth = '320px'));
+  const toggle = page.getByRole('button', { name: 'Beginner hints' });
+  const before = (await toggle.boundingBox())!;
+  const toggleYBefore = await toggle.evaluate(
+    (node) => node.getBoundingClientRect().y + window.scrollY,
+  );
+  const hand = page.getByTestId('card-hand');
+  const handYBefore = await hand.evaluate(
+    (node) => node.getBoundingClientRect().y + window.scrollY,
+  );
+  const cards = page.locator('[data-testid="card-hand-track"] button[data-card-id]');
+  for (let i = 0; i < 13; i++) await cards.nth(i).click();
+  const clear = page.getByRole('button', { name: 'Clear (13)' });
+  const after = (await toggle.boundingBox())!;
+  expect(after.x).toBe(before.x);
+  expect(await toggle.evaluate((node) => node.getBoundingClientRect().y + window.scrollY)).toBe(
+    toggleYBefore,
+  );
+  expect(await hand.evaluate((node) => node.getBoundingClientRect().y + window.scrollY)).toBe(
+    handYBefore,
+  );
+  const rowBox = (await row.boundingBox())!;
+  const boxes = await Promise.all(
+    [title, row.getByText('Passed', { exact: true }), clear, toggle].map((item) =>
+      item.boundingBox(),
+    ),
+  );
+  for (const [i, box] of boxes.entries()) {
+    expect(box).not.toBeNull();
+    const a = box!;
+    expect(a.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(a.x + a.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    for (const b of boxes.slice(i + 1)) {
+      expect(
+        Math.min(a.x + a.width, b!.x + b!.width) > Math.max(a.x, b!.x) &&
+          Math.min(a.y + a.height, b!.y + b!.height) > Math.max(a.y, b!.y),
+      ).toBe(false);
+    }
+  }
+  expect(after.height).toBeGreaterThanOrEqual(44);
+  expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
 
 for (const viewport of [
   { width: 360, height: 640 },

@@ -22,6 +22,7 @@ export interface HandSortOption {
 export interface HandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'onSelect'> {
   cards: readonly PlayingCard[];
   selectedIds?: readonly string[];
+  disabledIds?: readonly string[];
   defaultSelectedIds?: readonly string[];
   onSelect?: (selectedIds: string[]) => void;
   onChange?: (cards: PlayingCard[]) => void;
@@ -56,6 +57,7 @@ function clamp(value: number, min: number, max: number): number {
 export function Hand({
   cards,
   selectedIds: controlledSelectedIds,
+  disabledIds = [],
   defaultSelectedIds = [],
   onSelect,
   onChange,
@@ -81,6 +83,7 @@ export function Hand({
   const isControlledSelection = controlledSelectedIds !== undefined;
   const selectedIds = isControlledSelection ? controlledSelectedIds : internalSelected;
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const disabledSet = useMemo(() => new Set(disabledIds), [disabledIds]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -111,7 +114,7 @@ export function Hand({
 
   const toggleSelect = useCallback(
     (cardId: string) => {
-      if (disabled) {
+      if (disabled || (disabledSet.has(cardId) && !selectedSet.has(cardId))) {
         return;
       }
       const next = selectedSet.has(cardId)
@@ -122,7 +125,7 @@ export function Hand({
       }
       onSelect?.(next);
     },
-    [disabled, isControlledSelection, onSelect, selectedIds, selectedSet],
+    [disabled, disabledSet, isControlledSelection, onSelect, selectedIds, selectedSet],
   );
 
   const commitOrder = useCallback(
@@ -431,6 +434,12 @@ export function Hand({
                     style={{ width: cardWidth, height: cardHeight }}
                     selected={isSelected}
                     disabled={disabled}
+                    aria-disabled={(disabledSet.has(card.id) && !isSelected) || undefined}
+                    className={
+                      disabledSet.has(card.id) && !isSelected
+                        ? 'opacity-45 grayscale-[30%] !cursor-not-allowed hover:!translate-y-0'
+                        : undefined
+                    }
                     interactive
                     onFocus={() => setActiveCardId(card.id)}
                     onPointerDown={(e) => handleCardPointerDown(e, card, index)}

@@ -410,6 +410,7 @@ function generateRuns(
 
 export interface EnumeratePlaysOptions {
   readonly mustIncludeCard?: CardId | undefined;
+  readonly mustIncludeCards?: readonly CardId[] | undefined;
   readonly onlyTopBreaker?: boolean | undefined;
   readonly limit?: number | undefined;
 }
@@ -439,6 +440,9 @@ export function enumerateLegalPlays(
       return false;
     }
     if (opts.mustIncludeCard && !combo.cards.some((c) => c.id === opts.mustIncludeCard)) {
+      return false;
+    }
+    if (opts.mustIncludeCards?.some((id) => !combo.cards.some((c) => c.id === id))) {
       return false;
     }
     if (prevCombo !== null && !beats(combo, prevCombo, config)) {
