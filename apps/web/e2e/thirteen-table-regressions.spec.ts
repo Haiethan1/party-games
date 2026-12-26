@@ -23,50 +23,68 @@ test('desktop top-seat OpponentHand does not collapse via ResizeObserver feedbac
   const page = await context.newPage();
 
   try {
-    await page.goto('/');
-    await page.getByTestId('game-card-thirteen').click();
-    await page.getByLabel('Your name').fill('Alice');
-    await page.getByRole('button', { name: 'Create room' }).click();
-    await page.waitForURL(/\/r\/[A-Z]{4}$/);
+    const maxDeals = 5;
+    const cardCounts: number[] = [];
+    let topSeatMetrics: { cardCount: number; oppHandWidth: number; trackWidth: number } | null =
+      null;
 
-    const addBotBtn = page.getByRole('button', { name: 'Add bot' });
-    await addBotBtn.click();
-    await expect(page.getByTestId('lobby-players')).toContainText('Bot 1');
-    await addBotBtn.click();
-    await expect(page.getByTestId('lobby-players')).toContainText('Bot 2');
-    await addBotBtn.click();
-    await expect(page.getByTestId('lobby-players')).toContainText('Bot 3');
+    for (let deal = 1; deal <= maxDeals; deal++) {
+      await page.goto('/');
+      await page.getByTestId('game-card-thirteen').click();
+      await page.getByLabel('Your name').fill('Alice');
+      await page.getByRole('button', { name: 'Create room' }).click();
+      await page.waitForURL(/\/r\/[A-Z]{4}$/);
 
-    await page.getByRole('button', { name: 'Start game' }).click();
-    await expect(
-      page.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
-    ).toBeVisible();
+      const addBotBtn = page.getByRole('button', { name: 'Add bot' });
+      await addBotBtn.click();
+      await expect(page.getByTestId('lobby-players')).toContainText('Bot 1');
+      await addBotBtn.click();
+      await expect(page.getByTestId('lobby-players')).toContainText('Bot 2');
+      await addBotBtn.click();
+      await expect(page.getByTestId('lobby-players')).toContainText('Bot 3');
 
-    if (await page.getByTestId('thirteen-game-over').isVisible()) {
-      await page.getByRole('button', { name: 'Play again' }).click();
-      await expect(page.getByRole('button', { name: 'Start game' })).toBeEnabled();
       await page.getByRole('button', { name: 'Start game' }).click();
-      await expect(page.getByTestId('thirteen-screen')).toBeVisible();
+      await expect(
+        page.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
+      ).toBeVisible();
+
+      if (await page.getByTestId('thirteen-game-over').isVisible()) {
+        await page.getByRole('button', { name: 'Play again' }).click();
+        await expect(page.getByRole('button', { name: 'Start game' })).toBeEnabled();
+        await page.getByRole('button', { name: 'Start game' }).click();
+        await expect(page.getByTestId('thirteen-screen')).toBeVisible();
+      }
+
+      // Allow ResizeObserver frames to settle after initial render
+      await page.waitForTimeout(600);
+
+      topSeatMetrics = await page.evaluate(() => {
+        const topSeat = document.querySelector<HTMLElement>('[data-seat-position="top"]');
+        const oppHand = topSeat?.querySelector<HTMLElement>('[data-testid="opponent-hand"]');
+        const track = oppHand?.firstElementChild as HTMLElement | null;
+        return {
+          cardCount: topSeat?.querySelectorAll('[data-testid="opponent-card-back"]').length ?? 0,
+          oppHandWidth: oppHand?.getBoundingClientRect().width ?? 0,
+          trackWidth: track?.getBoundingClientRect().width ?? 0,
+        };
+      });
+      cardCounts.push(topSeatMetrics.cardCount);
+
+      if (topSeatMetrics.cardCount > 0) {
+        // Desktop horizontal 'sm' fan (38px cardW) should maintain >= 10px visible step per card
+        const minExpectedTrackWidth = 38 + (topSeatMetrics.cardCount - 1) * 10;
+        expect(topSeatMetrics.trackWidth).toBeGreaterThanOrEqual(minExpectedTrackWidth);
+      }
+
+      if (topSeatMetrics.cardCount >= 8) {
+        break;
+      }
     }
 
-    // Allow ResizeObserver frames to settle after initial render
-    await page.waitForTimeout(600);
-
-    const topSeatMetrics = await page.evaluate(() => {
-      const topSeat = document.querySelector<HTMLElement>('[data-seat-position="top"]');
-      const oppHand = topSeat?.querySelector<HTMLElement>('[data-testid="opponent-hand"]');
-      const track = oppHand?.firstElementChild as HTMLElement | null;
-      return {
-        cardCount: topSeat?.querySelectorAll('[data-testid="opponent-card-back"]').length ?? 0,
-        oppHandWidth: oppHand?.getBoundingClientRect().width ?? 0,
-        trackWidth: track?.getBoundingClientRect().width ?? 0,
-      };
-    });
-
-    expect(topSeatMetrics.cardCount).toBeGreaterThanOrEqual(8);
-    // Desktop horizontal 'sm' fan (38px cardW) should maintain >= 10px visible step per card
-    const minExpectedTrackWidth = 38 + (topSeatMetrics.cardCount - 1) * 10;
-    expect(topSeatMetrics.trackWidth).toBeGreaterThanOrEqual(minExpectedTrackWidth);
+    expect(
+      topSeatMetrics?.cardCount ?? 0,
+      `Top seat held fewer than 8 cards in all ${maxDeals} deals (counts: ${cardCounts.join(', ')})`,
+    ).toBeGreaterThanOrEqual(8);
   } finally {
     await context.close();
   }
