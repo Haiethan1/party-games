@@ -19,7 +19,17 @@ docker compose up --build
 - Web + proxied `/socket.io/` are bound only to `127.0.0.1:8080`.
 - `postgres` is internal-only on the Compose network (not published to the host).
 - `server` exposes `GET /healthz` (`200 ok`) and connects to `web` internally on `:3001`.
-- **Restarts:** with `DATABASE_URL` set, open rooms and their settings, seats, and scores come back after a server restart; running games are logged move by move. The log holds seeds and seat tokens and is deleted when the room closes. `server` runs SQL migrations at startup when `DATABASE_URL` is set.
+- **Restarts:** with `DATABASE_URL` set, open rooms and their settings, seats, and scores come back after a server restart; running games are logged move by move. The recovery log holds seeds and seat tokens and is deleted when the room closes. Finished games are also kept without seat tokens. `server` runs SQL migrations at startup when `DATABASE_URL` is set.
+
+## Replaying finished games
+
+List saved games, or pass an id to print their moves and final points:
+
+```sh
+docker compose exec server node --import tsx src/replay-cli.ts [id]
+```
+
+From a checkout with dependencies installed and `DATABASE_URL` set, run `pnpm --filter @party-games/server exec tsx src/replay-cli.ts [id]`. Omit `[id]` to list games. The newest 100 finished games are retained. Each record stores the game id, seed, configuration, player ids and actions with their timestamps; it does not store player names, seat tokens, client ids, room codes or passwords. An old log may stop replaying after a rules change.
 
 ## Playing
 

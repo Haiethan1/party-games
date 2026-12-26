@@ -264,6 +264,17 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const finishIfTerminal = (code: string): void => {
     try {
       if (!manager.roomGameId(code) || !manager.settleIfTerminal(code)) return;
+      if (gameLog) {
+        const { roomId } = manager.gameSetup(code);
+        logQueue = logQueue.then(async () => {
+          if (unloggable.has(roomId)) return;
+          try {
+            await gameLog.archive(roomId);
+          } catch (err) {
+            logger.error('gamelog.archive_failed', { code, error: String(err) });
+          }
+        });
+      }
       if (manager.reopenForStrandedWaiter(code)) emitRoomUpdate(code);
       else saveRoom(code);
     } catch (err) {

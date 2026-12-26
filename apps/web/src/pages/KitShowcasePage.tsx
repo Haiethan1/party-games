@@ -73,10 +73,10 @@ export function KitShowcasePage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Badge variant="accent">Dev Showcase</Badge>
-          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-[#eef0ff]">
+          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
             Card Game UI Kit
           </h1>
-          <p className="text-xs sm:text-sm text-[#9aa3c7]">{lastAction}</p>
+          <p className="text-xs sm:text-sm text-(--pg-text-muted)">{lastAction}</p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -99,7 +99,7 @@ export function KitShowcasePage() {
 
       {/* Card states showcase */}
       <Panel className="flex flex-col gap-3">
-        <h2 className="font-display text-base font-semibold text-[#eef0ff]">Card States</h2>
+        <h2 className="font-display text-base font-semibold text-(--pg-text)">Card States</h2>
         <div className="flex flex-wrap items-center gap-3">
           <Card card={makeCard('A', 'spades')} interactive={false} />
           <Card card={makeCard('Q', 'hearts')} selected interactive={false} />
@@ -111,7 +111,7 @@ export function KitShowcasePage() {
       {/* 13-card interactive hand */}
       <Panel variant="elevated" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-base font-semibold text-[#eef0ff]">
+          <h2 className="font-display text-base font-semibold text-(--pg-text)">
             13-Card Hand ({selectedIds.length} selected)
           </h2>
           <Button

@@ -13,13 +13,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-b from-[#7c5cff] to-[#623ee8] text-white border border-white/15 shadow-[0_6px_18px_rgba(103,67,245,0.35)] hover:from-[#896dff] hover:to-[#6c49f5] active:translate-y-px',
+    'bg-gradient-to-b from-(--pg-primary) to-(--pg-primary-gradient-bottom) text-(--pg-on-primary) border border-(--pg-overlay)/15 shadow-(--pg-shadow-primary-button) hover:from-(--pg-primary-hover-top) hover:to-(--pg-primary-hover-bottom) active:translate-y-px',
   secondary:
-    'bg-[#242a45] text-[#eef0ff] border border-white/15 shadow-sm hover:bg-[#2d3556] hover:border-white/25 active:translate-y-px',
+    'bg-(--pg-surface-2) text-(--pg-text) border border-(--pg-overlay)/15 shadow-sm hover:bg-(--pg-surface-3) hover:border-(--pg-overlay)/25 active:translate-y-px',
   ghost:
-    'bg-transparent text-[#eef0ff] border border-transparent hover:bg-white/10 active:bg-white/15',
+    'bg-transparent text-(--pg-text) border border-transparent hover:bg-(--pg-overlay)/10 active:bg-(--pg-overlay)/15',
   danger:
-    'bg-[#d93855] text-white border border-white/15 shadow-[0_6px_18px_rgba(217,56,85,0.28)] hover:bg-[#e14763] active:translate-y-px',
+    'bg-(--pg-danger-strong) text-(--pg-on-primary) border border-(--pg-overlay)/15 shadow-(--pg-shadow-danger-button) hover:bg-(--pg-danger-hover) active:translate-y-px',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -54,7 +54,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={[
         'inline-flex items-center justify-center gap-2 font-semibold select-none',
         'transition-all duration-150 ease-out cursor-pointer',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
         'disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],

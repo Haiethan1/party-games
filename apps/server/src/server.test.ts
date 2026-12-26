@@ -1311,6 +1311,7 @@ describe('turn timer', () => {
       gameLog: {
         start: async () => {},
         append: async () => appendPending,
+        archive: async () => {},
         remove: async () => {},
         load: async () => [],
       },

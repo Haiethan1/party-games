@@ -27,6 +27,7 @@ import {
 import {
   THIRTEEN_PLAYER_COUNT,
   evaluatePass,
+  evaluateHints,
   evaluatePlaySelection,
   formatComboName,
   getOpponentSeats,
@@ -35,6 +36,7 @@ import {
   reconcileHandOrder,
   toPlayingCards,
 } from './logic.js';
+import { getBeginnerHints, setBeginnerHints } from './hints.js';
 import {
   EMPTY_STAGING_STATE,
   clearStaging,
@@ -123,6 +125,7 @@ export function ThirteenScreen({
   stagingRef.current = staging;
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
+  const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
 
   const handKey = view.hand.join(',');
   // The server sends time left; counting from when it arrived avoids clock differences.
@@ -188,6 +191,10 @@ export function ThirteenScreen({
     [view, playerId, selectedIds],
   );
   const passEval = useMemo(() => evaluatePass(view, playerId), [view, playerId]);
+  const hints = useMemo(
+    () => (hintsEnabled && !spectating ? evaluateHints(view, playerId) : null),
+    [hintsEnabled, spectating, view, playerId],
+  );
 
   const lastPlayCards = useMemo(
     () => (view.lastPlay ? toPlayingCards(view.lastPlay.cards) : []),
@@ -312,11 +319,11 @@ export function ThirteenScreen({
         role="alert"
         className="flex flex-col gap-3 pg-animate-fade-in"
       >
-        <div className="rounded-[14px] border border-[#ff6b81]/45 bg-[#2a121b]/65 p-4 text-center">
-          <p className="font-display text-sm font-semibold text-[#ffd6dc]">
+        <div className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger-inset)/65 p-4 text-center">
+          <p className="font-display text-sm font-semibold text-(--pg-danger-text-pale)">
             Invalid Thirteen game state
           </p>
-          <p className="mt-1 text-xs text-[#9aa3c7]">
+          <p className="mt-1 text-xs text-(--pg-text-muted)">
             Game 13 requires {THIRTEEN_PLAYER_COUNT} seated players (received {view.players.length}
             ).
           </p>
@@ -369,18 +376,18 @@ export function ThirteenScreen({
         : 'min-w-0 w-full max-w-full md:max-w-[84px] lg:w-auto lg:max-w-[120px]';
 
     const nameplateStateClass = isActiveTurn
-      ? 'border-[#ffcf4a] bg-[#ffcf4a]/20 text-[#fff7d6] shadow-[0_0_12px_rgba(255,207,74,0.35)]'
+      ? 'border-(--pg-accent) bg-(--pg-accent)/20 text-(--pg-accent-text-pale) shadow-(--pg-shadow-accent-glow)'
       : knockedOut
-        ? 'border-[#ff6b81]/75 bg-[#ff6b81]/20 text-[#ffd6dc] opacity-75'
+        ? 'border-(--pg-danger)/75 bg-(--pg-danger)/20 text-(--pg-danger-text-pale) opacity-75'
         : rank === 1
-          ? 'border-[#ffcf4a]/70 bg-[#ffcf4a]/15 text-[#ffcf4a]'
+          ? 'border-(--pg-accent)/70 bg-(--pg-accent)/15 text-(--pg-accent-text)'
           : rank !== undefined
-            ? 'border-[#35c48b]/65 bg-[#35c48b]/18 text-[#86ecc2]'
+            ? 'border-(--pg-success)/65 bg-(--pg-success)/18 text-(--pg-success-text)'
             : passed
-              ? 'border-white/15 bg-[#141726]/65 text-[#9aa3c7] opacity-65'
-              : 'border-white/20 bg-[#0b2b18]/80 text-[#eef0ff]';
+              ? 'border-(--pg-overlay)/15 bg-(--pg-inset) text-(--pg-text-secondary)'
+              : 'border-(--pg-overlay)/20 bg-(--pg-success-inset)/80 text-(--pg-text)';
 
-    const disconnectedClass = !connected ? 'border-dashed border-white/30 opacity-55' : '';
+    const disconnectedClass = !connected ? 'border-dashed border-(--pg-overlay)/30 opacity-55' : '';
 
     const seatNode = (
       <div
@@ -405,7 +412,7 @@ export function ThirteenScreen({
             className={[
               'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
               nameplateWidthClass,
-              nameplateStateClass,
+              connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
               disconnectedClass,
             ]
               .filter(Boolean)
@@ -416,7 +423,7 @@ export function ThirteenScreen({
         </span>
 
         {spectating ? (
-          <span className="text-xs text-[#eef0ff]">
+          <span className="text-xs text-(--pg-text)">
             {cardsLabel(cardCount)}
             {passed ? ' · Passed' : ''}
             {knockedOut ? ' · Knocked out' : ''}
@@ -441,11 +448,11 @@ export function ThirteenScreen({
                   : 'left-1/2 -translate-x-1/2'
               }`}
             >
-              <span className="whitespace-nowrap rounded-full bg-[#141726] px-2 py-0.5 text-xs font-semibold text-white shadow">
+              <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-text) shadow">
                 {cardsLabel(cardCount)}
               </span>
               {passed ? (
-                <span className="whitespace-nowrap rounded-full bg-[#141726] px-2 py-0.5 text-xs font-semibold text-white shadow">
+                <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-text) shadow">
                   Passed
                 </span>
               ) : null}
@@ -514,8 +521,10 @@ export function ThirteenScreen({
       <div className="flex min-h-[44px] items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge variant="primary">13</Badge>
-          <span className="text-xs font-medium tracking-wider text-[#9aa3c7]">{room.code}</span>
-          <span className="text-xs text-[#9aa3c7] tabular-nums">v{version}</span>
+          <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
+            {room.code}
+          </span>
+          <span className="text-xs text-(--pg-text-muted) tabular-nums">v{version}</span>
         </div>
         <div className="flex min-h-[44px] items-center gap-2">
           {room.turnMs ? (
@@ -548,6 +557,7 @@ export function ThirteenScreen({
 
       {/* Top-down green felt table */}
       <CardTable
+        className="max-sm:p-0.5"
         opponentsTestId="thirteen-opponents"
         topSeat={topSeat}
         leftSeat={leftSeat}
@@ -562,16 +572,16 @@ export function ThirteenScreen({
               <div className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm">
                 {view.lastPlay ? (
                   <>
-                    <span className="truncate font-semibold text-[#eef0ff]">
+                    <span className="truncate font-semibold text-(--pg-text)">
                       {lastPlayPlayerName}
                     </span>
-                    <span className="shrink-0 text-[#d5f5e3]">played</span>
+                    <span className="shrink-0 text-(--pg-success-text-pale)">played</span>
                     <Badge variant="primary" className="shrink-0">
                       {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
                     </Badge>
                   </>
                 ) : view.isFirstPlayOfGame ? (
-                  <p className="truncate text-xs text-[#ffcf4a]">
+                  <p className="truncate text-xs text-(--pg-accent-text)">
                     Opening play must include 3 of spades
                   </p>
                 ) : null}
@@ -604,9 +614,9 @@ export function ThirteenScreen({
               ) : (
                 <div
                   data-testid="thirteen-last-play"
-                  className="flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-white/25 bg-[#0b2b18]/55 px-4 py-2"
+                  className="flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 bg-(--pg-success-inset)/55 px-4 py-2"
                 >
-                  <p className="font-display text-sm sm:text-base font-semibold text-[#eef0ff]">
+                  <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
                     Lead any combo
                   </p>
                 </div>
@@ -617,8 +627,8 @@ export function ThirteenScreen({
               className={[
                 'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
                 isMyTurn
-                  ? 'border-[#facc15] bg-[#fde047] font-semibold text-[#12141f] shadow-[0_6px_18px_rgba(0,0,0,0.28)]'
-                  : 'border-white/15 bg-[#0b2b18]/80 font-medium text-[#d5f5e3]',
+                  ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
+                  : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
               ].join(' ')}
             >
               {turnPrompt}
@@ -629,7 +639,7 @@ export function ThirteenScreen({
                 <p
                   role="alert"
                   data-testid="thirteen-action-error"
-                  className="max-h-full overflow-y-auto break-words rounded-[10px] bg-[#2a121b]/85 px-3 py-0.5 text-xs font-medium text-[#ff9ead]"
+                  className="max-h-full overflow-y-auto break-words rounded-[10px] bg-(--pg-danger-inset)/85 px-3 py-0.5 text-xs font-medium text-(--pg-danger-text)"
                 >
                   {errorReason}
                 </p>
@@ -637,7 +647,7 @@ export function ThirteenScreen({
                 <p
                   role="status"
                   data-testid="thirteen-self-status"
-                  className="rounded-[12px] border border-[#ff6b81]/55 bg-[#2a121b]/85 px-3 py-1 text-xs font-medium text-[#ffd6dc]"
+                  className="rounded-[12px] border border-(--pg-danger)/55 bg-(--pg-danger-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-danger-text-pale)"
                 >
                   Knocked out — you did not play a card before 1st place finished
                 </p>
@@ -645,12 +655,12 @@ export function ThirteenScreen({
                 <p
                   role="status"
                   data-testid="thirteen-self-status"
-                  className="rounded-[12px] border border-[#35c48b]/55 bg-[#0b2b18]/85 px-3 py-1 text-xs font-medium text-[#86ecc2]"
+                  className="rounded-[12px] border border-(--pg-success)/55 bg-(--pg-success-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-success-text)"
                 >
                   You finished #{selfRank}! Waiting for remaining players...
                 </p>
               ) : latestTransfer ? (
-                <p className="max-w-full truncate rounded-full bg-[#0b2b18]/75 px-3 py-0.5 text-xs font-medium text-[#ffcf4a]">
+                <p className="max-w-full truncate rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)">
                   Breaker bonus: {playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +
                   {latestTransfer.amount} pts from{' '}
                   {playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}
@@ -678,16 +688,21 @@ export function ThirteenScreen({
                 .filter(Boolean)
                 .join(', ')}
               aria-current={view.currentTurn === anchorId ? 'step' : undefined}
-              className="flex flex-col items-center gap-1 p-2 text-sm text-white"
+              className="flex flex-col items-center gap-1 p-2 text-sm text-(--pg-on-primary)"
             >
               <span
                 className={[
                   'rounded-full border px-2.5 py-1',
                   view.currentTurn === anchorId
-                    ? 'border-[#ffcf4a] bg-[#ffcf4a]/20 text-[#fff7d6]'
-                    : 'border-transparent',
+                    ? 'bg-(--pg-accent)/20 text-(--pg-accent-text-pale)'
+                    : '',
+                  playerMap.get(anchorId)?.connected !== false
+                    ? view.currentTurn === anchorId
+                      ? 'border-(--pg-accent)'
+                      : 'border-transparent'
+                    : '',
                   playerMap.get(anchorId)?.connected === false
-                    ? 'border-dashed border-white/30 opacity-55'
+                    ? 'border-dashed border-(--pg-overlay)/30 opacity-55'
                     : '',
                 ].join(' ')}
               >
@@ -715,35 +730,53 @@ export function ThirteenScreen({
             >
               <div
                 data-hand-origin
-                className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-white/12 bg-[#0b2b18]/65 p-2"
+                className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-(--pg-overlay)/12 bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5"
               >
-                <div className="flex min-h-[44px] items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div className="relative">
-                      <ChatBubble playerId={playerId} />
-                      <h2 className="font-display text-sm sm:text-base font-semibold whitespace-nowrap text-[#eef0ff]">
-                        Your hand ({view.hand.length})
-                      </h2>
-                    </div>
-                    {selfPassed ? <Badge variant="default">Passed</Badge> : null}
+                <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
+                  <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
+                    <ChatBubble playerId={playerId} />
+                    <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
+                      Your hand ({view.hand.length})
+                    </h2>
+                    {selfPassed ? (
+                      <Badge variant="default" className="max-sm:px-1">
+                        Passed
+                      </Badge>
+                    ) : null}
                     {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
                     {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
                   </div>
-                  {selectedIds.length > 0 ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setSelectedIds([])}
-                      className="shrink-0 whitespace-nowrap"
+                  <div className="flex shrink-0 items-center justify-end">
+                    {selectedIds.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSelectedIds([])}
+                        className="shrink-0 whitespace-nowrap max-sm:px-1 max-sm:text-xs"
+                      >
+                        Clear ({selectedIds.length})
+                      </Button>
+                    ) : null}
+                    <button
+                      type="button"
+                      aria-label="Beginner hints"
+                      aria-pressed={hintsEnabled}
+                      onClick={() => {
+                        const next = !hintsEnabled;
+                        setHintsEnabled(next);
+                        setBeginnerHints(next);
+                      }}
+                      className={`min-h-[44px] w-[64px] sm:w-[76px] shrink-0 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
                     >
-                      Clear ({selectedIds.length})
-                    </Button>
-                  ) : null}
+                      Hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+                    </button>
+                  </div>
                 </div>
 
                 <Hand
                   cards={handCards}
                   selectedIds={selectedIds}
+                  {...(hints ? { disabledIds: hints.disabledIds } : {})}
                   onSelect={(ids) => {
                     setNotice(null);
                     setSelectedIds(ids);
@@ -756,26 +789,42 @@ export function ThirteenScreen({
                 {/* Action Controls */}
                 <div className="flex flex-col gap-1">
                   <div className="grid grid-cols-3 gap-2">
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      disabled={!passEval.canPass || submitting}
-                      onClick={handlePass}
-                    >
-                      Pass
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="md"
-                      disabled={!playEval.canPlay || submitting}
-                      loading={submitting}
-                      onClick={handlePlay}
-                      className="col-span-2"
-                    >
-                      {playEval.combo
-                        ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
-                        : 'Play'}
-                    </Button>
+                    {hints?.recommendPass ? (
+                      <Button
+                        variant="primary"
+                        size="md"
+                        disabled={submitting}
+                        loading={submitting}
+                        onClick={handlePass}
+                        className="col-span-3 max-sm:px-2 max-sm:text-xs"
+                      >
+                        Pass — no legal play
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          disabled={!passEval.canPass || submitting}
+                          onClick={handlePass}
+                          className="max-sm:px-2 max-sm:text-xs"
+                        >
+                          Pass
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="md"
+                          disabled={!playEval.canPlay || submitting}
+                          loading={submitting}
+                          onClick={handlePlay}
+                          className="col-span-2 max-sm:px-2 max-sm:text-xs"
+                        >
+                          {playEval.combo
+                            ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
+                            : 'Play'}
+                        </Button>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex h-[44px] items-center justify-between gap-2">
@@ -783,19 +832,22 @@ export function ThirteenScreen({
                       <p
                         role="status"
                         data-testid="pre-move-notice"
-                        className="line-clamp-2 text-xs leading-tight text-[#ffe29a]"
+                        className="line-clamp-2 text-xs leading-tight text-(--pg-accent-text-warm)"
                       >
                         {notice}
                       </p>
-                      {notice ? null : !playEval.canPlay && playEval.disabledReason ? (
+                      {notice ? null : hints?.recommendPass ||
+                        (!playEval.canPlay && playEval.disabledReason) ? (
                         <p
                           data-testid="play-disabled-reason"
-                          className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
+                          className="line-clamp-2 text-xs leading-tight text-(--pg-success-text-pale)/90"
                         >
-                          {playEval.disabledReason}
+                          {hints?.recommendPass
+                            ? 'Nothing in your hand can play, so pass'
+                            : playEval.disabledReason}
                         </p>
                       ) : (
-                        <span className="truncate text-xs font-medium text-[#86ecc2]">
+                        <span className="truncate text-xs font-medium text-(--pg-success-text)">
                           {playEval.canPlay ? 'Ready to play' : ''}
                         </span>
                       )}
@@ -807,7 +859,7 @@ export function ThirteenScreen({
                         variant="ghost"
                         disabled={selectedIds.length === 0 || submitting}
                         onClick={handleStageSelected}
-                        className="shrink-0 border border-white/20"
+                        className="shrink-0 border border-(--pg-overlay)/20!"
                       >
                         Stage pre-move
                       </Button>

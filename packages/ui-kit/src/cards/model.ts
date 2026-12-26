@@ -233,6 +233,19 @@ export function moveCard<T>(items: readonly T[], index: number, delta: number): 
   return reorderCards(items, index, targetIndex);
 }
 
+/** Inserts the selected cards together at an index in the remaining hand. */
+export function moveCardGroup(
+  cards: readonly PlayingCard[],
+  ids: readonly string[],
+  index: number,
+): PlayingCard[] {
+  const selected = new Set(ids);
+  const group = cards.filter((card) => selected.has(card.id));
+  const remaining = cards.filter((card) => !selected.has(card.id));
+  remaining.splice(Math.max(0, Math.min(remaining.length, index)), 0, ...group);
+  return remaining;
+}
+
 /** True when staged pre-move cards were prepared against an older board stateVersion. */
 export function isStagingStale(
   stateVersion: number,

@@ -9,6 +9,7 @@ import {
   isStagingStale,
   makeCard,
   moveCard,
+  moveCardGroup,
   reorderCards,
   sortHand,
 } from './model.js';
@@ -84,6 +85,29 @@ describe('cards/model', () => {
     expect(moveCard(cards, 1, -1).map((c) => c.id)).toEqual(['4C', '3S', '5H']);
     expect(moveCard(cards, 0, -1).map((c) => c.id)).toEqual(['3S', '4C', '5H']);
     expect(moveCard(cards, 2, 1).map((c) => c.id)).toEqual(['3S', '4C', '5H']);
+  });
+
+  it('moves selected cards as an ordered block without mutating the hand', () => {
+    const cards = [
+      makeCard('3', 'spades'),
+      makeCard('4', 'clubs'),
+      makeCard('5', 'hearts'),
+      makeCard('6', 'hearts'),
+    ];
+    expect(moveCardGroup(cards, ['4C', '6H'], 0).map((c) => c.id)).toEqual([
+      '4C',
+      '6H',
+      '3S',
+      '5H',
+    ]);
+    expect(moveCardGroup(cards, ['4C', '6H'], 99).map((c) => c.id)).toEqual([
+      '3S',
+      '5H',
+      '4C',
+      '6H',
+    ]);
+    expect(cards.map((c) => c.id)).toEqual(['3S', '4C', '5H', '6H']);
+    expect(moveCardGroup(cards, [], 0)).toEqual(cards);
   });
 
   it('detects stale staging only when cards exist and stateVersion advanced past stagedAtVersion', () => {

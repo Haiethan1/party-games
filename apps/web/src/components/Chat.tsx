@@ -144,7 +144,7 @@ export function ChatProvider({
                 aria-label="Room chat"
                 ref={panelRef}
                 tabIndex={-1}
-                className="fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[60vh] overflow-y-auto flex-col gap-2 rounded-xl border border-white/20 bg-[#141726] p-3 text-white shadow-xl"
+                className="fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[60vh] overflow-y-auto flex-col gap-2 rounded-xl border border-(--pg-overlay)/20 bg-(--pg-surface-1) p-3 text-(--pg-text) shadow-xl"
               >
                 <div className="flex justify-between">
                   <strong>Room chat</strong>
@@ -152,15 +152,15 @@ export function ChatProvider({
                     type="button"
                     aria-label="Close chat"
                     onClick={closeChat}
-                    className="min-h-[44px] min-w-[44px] focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                    className="min-h-[44px] min-w-[44px] focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
                   >
                     Close
                   </button>
                 </div>
-                <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-[#ffcf4a]">
+                <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-(--pg-focus-ring)">
                   <input
                     type="checkbox"
-                    className="focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                    className="focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
                     checked={muted}
                     onChange={(e) => {
                       setMuted(e.target.checked);
@@ -199,7 +199,7 @@ export function ChatProvider({
                       key={preset}
                       aria-label={`Send ${preset}`}
                       onClick={() => void send(preset, true)}
-                      className="min-h-[44px] min-w-[44px] rounded bg-white/10 px-2 py-1 focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                      className="min-h-[44px] min-w-[44px] rounded bg-(--pg-overlay)/10 px-2 py-1 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
                     >
                       {preset}
                     </button>
@@ -217,11 +217,11 @@ export function ChatProvider({
                     maxLength={100}
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    className="min-h-[44px] min-w-0 flex-1 rounded bg-white/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                    className="min-h-[44px] min-w-0 flex-1 rounded bg-(--pg-overlay)/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
                   />
                   <button
                     type="submit"
-                    className="min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+                    className="min-h-[44px] focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
                   >
                     Send
                   </button>
@@ -245,14 +245,14 @@ export function ChatButton() {
       aria-label="Open chat"
       ref={chat.buttonRef}
       onClick={chat.openChat}
-      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#ffcf4a]"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
     >
       <span aria-hidden="true">💬</span>
       {chat.unread && (
         <span
           data-testid="chat-unread"
           aria-hidden="true"
-          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#ffcf4a]"
+          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-(--pg-accent-text)"
         />
       )}
     </button>
@@ -267,7 +267,7 @@ export function ChatBubble({ playerId }: { playerId: string }) {
   return message ? (
     <span
       data-testid="chat-bubble"
-      className="pointer-events-none absolute bottom-0 left-1/2 z-30 line-clamp-3 w-max max-w-28 -translate-x-1/2 whitespace-normal break-words rounded bg-[#352c70] px-1 text-center text-xs text-white"
+      className="pointer-events-none absolute bottom-0 left-1/2 z-30 line-clamp-3 w-max max-w-28 -translate-x-1/2 whitespace-normal break-words rounded bg-(--pg-primary-strong) px-1 text-center text-xs text-(--pg-on-primary)"
     >
       {message.text}
     </span>

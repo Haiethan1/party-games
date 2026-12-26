@@ -28,6 +28,7 @@ function setDesktopMatchMedia(matches: boolean): void {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -74,6 +75,55 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('keeps hints off by default, stages off-turn cards, and deselects cards that become unavailable', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const lastPlay = { player: 'p2', cards: ['2S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen {...props} view={makeView({ currentTurn: 'p2', lastPlay })} />,
+    );
+    const card = screen.getByRole('button', { name: '3 of spades' });
+    expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Stage pre-move' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    expect(screen.getByRole('region', { name: 'Staging tray' })).toHaveTextContent('3');
+    fireEvent.click(card);
+    rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p1', lastPlay })} />);
+    expect(card).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    expect(card).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('persists hints and sends a pass from the combined recommendation', async () => {
+    const onAction = vi.fn().mockResolvedValue({ ok: true });
+    const view = makeView({
+      hand: ['3S'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction, view };
+    const { unmount } = render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: /^Pass$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play$/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    unmount();
+    render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      'Nothing in your hand can play, so pass',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Pass — no legal play' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
+    expect(screen.queryByRole('button', { name: /^Play$/ })).not.toBeInTheDocument();
+  });
   it('animates the turn badge only on the player’s turn', () => {
     const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
     const { rerender } = render(<ThirteenScreen {...props} view={makeView()} />);
@@ -98,6 +148,41 @@ describe('ThirteenScreen', () => {
     expect(screen.getByRole('group', { name: /Bob, 10 cards, passed/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Play|Pass)/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Your hand|Your turn/)).not.toBeInTheDocument();
+  });
+
+  it('uses disconnected borders for spectator and finished opponent seats', () => {
+    const room = {
+      ...ROOM,
+      players: ROOM.players.map((p) =>
+        p.id === 'p1' || p.id === 'p3' ? { ...p, connected: false } : p,
+      ),
+    };
+    render(
+      <ThirteenScreen
+        room={room}
+        playerId=""
+        spectating
+        view={makeView({ finishedOrder: ['p2', 'p3'] })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    const bottom = screen
+      .getByRole('group', { name: /Alice.*disconnected/ })
+      .querySelector('span')!;
+    const opponent = screen
+      .getByRole('group', { name: /Cara.*disconnected/ })
+      .querySelector('[data-testid="opponent-name"]')!;
+    for (const seat of [bottom, opponent]) {
+      expect(seat).toHaveClass('border-dashed', 'border-(--pg-overlay)/30');
+      for (const border of [
+        'border-transparent',
+        'border-(--pg-accent)',
+        'border-(--pg-success)/65',
+      ]) {
+        expect(seat).not.toHaveClass(border);
+      }
+    }
   });
 
   it('shows the lobby point stack alongside the hand delta in rank order', () => {
