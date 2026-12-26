@@ -87,6 +87,30 @@ describe('Socket.IO room server', () => {
     }
   });
 
+  it('limits chat from sockets without seats', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const socket = await connectClient(serverUrl(srv), []);
+    sockets.push(socket);
+    let code = '';
+    for (let i = 0; i < 40; i++) {
+      code = (await emitAck<AckError>(socket, 'chat:send', { text: 'hello' })).error.code;
+    }
+    expect(code).toBe('rate-limited');
+  });
+
+  it('rejects invisible-only messages while allowing joined emoji', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const socket = await connectClient(serverUrl(srv), []);
+    sockets.push(socket);
+    await emitAck(socket, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    for (const text of ['\u200b', '\ufeff']) {
+      expect((await emitAck<AckError>(socket, 'chat:send', { text })).error.code).toBe('invalid');
+    }
+    expect(await emitAck(socket, 'chat:send', { text: '👩‍🚀' })).toEqual({ ok: true });
+  });
+
   it('limits chat per seat', async () => {
     const srv = await createServer({ port: 0 });
     servers.push(srv);

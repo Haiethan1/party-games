@@ -499,6 +499,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
       now,
     });
+    const chatBucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
     // Its own, so a host's lobby edits do not use up Start.
     const startBucket = new TokenBucket({
       capacity: ROOM_RATE_LIMIT_CAPACITY,
@@ -747,6 +748,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('chat:send', (payload: unknown, ack?: unknown) => {
       try {
+        if (!chatBucket.consume() || !consumeIp(socket)) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
         const binding = bindings.get(socket.id);
         if (!binding) throw new RoomError('not-in-room', 'Socket is not in a room');
         const room = manager.lobbyInfo(binding.code);
@@ -787,7 +791,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('invalid', 'Enter a short message without control characters.');
         }
         const trimmed = text.trim();
-        if (!trimmed || [...trimmed].length > 100) {
+        if (
+          !/[^\p{White_Space}\p{Cf}\p{Cc}\p{Mn}\p{Me}]/u.test(trimmed) ||
+          [...trimmed].length > 100
+        ) {
           throw new RoomError('invalid', 'Enter a message of up to 100 characters.');
         }
         for (const [socketId, recipient] of bindings) {

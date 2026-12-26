@@ -164,3 +164,114 @@ it('announces incoming messages and moves focus when opening and closing', () =>
   fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
   expect(button).toHaveFocus();
 });
+
+it('announces repeated messages and exposes unread status', () => {
+  let receive: (message: { playerId: string; text: string }) => void = () => {};
+  const socket = {
+    on: vi.fn((_event, handler) => {
+      receive = handler;
+    }),
+    off: vi.fn(),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  act(() => receive({ playerId: 'p2', text: 'Hi' }));
+  expect(screen.getByRole('button', { name: /unread/i })).toBeInTheDocument();
+  const first = screen.getByText('Player: Hi');
+  act(() => receive({ playerId: 'p2', text: 'Hi' }));
+  expect(screen.getByText('Player: Hi')).not.toBe(first);
+});
+
+it('does not scroll on expiry and ignores blank sends', () => {
+  vi.useFakeTimers();
+  let receive: (message: { playerId: string; text: string }) => void = () => {};
+  const socket = {
+    on: vi.fn((_event, handler) => {
+      receive = handler;
+    }),
+    off: vi.fn(),
+    emit: vi.fn(),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  const list = screen.getByRole('list', { name: 'Recent messages' });
+  act(() => receive({ playerId: 'p2', text: 'Hi' }));
+  list.scrollTop = 42;
+  act(() => vi.advanceTimersByTime(5000));
+  expect(list.scrollTop).toBe(42);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), {
+    target: { value: '   ' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(socket.emit).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});
+
+it('clears sent text when the panel closes before the reply', async () => {
+  let reply: (response: { ok: true }) => void = () => {};
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, cb) => {
+      reply = cb;
+    }),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), {
+    target: { value: 'Hello' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+  await act(async () => reply({ ok: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  expect(screen.getByRole('textbox', { name: 'Chat message' })).toHaveValue('');
+});
+
+it('ignores stale replies after reopening or leaving', async () => {
+  const callbacks: Array<(response: { ok: true }) => void> = [];
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, cb) => callbacks.push(cb)),
+  } as unknown as Socket;
+  const room = {
+    code: 'ABCD',
+    gameId: 'thirteen',
+    host: 'p1',
+    started: false,
+    version: 0,
+    players: [],
+  };
+  const view = (enabled: boolean) => (
+    <ChatProvider socket={socket} room={enabled ? room : null} enabled={enabled}>
+      <ChatButton />
+    </ChatProvider>
+  );
+  const rendered = render(view(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 👍' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  const input = screen.getByRole('textbox', { name: 'Chat message' });
+  input.focus();
+  await act(async () => callbacks.shift()?.({ ok: true }));
+  expect(input).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Send 👍' }));
+  rendered.rerender(view(false));
+  await act(async () => callbacks.shift()?.({ ok: true }));
+  rendered.rerender(view(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  expect(screen.getByRole('region', { name: 'Room chat' })).toHaveFocus();
+});

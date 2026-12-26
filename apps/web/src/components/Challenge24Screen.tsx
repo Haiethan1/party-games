@@ -103,6 +103,7 @@ export function Challenge24Screen({
       }
       const target = e.target;
       if (
+        (target instanceof Element && target.closest('[aria-label="Room chat"]')) ||
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement
