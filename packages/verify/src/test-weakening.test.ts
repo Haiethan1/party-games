@@ -39,6 +39,15 @@ describe('readDiff', () => {
     expect(git('status', '--porcelain')).toBe(before);
   });
 
+  it('leaves no copy of untracked files in the repo, and ignores the diff settings of the user', () => {
+    const objects = git('count-objects');
+    git('config', 'diff.noprefix', 'true');
+    git('config', 'color.diff', 'always');
+    const dirty = readDiff({ base: 'HEAD', head: 'HEAD', worktree: true, cwd: repo });
+    expect(analyzeDiff(dirty)).toHaveLength(2);
+    expect(git('count-objects')).toBe(objects);
+  });
+
   it('throws when the base does not exist', () => {
     expect(() => readDiff({ base: 'nope', head: 'HEAD', worktree: true, cwd: repo })).toThrow();
   });

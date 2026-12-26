@@ -5,7 +5,7 @@ name: Test guard
 on:
   pull_request:
     branches-ignore: [main]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled] # edited: the base branch changed
 permissions:
   actions: read
   contents: read
@@ -36,6 +36,8 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: pnpm -s exec tsx packages/verify/src/guard-ack.ts
       # One line starting "pnpm guard --base": the owner's merge tooling reads it from the log.
       - run: pnpm guard --base "origin/${{ github.base_ref }}" --ci ${{ steps.ack.outputs.acked != 'true' && '--strict' || '' }}

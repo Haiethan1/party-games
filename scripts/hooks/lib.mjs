@@ -214,7 +214,7 @@ export function testChangesExplained(text) {
 }
 
 const GUARD_PREFIX =
-  'The test-weakening guard has findings. Restore the tests, or if the change is intended, explain it on its own line as TEST-CHANGES: <why> (and in the PR description). If you are blocked on the owner, end your message with NEEDS-OWNER: <what you need>.';
+  'The test-weakening guard has findings. Restore the tests, or if the change is intended, explain it on its own line as TEST-CHANGES: <why> in every final message on this branch (and in the PR description). If you are blocked on the owner, end your message with NEEDS-OWNER: <what you need>.';
 
 /**
  * Decides what the Stop hook does with a `guard --worktree --strict` run: `error` when the guard

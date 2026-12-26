@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +32,7 @@ function formatSummaryTable(findings: Finding[], base: string, head: string): st
 
 /**
  * `base...head`, or with `worktree` the merge-base against the files on disk, untracked ones included.
- * The latter stages into a throwaway index, so the real one is not touched.
+ * The latter stages into a throwaway index and object store, so the repo's own are not touched.
  */
 export function readDiff(options: {
   base: string;
@@ -50,17 +50,29 @@ export function readDiff(options: {
       maxBuffer: 50 * 1024 * 1024,
     });
 
+  // The user's own diff settings would change the headers the parser reads.
+  const diff = [
+    ...['diff', '--unified=0', '--no-ext-diff', '--no-color'],
+    ...['--src-prefix=a/', '--dst-prefix=b/'],
+  ];
   if (!worktree) {
-    return git(['diff', '--unified=0', `${base}...${head}`]);
+    return git([...diff, `${base}...${head}`]);
   }
 
   const from = git(['merge-base', base, 'HEAD']).trim();
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'guard-index-'));
   try {
-    const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index') };
+    const objects = git(['rev-parse', '--path-format=absolute', '--git-path', 'objects']).trim();
+    mkdirSync(path.join(tmp, 'objects'));
+    const env = {
+      ...process.env,
+      GIT_INDEX_FILE: path.join(tmp, 'index'),
+      GIT_OBJECT_DIRECTORY: path.join(tmp, 'objects'),
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
+    };
     git(['read-tree', 'HEAD'], env);
     git(['add', '-A'], env);
-    return git(['diff', '--cached', '--unified=0', from], env);
+    return git([...diff, '--cached', from], env);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

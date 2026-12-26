@@ -11,10 +11,32 @@ export interface IssueEvent {
   label?: { name: string };
 }
 
+export interface Run {
+  created_at: string;
+  head_branch: string | null;
+  head_repository?: { full_name: string } | null;
+}
+
+// The diff changed without a new head SHA's first run on this branch: an older acknowledgement no longer fits.
+const DIFF_CHANGED = [
+  'head_ref_force_pushed',
+  'base_ref_changed',
+  'automatic_base_change_succeeded',
+];
+
+/** When this branch's own runs of the head started. Another branch may have run the same commit earlier. */
+export function runTimesOf(runs: Run[], headRef: string, headRepo: string): string[] {
+  return runs
+    .filter((r) => r.head_branch === headRef && r.head_repository?.full_name === headRepo)
+    .map((r) => r.created_at);
+}
+
 /**
- * True if the label is on now, the owner put it there, and they did so after this head was pushed.
- * `runTimes` are the created_at of the head's pull_request runs: the earliest is the push, in server time.
- * shortcut: a force-push back to an older head keeps that head's push time.
+ * True if the label is on now, the owner put it there, and they did so after this head was pushed
+ * and after the last force-push or base change.
+ * `runTimes` are from `runTimesOf`: the earliest is the push, in server time.
+ * shortcut: a commit pushed, replaced and later pushed again without force keeps its first run time, so a label
+ * from in between covers it. Record the acknowledged SHA if that ever happens.
  */
 export function isAcknowledged(events: IssueEvent[], runTimes: string[], owner: string): boolean {
   const last = events
@@ -24,7 +46,11 @@ export function isAcknowledged(events: IssueEvent[], runTimes: string[], owner: 
   if (!last || last.event !== 'labeled' || last.actor?.login !== owner || runTimes.length === 0) {
     return false;
   }
-  return Date.parse(last.created_at) > Math.min(...runTimes.map((t) => Date.parse(t)));
+  const pushed = Math.min(...runTimes.map((t) => Date.parse(t)));
+  const changes = events
+    .filter((e) => DIFF_CHANGED.includes(e.event))
+    .map((e) => Date.parse(e.created_at));
+  return Date.parse(last.created_at) > Math.max(pushed, ...changes);
 }
 
 function ghPages<T>(path: string): T[] {
@@ -37,14 +63,15 @@ function ghPages<T>(path: string): T[] {
 
 // A gh or env failure throws, which fails the job.
 function main(): void {
-  const { REPO, OWNER, PR, HEAD_SHA, GITHUB_OUTPUT } = process.env;
-  if (!REPO || !OWNER || !PR || !HEAD_SHA) {
-    throw new Error('REPO, OWNER, PR and HEAD_SHA are required');
+  const { REPO, OWNER, PR, HEAD_SHA, HEAD_REF, HEAD_REPO, GITHUB_OUTPUT } = process.env;
+  if (!REPO || !OWNER || !PR || !HEAD_SHA || !HEAD_REF || !HEAD_REPO) {
+    throw new Error('REPO, OWNER, PR, HEAD_SHA, HEAD_REF and HEAD_REPO are required');
   }
   const events = ghPages<IssueEvent[]>(`repos/${REPO}/issues/${PR}/events?per_page=100`).flat();
-  const runTimes = ghPages<{ workflow_runs: { created_at: string }[] }>(
+  const runs = ghPages<{ workflow_runs: Run[] }>(
     `repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=100`,
-  ).flatMap((page) => page.workflow_runs.map((r) => r.created_at));
+  ).flatMap((page) => page.workflow_runs);
+  const runTimes = runTimesOf(runs, HEAD_REF, HEAD_REPO);
   const acked = isAcknowledged(events, runTimes, OWNER);
   console.log(
     acked
