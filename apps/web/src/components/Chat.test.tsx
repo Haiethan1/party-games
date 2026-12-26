@@ -233,6 +233,8 @@ it('clears sent text when the panel closes before the reply', async () => {
     target: { value: 'Hello' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(socket.emit).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
   await act(async () => reply({ ok: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));

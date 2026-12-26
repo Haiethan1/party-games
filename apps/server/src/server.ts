@@ -748,7 +748,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
     socket.on('chat:send', (payload: unknown, ack?: unknown) => {
       try {
-        if (!chatBucket.consume() || !consumeIp(socket)) {
+        // Not the shared per-IP limit: chat would use up join and kick for everyone on one Wi-Fi.
+        if (!chatBucket.consume()) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
         const binding = bindings.get(socket.id);
@@ -792,7 +793,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         const trimmed = text.trim();
         if (
-          !/[^\p{White_Space}\p{Cf}\p{Cc}\p{Mn}\p{Me}]/u.test(trimmed) ||
+          !/[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Mn}\p{Me}\u2800]/u.test(trimmed) ||
           [...trimmed].length > 100
         ) {
           throw new RoomError('invalid', 'Enter a message of up to 100 characters.');

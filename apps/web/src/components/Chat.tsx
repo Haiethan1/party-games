@@ -55,6 +55,7 @@ export function ChatProvider({
   const panelRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const session = useRef(0);
+  const sending = useRef(false);
   const identity = useRef({ socket, code: room?.code, enabled });
   if (
     identity.current.socket !== socket ||
@@ -71,6 +72,8 @@ export function ChatProvider({
     setOpen(false);
     setUnread(false);
     setAnnouncement(null);
+    setText('');
+    setError('');
     if (!enabled) return;
     let nextId = 0;
     const timers = new Set<number>();
@@ -120,9 +123,12 @@ export function ChatProvider({
     return () => window.removeEventListener('keydown', close, true);
   }, [open]);
   const send = async (value: string, preset = false) => {
-    if (!value.trim()) return;
+    if (!value.trim() || sending.current) return;
     const sendSession = session.current;
-    const ack = await emitAck(socket, 'chat:send', { text: value });
+    sending.current = true;
+    const ack = await emitAck(socket, 'chat:send', { text: value }).finally(() => {
+      sending.current = false;
+    });
     // Sent text is cleared even if the panel was closed meanwhile, so it is not sent twice.
     if (ack.ok && !preset) setText((currentText) => (currentText === value ? '' : currentText));
     if (session.current !== sendSession) return;

@@ -97,6 +97,12 @@ describe('Socket.IO room server', () => {
       code = (await emitAck<AckError>(socket, 'chat:send', { text: 'hello' })).error.code;
     }
     expect(code).toBe('rate-limited');
+    // Another device on the same IP can still join.
+    const other = await connectClient(serverUrl(srv), []);
+    sockets.push(other);
+    expect(
+      await emitAck(other, 'room:create', { gameId: 'challenge24', name: 'Alice' }),
+    ).toMatchObject({ ok: true });
   });
 
   it('rejects invisible-only messages while allowing joined emoji', async () => {
@@ -105,7 +111,7 @@ describe('Socket.IO room server', () => {
     const socket = await connectClient(serverUrl(srv), []);
     sockets.push(socket);
     await emitAck(socket, 'room:create', { gameId: 'challenge24', name: 'Alice' });
-    for (const text of ['\u200b', '\ufeff']) {
+    for (const text of ['\u200b', '\ufeff', '\u3164', '\u2800']) {
       expect((await emitAck<AckError>(socket, 'chat:send', { text })).error.code).toBe('invalid');
     }
     expect(await emitAck(socket, 'chat:send', { text: '👩‍🚀' })).toEqual({ ok: true });
