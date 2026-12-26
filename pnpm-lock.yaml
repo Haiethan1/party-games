@@ -238,6 +238,9 @@ importers:
       '@party-games/challenge24':
         specifier: workspace:*
         version: link:../../games/challenge24
+      '@party-games/game-kit':
+        specifier: workspace:*
+        version: link:../../packages/game-kit
       '@party-games/platform':
         specifier: workspace:*
         version: link:../../packages/platform

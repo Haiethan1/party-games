@@ -11,6 +11,7 @@ export interface GameViewPayload {
   view: GameView;
 }
 export type Values = Record<string, string | boolean>;
+export type Cue = 'deal' | 'play' | 'pass' | 'chop' | 'win' | 'turn';
 export interface ValuesProps {
   values: Values;
   set: (key: string, value: string | boolean) => void;
@@ -33,6 +34,7 @@ export interface ScreenProps<V> {
   onBackToHub: () => void;
 }
 export interface UpdateEffects {
+  cues?: Cue[];
   toasts?: PushToastInput[];
   winner?: { playerId: string; toast?: PushToastInput };
 }
@@ -67,6 +69,11 @@ export interface Game<V extends GameView> {
     Screen: ComponentType<ScreenProps<V>>;
     GameOver: ComponentType<ScreenProps<V>>;
     wide: boolean;
-    update: (previous: V | null, next: V, names: ReadonlyMap<string, string>) => UpdateEffects;
+    update: (
+      previous: V | null,
+      next: V,
+      names: ReadonlyMap<string, string>,
+      selfId: string | null,
+    ) => UpdateEffects;
   };
 }

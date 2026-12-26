@@ -27,6 +27,8 @@ import {
 import { useWakeLock } from '../lib/useWakeLock.js';
 import { getGameForView } from '../games/registry.js';
 import type { GameAction, GameView, GameViewPayload } from '../games/types.js';
+import type { Cue } from '../games/types.js';
+import { playCues } from '../lib/sound.js';
 
 const MAX_NAME_LENGTH = 24;
 const CONNECT_TIMEOUT_MS = 8000;
@@ -74,6 +76,12 @@ export function RoomPage() {
 
   const playerIdRef = useRef<string | null>(null);
   playerIdRef.current = playerId;
+  const spectatingRef = useRef(spectating);
+  spectatingRef.current = spectating;
+  const [effectsOverlay, setEffectsOverlay] = useState<{ id: number; cues: Cue[] }>({
+    id: 0,
+    cues: [],
+  });
 
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -283,7 +291,12 @@ export function RoomPage() {
         previous && game.room.isView(previous) ? previous : null,
         payload.view,
         names,
+        spectatingRef.current ? null : playerIdRef.current,
       );
+      if (effects.cues?.length) {
+        playCues(effects.cues);
+        setEffectsOverlay((previous) => ({ id: previous.id + 1, cues: effects.cues ?? [] }));
+      }
       for (const toast of effects.toasts ?? []) pushToast(toast);
       if (effects.winner) {
         if (lastWinnerToastRef.current) dismissToast(lastWinnerToastRef.current);
@@ -652,6 +665,27 @@ export function RoomPage() {
       ].join(' ')}
     >
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+      <div
+        key={effectsOverlay.id}
+        aria-hidden="true"
+        className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      >
+        {effectsOverlay.cues.map((cue) => (
+          <span key={cue} className={`pg-effect pg-effect-${cue}`}>
+            {cue === 'chop'
+              ? '🪓'
+              : cue === 'deal'
+                ? '🎴🎴🎴'
+                : cue === 'win'
+                  ? '✦ 🎉 ✦'
+                  : cue === 'turn'
+                    ? '✦'
+                    : cue === 'play'
+                      ? '✧'
+                      : '💨'}
+          </span>
+        ))}
+      </div>
       <ConnectionBanner visible={showDisconnectBanner} />
       <ConnectionBanner
         visible={showReconnectRetryBanner}
