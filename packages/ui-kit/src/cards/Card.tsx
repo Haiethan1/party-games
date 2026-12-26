@@ -195,7 +195,7 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
       {selected ? (
         <span
           aria-hidden="true"
-          className="absolute right-1 top-1 rounded-full bg-[#161a2e] text-white"
+          className="absolute right-1 top-1 rounded-full bg-(--pg-card-ink) text-(--pg-card-face)"
         >
           <CheckIcon size={14} />
         </span>

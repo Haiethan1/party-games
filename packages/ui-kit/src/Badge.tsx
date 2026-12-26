@@ -7,11 +7,11 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 const BADGE_CLASSES: Record<BadgeVariant, string> = {
-  default: 'bg-[#242a45] text-[#eef0ff] border-white/12',
-  primary: 'bg-[#7c5cff]/25 text-[#ded6ff] border-[#7c5cff]/45',
-  accent: 'bg-[#ffcf4a] text-[#12141f] border-[#ffcf4a] font-semibold',
-  success: 'bg-[#35c48b]/20 text-[#86ecc2] border-[#35c48b]/40',
-  danger: 'bg-[#ff6b81]/20 text-[#ff9ead] border-[#ff6b81]/40',
+  default: 'bg-(--pg-surface-2) text-(--pg-text) border-(--pg-overlay)/12',
+  primary: 'bg-(--pg-primary)/25 text-(--pg-primary-text-pale) border-(--pg-primary)/45',
+  accent: 'bg-(--pg-accent) text-(--pg-on-accent) border-(--pg-accent) font-semibold',
+  success: 'bg-(--pg-success)/20 text-(--pg-success-text) border-(--pg-success)/40',
+  danger: 'bg-(--pg-danger)/20 text-(--pg-danger-text) border-(--pg-danger)/40',
 };
 
 /** Compact status pill with WCAG AA contrast. */

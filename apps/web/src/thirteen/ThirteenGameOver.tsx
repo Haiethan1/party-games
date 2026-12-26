@@ -39,7 +39,7 @@ function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: strin
   return (
     <li className="min-w-0 pl-1">
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="break-words text-[#eef0ff]">{nameOf(entry.player)} played</span>
+        <span className="break-words text-(--pg-text)">{nameOf(entry.player)} played</span>
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
           {cards.map((card) => (
             <span
@@ -48,8 +48,8 @@ function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: strin
               aria-label={formatCardLabel(card)}
               data-card-id={card.id}
               className={[
-                'inline-flex items-center gap-0.5 rounded-[5px] border border-[#d5daeb] bg-[#ffffff] px-1.5 py-0.5 font-display text-xs font-bold leading-none shadow-xs',
-                isRedSuit(card.suit) ? 'text-[#c91f3b]' : 'text-[#161a2e]',
+                'inline-flex items-center gap-0.5 rounded-[5px] border border-(--pg-card-border) bg-(--pg-card-face) px-1.5 py-0.5 font-display text-xs font-bold leading-none shadow-xs',
+                isRedSuit(card.suit) ? 'text-(--pg-card-red)' : 'text-(--pg-card-ink)',
               ].join(' ')}
             >
               <span aria-hidden="true">{card.rank}</span>
@@ -59,7 +59,7 @@ function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: strin
         </span>
         {entry.chop ? <Badge variant="danger">Chop</Badge> : null}
         {entry.transfer ? (
-          <span className="break-words text-xs font-medium text-[#ffcf4a]">
+          <span className="break-words text-xs font-medium text-(--pg-accent-text)">
             {nameOf(entry.transfer.from)} pays {nameOf(entry.transfer.to)} {entry.transfer.amount}{' '}
             pts
           </span>
@@ -110,7 +110,7 @@ export function ThirteenGameOver({
   return (
     <div data-testid="thirteen-game-over" className="flex flex-col gap-4 pg-animate-fade-in">
       <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#ffcf4a]/40 bg-[#ffcf4a]/15 text-[#ffcf4a]">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-(--pg-accent)/40 bg-(--pg-accent)/15 text-(--pg-accent-text)">
           <TrophyIcon size={28} />
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -118,23 +118,26 @@ export function ThirteenGameOver({
           {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
           {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
         </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#eef0ff]">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text)">
           {isInstantWin
             ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
             : `${winnerName} wins!`}
         </h1>
         {isInstantWin ? (
-          <p data-testid="thirteen-instant-win-summary" className="text-sm text-[#5de6af]">
+          <p
+            data-testid="thirteen-instant-win-summary"
+            className="text-sm text-(--pg-success-text-bright)"
+          >
             Dealt {instantWins.map(([, reason]) => formatInstantWinReason(reason)).join(' and ')} in
             room {room.code}
           </p>
         ) : (
-          <p className="text-sm text-[#9aa3c7]">Hand complete in room {room.code}</p>
+          <p className="text-sm text-(--pg-text-muted)">Hand complete in room {room.code}</p>
         )}
         {koNames.length > 0 ? (
           <p
             data-testid="thirteen-ko-summary"
-            className="rounded-[12px] border border-[#ff6b81]/45 bg-[#ff6b81]/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-[#ff9ead]"
+            className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text)"
           >
             Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus held
             2s)
@@ -147,22 +150,22 @@ export function ThirteenGameOver({
       {view.history.length > 0 ? (
         <Panel data-testid="thirteen-round-history" className="min-w-0">
           <details className="group min-w-0">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-[#eef0ff] select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a] [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-(--pg-text) select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-2 min-w-0">
                 <ChevronRightIcon
                   size={16}
-                  className="shrink-0 text-[#9aa3c7] transition-transform duration-150 group-open:rotate-90"
+                  className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 group-open:rotate-90"
                 />
                 <span>Round History</span>
               </span>
-              <span className="shrink-0 text-xs font-normal text-[#9aa3c7]">
+              <span className="shrink-0 text-xs font-normal text-(--pg-text-muted)">
                 {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
               </span>
             </summary>
             <ol
               tabIndex={0}
               aria-label="Moves in order"
-              className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-[#9aa3c7] marker:font-mono marker:text-xs marker:text-[#9aa3c7]"
+              className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-(--pg-text-muted) marker:font-mono marker:text-xs marker:text-(--pg-text-muted)"
             >
               {view.history.map((entry, idx) => (
                 <HistoryRow key={idx} entry={entry} nameOf={nameOf} />

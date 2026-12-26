@@ -9,18 +9,18 @@ export interface NumberTileProps extends ButtonHTMLAttributes<HTMLButtonElement>
 
 const TILE_STATE_CLASSES: Record<NumberTileState, string> = {
   idle: [
-    'bg-gradient-to-b from-[#2a3152] to-[#1f2540] text-[#eef0ff]',
-    'border-white/20 shadow-[0_6px_0_rgba(10,12,24,0.7),0_12px_22px_rgba(7,9,18,0.45)]',
-    'hover:from-[#323a61] hover:to-[#242b4a] hover:border-[#7c5cff]/65',
-    'active:translate-y-[3px] active:shadow-[0_3px_0_rgba(10,12,24,0.7)]',
+    'bg-gradient-to-b from-(--pg-tile-top) to-(--pg-tile-bottom) text-(--pg-text)',
+    'border-(--pg-overlay)/20 shadow-(--pg-shadow-number-tile)',
+    'hover:from-(--pg-tile-hover-top) hover:to-(--pg-tile-hover-bottom) hover:border-(--pg-primary)/65',
+    'active:translate-y-[3px] active:shadow-(--pg-shadow-tile-pressed)',
   ].join(' '),
   pressed: [
-    'bg-gradient-to-b from-[#7c5cff] to-[#623ee8] text-white',
-    'border-[#ffcf4a]/70 translate-y-[3px]',
-    'shadow-[0_3px_0_rgba(10,12,24,0.7),0_0_20px_rgba(124,92,255,0.45)]',
+    'bg-gradient-to-b from-(--pg-primary) to-(--pg-primary-gradient-bottom) text-(--pg-on-primary)',
+    'border-(--pg-accent)/70 translate-y-[3px]',
+    'shadow-(--pg-shadow-tile-selected)',
   ].join(' '),
   used: [
-    'bg-[#161928] text-[#9aa3c7]/45 border-white/8',
+    'bg-(--pg-tile-disabled) text-(--pg-text-muted)/45 border-(--pg-overlay)/8',
     'translate-y-[3px] shadow-none cursor-not-allowed',
   ].join(' '),
 };
@@ -44,7 +44,7 @@ export const NumberTile = forwardRef<HTMLButtonElement, NumberTileProps>(functio
         'relative flex min-h-[68px] min-w-[64px] w-full aspect-square items-center justify-center',
         'rounded-[16px] border-2 font-display text-3xl sm:text-4xl font-bold tabular-nums select-none',
         'transition-all duration-150 ease-out cursor-pointer',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcf4a]',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
         TILE_STATE_CLASSES[tileState],
         className,
       ]
@@ -56,7 +56,7 @@ export const NumberTile = forwardRef<HTMLButtonElement, NumberTileProps>(functio
       {isUsed ? (
         <span
           aria-hidden="true"
-          className="absolute top-1.5 right-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#35c48b]/20 text-[#35c48b]"
+          className="absolute top-1.5 right-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-(--pg-success)/20 text-(--pg-success-icon)"
         >
           <svg
             width="10"

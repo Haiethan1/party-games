@@ -71,9 +71,9 @@ export function useToasts() {
 }
 
 const VARIANT_CLASSES: Record<ToastVariant, string> = {
-  info: 'bg-[#242a45] border-[#7c5cff]/50 text-[#eef0ff]',
-  success: 'bg-[#1a2e2a] border-[#35c48b]/55 text-[#eef0ff]',
-  danger: 'bg-[#331b24] border-[#ff6b81]/55 text-[#eef0ff]',
+  info: 'bg-(--pg-surface-2) border-(--pg-primary)/50 text-(--pg-text)',
+  success: 'bg-(--pg-success-surface) border-(--pg-success)/55 text-(--pg-text)',
+  danger: 'bg-(--pg-danger-surface) border-(--pg-danger)/55 text-(--pg-text)',
 };
 
 export interface ToastViewportProps {
@@ -101,7 +101,7 @@ export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
             role="status"
             className={[
               'pointer-events-auto flex items-center gap-3 rounded-[16px] border px-4 py-3',
-              'shadow-[0_14px_34px_rgba(5,7,15,0.6)] pg-animate-fade-in',
+              'shadow-(--pg-shadow-toast) pg-animate-fade-in',
               VARIANT_CLASSES[variant],
             ].join(' ')}
           >
@@ -109,10 +109,10 @@ export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
               aria-hidden="true"
               className={
                 variant === 'success'
-                  ? 'text-[#35c48b]'
+                  ? 'text-(--pg-success-icon)'
                   : variant === 'danger'
-                    ? 'text-[#ff6b81]'
-                    : 'text-[#ffcf4a]'
+                    ? 'text-(--pg-danger-icon)'
+                    : 'text-(--pg-accent-text)'
               }
             >
               {variant === 'success' ? <CheckIcon size={18} /> : <SparklesIcon size={18} />}
@@ -120,14 +120,14 @@ export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold leading-snug">{toast.title}</p>
               {toast.description ? (
-                <p className="mt-0.5 text-xs text-[#9aa3c7]">{toast.description}</p>
+                <p className="mt-0.5 text-xs text-(--pg-text-muted)">{toast.description}</p>
               ) : null}
             </div>
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label={`Dismiss ${toast.title}`}
-              className="inline-flex min-h-[44px] min-w-[44px] -mr-2 items-center justify-center rounded-[10px] text-[#9aa3c7] hover:bg-white/10 hover:text-[#eef0ff] focus-visible:outline-2 focus-visible:outline-[#ffcf4a] cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] -mr-2 items-center justify-center rounded-[10px] text-(--pg-text-muted) hover:bg-(--pg-overlay)/10 hover:text-(--pg-text) focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring) cursor-pointer"
             >
               <CloseIcon size={16} />
             </button>

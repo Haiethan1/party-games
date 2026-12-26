@@ -58,10 +58,10 @@ export function StagingTray({
       className={[
         'flex flex-col justify-between gap-2 rounded-[16px] border p-3 transition-colors duration-150',
         stale
-          ? 'border-[#ff6b81]/60 bg-[#ff6b81]/10'
+          ? 'border-(--pg-danger)/60 bg-(--pg-danger)/10'
           : hasCards
-            ? 'border-[#7c5cff]/55 bg-[#1e233b]'
-            : 'border-white/12 bg-[#141726]/80',
+            ? 'border-(--pg-primary)/55 bg-(--pg-seat-surface)'
+            : 'border-(--pg-overlay)/12 bg-(--pg-inset)/80',
         className,
       ]
         .filter(Boolean)
@@ -70,10 +70,10 @@ export function StagingTray({
     >
       <div className="flex h-[28px] flex-nowrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="truncate whitespace-nowrap font-display text-base font-semibold text-[#eef0ff]">
+          <h3 className="truncate whitespace-nowrap font-display text-base font-semibold text-(--pg-text)">
             Staging tray
           </h3>
-          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-[#9aa3c7] tabular-nums">
+          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-(--pg-text-muted) tabular-nums">
             Board v{stateVersion}
           </span>
         </div>
@@ -90,7 +90,7 @@ export function StagingTray({
       </div>
 
       {!hasCards ? (
-        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-white/15 px-3 text-center text-xs sm:text-sm text-[#9aa3c7]">
+        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-(--pg-overlay)/15 px-3 text-center text-xs sm:text-sm text-(--pg-text-muted)">
           {emptyMessage}
         </div>
       ) : (
@@ -98,7 +98,7 @@ export function StagingTray({
           className={[
             'flex h-[90px] flex-nowrap items-center gap-2 overflow-x-auto overflow-y-hidden rounded-[12px] border p-2',
             stale
-              ? 'border-dashed border-[#ff6b81]/50 bg-[#141726]/70 opacity-75'
+              ? 'border-dashed border-(--pg-danger)/50 bg-(--pg-inset)/70 opacity-75'
               : 'border-transparent',
           ]
             .filter(Boolean)
@@ -112,12 +112,15 @@ export function StagingTray({
 
       <div className="flex h-[52px] items-center overflow-hidden">
         {stale ? (
-          <p role="status" className="line-clamp-3 text-xs font-medium leading-snug text-[#ff9ead]">
+          <p
+            role="status"
+            className="line-clamp-3 text-xs font-medium leading-snug text-(--pg-danger-text)"
+          >
             Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
             before submitting.
           </p>
         ) : statusMessage ? (
-          <p role="status" className="line-clamp-3 text-xs leading-snug text-[#9aa3c7]">
+          <p role="status" className="line-clamp-3 text-xs leading-snug text-(--pg-text-muted)">
             {statusMessage}
           </p>
         ) : null}

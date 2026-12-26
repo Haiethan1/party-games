@@ -44,29 +44,31 @@ export function GameOverScreen({
   return (
     <div className="flex flex-col gap-4 pg-animate-fade-in">
       <Panel variant="elevated" className="flex flex-col items-center gap-3 text-center py-6">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#ffcf4a]/15 border border-[#ffcf4a]/40 text-[#ffcf4a]">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-(--pg-accent)/15 border border-(--pg-accent)/40 text-(--pg-accent-text)">
           <TrophyIcon size={28} />
         </div>
         <Badge variant="accent">Game Over</Badge>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#eef0ff]">{headline}</h1>
-        <p className="text-sm text-[#9aa3c7]">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text)">{headline}</h1>
+        <p className="text-sm text-(--pg-text-muted)">
           Completed {view.rounds} rounds in room {room.code}
         </p>
       </Panel>
 
       <Panel className="flex flex-col gap-3">
-        <h2 className="font-display text-lg font-semibold text-[#eef0ff]">Final Standings</h2>
+        <h2 className="font-display text-lg font-semibold text-(--pg-text)">Final Standings</h2>
         <ol className="flex flex-col gap-2.5" data-testid="final-standings">
           {standings.map((player, index) => (
             <li
               key={player.id}
-              className="flex items-center justify-between gap-3 rounded-[14px] bg-[#141726]/80 border border-white/10 px-3 py-2.5"
+              className="flex items-center justify-between gap-3 rounded-[14px] bg-(--pg-inset)/80 border border-(--pg-overlay)/10 px-3 py-2.5"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span
                   className={[
                     'flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold',
-                    index === 0 ? 'bg-[#ffcf4a] text-[#12141f]' : 'bg-[#242a45] text-[#eef0ff]',
+                    index === 0
+                      ? 'bg-(--pg-accent) text-(--pg-on-accent)'
+                      : 'bg-(--pg-surface-2) text-(--pg-text)',
                   ].join(' ')}
                 >
                   #{index + 1}
@@ -79,7 +81,7 @@ export function GameOverScreen({
                   className="border-transparent bg-transparent px-0 py-0"
                 />
               </div>
-              <span className="font-display text-lg font-bold text-[#ffcf4a] tabular-nums shrink-0">
+              <span className="font-display text-lg font-bold text-(--pg-accent-text) tabular-nums shrink-0">
                 {player.score} {player.score === 1 ? 'win' : 'wins'}
               </span>
             </li>
