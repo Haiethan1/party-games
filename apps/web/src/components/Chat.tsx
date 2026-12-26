@@ -55,7 +55,8 @@ export function ChatProvider({
   const panelRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const session = useRef(0);
-  const sending = useRef(false);
+  const sending = useRef<number | null>(null);
+  const roomSession = useRef(0);
   const identity = useRef({ socket, code: room?.code, enabled });
   if (
     identity.current.socket !== socket ||
@@ -64,6 +65,7 @@ export function ChatProvider({
   ) {
     identity.current = { socket, code: room?.code, enabled };
     session.current++;
+    roomSession.current++;
   }
   const current = useRef({ open, muted, playerId });
   current.current = { open, muted, playerId };
@@ -123,13 +125,15 @@ export function ChatProvider({
     return () => window.removeEventListener('keydown', close, true);
   }, [open]);
   const send = async (value: string, preset = false) => {
-    if (!value.trim() || sending.current) return;
+    const sendRoom = roomSession.current;
+    if (!value.trim() || sending.current === sendRoom) return;
     const sendSession = session.current;
-    sending.current = true;
+    sending.current = sendRoom;
     const ack = await emitAck(socket, 'chat:send', { text: value }).finally(() => {
-      sending.current = false;
+      if (sending.current === sendRoom) sending.current = null;
     });
     // Sent text is cleared even if the panel was closed meanwhile, so it is not sent twice.
+    if (roomSession.current !== sendRoom) return;
     if (ack.ok && !preset) setText((currentText) => (currentText === value ? '' : currentText));
     if (session.current !== sendSession) return;
     if (!ack.ok) setError(formatServerError(ack.error));
@@ -175,8 +179,28 @@ export function ChatProvider({
                 tabIndex={-1}
                 className="fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[60vh] overflow-y-auto flex-col gap-2 rounded-xl border border-(--pg-overlay)/20 bg-(--pg-surface-1) p-3 text-(--pg-text) shadow-xl"
               >
-                <div className="flex justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <strong>Room chat</strong>
+                  <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-(--pg-focus-ring)">
+                    <input
+                      type="checkbox"
+                      className="focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+                      checked={muted}
+                      onChange={(e) => {
+                        setMuted(e.target.checked);
+                        if (e.target.checked) {
+                          setUnread(false);
+                          setAnnouncement(null);
+                        }
+                        try {
+                          localStorage.setItem(muteKey, String(e.target.checked));
+                        } catch {
+                          /* Storage may be unavailable. */
+                        }
+                      }}
+                    />{' '}
+                    Mute chat
+                  </label>
                   <button
                     type="button"
                     aria-label="Close chat"
@@ -186,30 +210,10 @@ export function ChatProvider({
                     Close
                   </button>
                 </div>
-                <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-(--pg-focus-ring)">
-                  <input
-                    type="checkbox"
-                    className="focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                    checked={muted}
-                    onChange={(e) => {
-                      setMuted(e.target.checked);
-                      if (e.target.checked) {
-                        setUnread(false);
-                        setAnnouncement(null);
-                      }
-                      try {
-                        localStorage.setItem(muteKey, String(e.target.checked));
-                      } catch {
-                        /* Storage may be unavailable. */
-                      }
-                    }}
-                  />{' '}
-                  Mute chat
-                </label>
                 <ol
                   ref={listRef}
                   aria-label="Recent messages"
-                  className="min-h-12 max-h-32 shrink-0 overflow-y-auto break-words"
+                  className="min-h-0 max-h-32 overflow-y-auto break-words"
                 >
                   {!muted &&
                     messages.map((message) => (
@@ -243,9 +247,8 @@ export function ChatProvider({
                 >
                   <input
                     aria-label="Chat message"
-                    maxLength={100}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => setText([...e.target.value].slice(0, 100).join(''))}
                     className="min-h-[44px] min-w-0 flex-1 rounded bg-(--pg-overlay)/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
                   />
                   <button

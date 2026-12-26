@@ -277,3 +277,59 @@ it('ignores stale replies after reopening or leaving', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
   expect(screen.getByRole('region', { name: 'Room chat' })).toHaveFocus();
 });
+
+it('isolates pending sends and identical drafts across rooms', async () => {
+  const callbacks: Array<(response: { ok: true }) => void> = [];
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, cb) => callbacks.push(cb)),
+  } as unknown as Socket;
+  const room = {
+    code: 'ABCD',
+    gameId: 'thirteen',
+    host: 'p1',
+    started: false,
+    version: 0,
+    players: [],
+  };
+  const view = (code: string) => (
+    <ChatProvider socket={socket} room={{ ...room, code }} enabled>
+      <ChatButton />
+    </ChatProvider>
+  );
+  const rendered = render(view('ABCD'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), {
+    target: { value: 'Same' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  rendered.rerender(view('EFGH'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  const input = screen.getByRole('textbox', { name: 'Chat message' });
+  fireEvent.change(input, { target: { value: 'Same' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(socket.emit).toHaveBeenCalledTimes(2);
+  await act(async () => callbacks[0]?.({ ok: true }));
+  expect(input).toHaveValue('Same');
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(socket.emit).toHaveBeenCalledTimes(2);
+  await act(async () => callbacks[1]?.({ ok: true }));
+  expect(input).toHaveValue('');
+});
+
+it('limits drafts to 100 Unicode code points', () => {
+  const socket = { on: vi.fn(), off: vi.fn() } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  const input = screen.getByRole('textbox', { name: 'Chat message' });
+  fireEvent.change(input, { target: { value: '😀'.repeat(100) } });
+  expect(input).toHaveValue('😀'.repeat(100));
+  expect(input).not.toHaveAttribute('maxlength', '100');
+  fireEvent.change(input, { target: { value: '😀'.repeat(101) } });
+  expect(input).toHaveValue('😀'.repeat(100));
+});

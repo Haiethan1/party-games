@@ -102,6 +102,47 @@ test('room chat reaches another player without moving the phone table', async ({
             rect.y + rect.height > box.y,
         ).toBe(false);
     }
+    await guest.getByRole('button', { name: 'Open chat' }).click();
+    for (let i = 0; i < 5; i++) {
+      await guest.getByLabel('Chat message').fill(`${i} ${'long message '.repeat(7)}`);
+      await guest.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(guest.getByLabel('Chat message')).toHaveValue('');
+    }
+    await chatButton.click();
+    await expect(host.getByLabel('Recent messages').locator('li')).toHaveCount(7);
+    const messageInput = host.getByLabel('Chat message');
+    const sendButton = host.getByRole('button', { name: 'Send', exact: true });
+    const error = host.getByRole('alert');
+    for (let i = 0; i < 10; i++) {
+      await messageInput.fill('Rate limit test');
+      await sendButton.click();
+      await expect
+        .poll(async () => (await error.count()) > 0 || (await messageInput.inputValue()) === '')
+        .toBe(true);
+      if (await error.count()) break;
+    }
+    await expect(error).toContainText('Too many requests');
+    for (const viewport of [
+      { width: 320, height: 700 },
+      { width: 375, height: 667 },
+      { width: 320, height: 568 },
+      { width: 390, height: 844 },
+    ]) {
+      await host.setViewportSize(viewport);
+      const panelBox = (await host.getByLabel('Room chat').boundingBox())!;
+      expect(intersects(panelBox, (await hand.boundingBox())!)).toBe(false);
+      for (const element of [sendButton, error]) {
+        const box = (await element.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(panelBox.x);
+        expect(box.y).toBeGreaterThanOrEqual(panelBox.y);
+        expect(box.x + box.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      }
+    }
   } finally {
     await hostContext.close();
     await guestContext.close();
