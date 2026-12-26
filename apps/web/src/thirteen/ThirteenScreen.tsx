@@ -376,7 +376,7 @@ export function ThirteenScreen({
           : rank !== undefined
             ? 'border-[#35c48b]/65 bg-[#35c48b]/18 text-[#86ecc2]'
             : passed
-              ? 'border-white/15 bg-[#141726]/65 text-[#9aa3c7] opacity-65'
+              ? 'border-white/15 bg-[#141726] text-[#cfd4f0]'
               : 'border-white/20 bg-[#0b2b18]/80 text-[#eef0ff]';
 
     const disconnectedClass = !connected ? 'border-dashed border-white/30 opacity-55' : '';

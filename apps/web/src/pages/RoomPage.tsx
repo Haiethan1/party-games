@@ -44,6 +44,7 @@ export function RoomPage() {
   const { socket, connected, everConnected } = useRoomSocket();
   const { toasts, pushToast, dismissToast } = useToasts();
 
+  const [announcement, setAnnouncement] = useState('');
   const [spectating, setSpectating] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
@@ -248,6 +249,7 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     prevViewRef.current = null;
+    setAnnouncement('');
     setRoomState(null);
     setGameView(null);
     setPlayerId(null);
@@ -273,6 +275,7 @@ export function RoomPage() {
       if (!info.started) {
         setGameView(null);
         prevViewRef.current = null;
+        setAnnouncement('');
         lastWinnerToastRef.current = null;
         setBumpedPlayerId(null);
         setPlayAgainError(null);
@@ -293,6 +296,7 @@ export function RoomPage() {
         names,
         spectatingRef.current ? null : playerIdRef.current,
       );
+      if (effects.announcement !== undefined) setAnnouncement(effects.announcement);
       if (effects.cues?.length) {
         playCues(effects.cues);
         setEffectsOverlay((previous) => ({ id: previous.id + 1, cues: effects.cues ?? [] }));
@@ -665,6 +669,9 @@ export function RoomPage() {
       ].join(' ')}
     >
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+      <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="game-announcer">
+        {announcement}
+      </div>
       <div
         key={effectsOverlay.id}
         aria-hidden="true"
