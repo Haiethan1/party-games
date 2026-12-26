@@ -292,6 +292,19 @@ describe('detectInstantWin', () => {
 });
 
 describe('enumerateLegalPlays', () => {
+  it('requires every requested card along with the existing required card', () => {
+    const hand: CardId[] = ['3S', '4S', '5S', '6S'];
+    const plays = enumerateLegalPlays(hand, null, DEFAULT_THIRTEEN_CONFIG, {
+      mustIncludeCard: '3S',
+      mustIncludeCards: ['5S', '6S'],
+      limit: 1,
+    });
+    expect(plays).toHaveLength(1);
+    expect(plays[0]!.cards.map((card) => card.id)).toEqual(['3S', '4S', '5S', '6S']);
+    expect(
+      enumerateLegalPlays(hand, null, DEFAULT_THIRTEEN_CONFIG, { mustIncludeCards: ['2H'] }),
+    ).toEqual([]);
+  });
   it('enumerates runs and respects MAX_LEGAL_ACTIONS cap without dropping singles/breakers', () => {
     const denseHand: CardId[] = [
       '3S',
