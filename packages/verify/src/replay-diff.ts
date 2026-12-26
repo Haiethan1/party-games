@@ -14,8 +14,9 @@ import { parseArgs } from 'node:util';
 import { createRng, SPECTATOR_ID, type GamePlugin, type SystemAction } from '@party-games/game-kit';
 
 type Action = { type: string };
-class HeadError extends Error {
+class PluginError extends Error {
   constructor(
+    readonly side: string,
     readonly field: string,
     readonly original: unknown,
   ) {
@@ -36,10 +37,11 @@ export type Difference = {
 
 function canonical(value: unknown): string {
   if (value === undefined) return 'undefined';
+  if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value !== null && typeof value === 'object') {
     return `{${Object.entries(value)
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
       .join(',')}}`;
   }
@@ -52,19 +54,22 @@ export function comparePlugins<S, A extends Action, V, C>(
   head: GamePlugin<S, A, V, C>,
   games: number,
 ): Difference[] {
-  head = new Proxy(head, {
-    get(target, key, receiver) {
-      const value: unknown = Reflect.get(target, key, receiver);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        try {
-          return Reflect.apply(value, target, args) as unknown;
-        } catch (error) {
-          throw new HeadError(String(key), error);
-        }
-      };
-    },
-  });
+  const wrap = (plugin: typeof head, side: string): typeof head =>
+    new Proxy(plugin, {
+      get(target, key, receiver) {
+        const value: unknown = Reflect.get(target, key, receiver);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          try {
+            return Reflect.apply(value, target, args) as unknown;
+          } catch (error) {
+            throw new PluginError(side, String(key), error);
+          }
+        };
+      },
+    });
+  base = wrap(base, 'base');
+  head = wrap(head, 'head');
   const groups = new Map<string, Difference & { seeds: Set<string> }>();
   const settings: Difference[] = [];
   for (const key of ['minPlayers', 'maxPlayers', 'turnTimeout', 'firstTurnExtraMs'] as const) {
@@ -116,7 +121,14 @@ export function comparePlugins<S, A extends Action, V, C>(
         const left = a as Record<string, unknown>;
         const right = b as Record<string, unknown>;
         for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-          compareView(left[key], right[key], `${field}.${players.includes(key) ? '*' : key}`);
+          const path = `${field}.${players.includes(key) ? '*' : key}`;
+          if (!(key in left) || !(key in right))
+            record(
+              path,
+              key in left ? left[key] : '[missing]',
+              key in right ? right[key] : '[missing]',
+            );
+          else compareView(left[key], right[key], path);
         }
       } else if (Array.isArray(a) && Array.isArray(b)) {
         if (a.length !== b.length) record(`${field}.length`, a.length, b.length);
@@ -124,16 +136,32 @@ export function comparePlugins<S, A extends Action, V, C>(
           compareView(a[i], b[i], `${field}[]`);
       } else record(field, a, b);
     };
-    let baseState = base.init(seed, undefined as C, [...players]);
+    let baseState: S;
     let headState: S;
+    const recordError = (
+      error: unknown,
+      selected?: { actor: string; action: A | SystemAction },
+    ): void => {
+      if (!(error instanceof PluginError)) throw error;
+      const detail = selected
+        ? { ...selected, error: String(error.original) }
+        : String(error.original);
+      record(
+        error.field,
+        error.side === 'base' ? detail : 'success',
+        error.side === 'head' ? detail : 'success',
+      );
+    };
     try {
+      baseState = base.init(seed, undefined as C, [...players]);
       headState = head.init(seed, undefined as C, [...players]);
     } catch (error) {
-      if (!(error instanceof HeadError)) throw error;
-      record('init', 'success', String(error.original));
+      recordError(error);
       continue;
     }
+    let selected: { actor: string; action: A | SystemAction } | undefined;
     for (step = 0; step <= 2000; step++) {
+      selected = undefined;
       try {
         const baseTerminal = base.isTerminal(baseState);
         const headTerminal = head.isTerminal(headState);
@@ -142,13 +170,25 @@ export function comparePlugins<S, A extends Action, V, C>(
           compareView(base.viewFor(baseState, player), head.viewFor(headState, player), 'viewFor');
         }
         const candidates: { actor: string; action: A | SystemAction }[] = [];
-        for (const player of players) {
+        for (const player of players)
+          compareView(
+            base.secretsOf(baseState, player),
+            head.secretsOf(headState, player),
+            'secretsOf',
+          );
+        for (const player of [...players, SPECTATOR_ID]) {
           const left = base.legalActions(baseState, player);
           const right = head.legalActions(headState, player);
           const leftSet = [...new Set(left.map(canonical))].sort();
           const rightSet = [...new Set(right.map(canonical))].sort();
-          if (canonical(leftSet) !== canonical(rightSet)) record('legalActions', leftSet, rightSet);
-          for (const action of left) candidates.push({ actor: player, action });
+          if (canonical(leftSet) !== canonical(rightSet))
+            record(
+              'legalActions',
+              left.filter((x) => !rightSet.includes(canonical(x))),
+              right.filter((x) => !leftSet.includes(canonical(x))),
+            );
+          if (player !== SPECTATOR_ID)
+            for (const action of left) candidates.push({ actor: player, action });
         }
         if (baseTerminal) {
           const a = base.settle(baseState);
@@ -172,19 +212,18 @@ export function comparePlugins<S, A extends Action, V, C>(
         // Uniform play almost never knocks anyone out, so odd games have one or two players who only pass.
         const quiet = g % 2 ? players.slice(0, g % 4 === 1 ? 1 : 2) : [];
         const pass = candidates.find((c) => quiet.includes(c.actor) && c.action.type === 'pass');
-        const selected = pass ?? rng.pick(candidates);
+        selected = candidates.find((c) => c.actor === 'system') ?? pass ?? rng.pick(candidates);
         const verdict = base.validate(baseState, selected.action, selected.actor, ctx);
         if (!verdict.ok) throw new Error(`Base rejected its legal action: ${verdict.reason}`);
         const headVerdict = head.validate(headState, selected.action, selected.actor, ctx);
         if (!headVerdict.ok) {
-          record('validate', verdict, headVerdict);
+          record('validate', { ...selected, verdict }, { ...selected, verdict: headVerdict });
           break;
         }
         baseState = base.apply(baseState, selected.action, selected.actor, ctx);
         headState = head.apply(headState, selected.action, selected.actor, ctx);
       } catch (error) {
-        if (!(error instanceof HeadError)) throw error;
-        record(error.field, 'success', String(error.original));
+        recordError(error, selected);
         break;
       }
     }
@@ -228,11 +267,22 @@ function display(value: unknown): string {
   return text.length > 180 ? `${text.slice(0, 177)}...` : text;
 }
 
-function report(differences: Difference[], games: number): string {
+export function report(differences: Difference[], games: number): string {
   const lines = ['### Seeded replay comparison', ''];
   for (const d of differences.slice(0, 100)) {
+    let left = display(d.base);
+    let right = display(d.head);
+    if (left === right && canonical(d.base) !== canonical(d.head)) {
+      const a = canonical(d.base);
+      const b = canonical(d.head);
+      let i = 0;
+      while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      const start = Math.max(0, i - 40);
+      left = display(a.slice(start, i + 100));
+      right = display(b.slice(start, i + 100));
+    }
     lines.push(
-      `- **${display(d.game)} / ${display(d.path)}**: ${d.games} games; seed ${display(d.seed)}, step ${d.step}: ${display(d.base)} → ${display(d.head)}`,
+      `- **${display(d.game)} / ${display(d.path)}**: ${d.games} games; seed ${display(d.seed)}, step ${d.step}: ${left} → ${right}`,
     );
   }
   if (differences.length > 100)
@@ -244,6 +294,30 @@ function report(differences: Difference[], games: number): string {
       : `IDENTICAL: no differences in ${games} games per game.`,
   );
   return `${lines.join('\n')}\n`;
+}
+
+export function comparePluginMaps<S, A extends Action, V, C>(
+  base: Map<string, GamePlugin<S, A, V, C>>,
+  head: Map<string, GamePlugin<S, A, V, C>>,
+  games: number,
+): Difference[] {
+  const differences: Difference[] = [];
+  for (const id of [...new Set([...base.keys(), ...head.keys()])].sort()) {
+    const a = base.get(id);
+    const b = head.get(id);
+    if (!a || !b)
+      differences.push({
+        game: id,
+        path: 'plugin',
+        games: 0,
+        seed: '-',
+        step: 0,
+        base: a ? 'present' : 'missing',
+        head: b ? 'present' : 'missing',
+      });
+    else differences.push(...comparePlugins(a, b, games));
+  }
+  return differences;
 }
 
 async function main(): Promise<number> {
@@ -285,22 +359,7 @@ async function main(): Promise<number> {
     });
     const base = await discover(tmp);
     const head = await discover(root);
-    const differences: Difference[] = [];
-    for (const id of [...new Set([...base.keys(), ...head.keys()])].sort()) {
-      const a = base.get(id);
-      const b = head.get(id);
-      if (!a || !b)
-        differences.push({
-          game: id,
-          path: 'plugin',
-          games: 0,
-          seed: '-',
-          step: 0,
-          base: a ? 'present' : 'missing',
-          head: b ? 'present' : 'missing',
-        });
-      else differences.push(...comparePlugins(a, b, Number(options.games)));
-    }
+    const differences = comparePluginMaps(base, head, Number(options.games));
     const output = report(differences, Number(options.games));
     if (options.ci && process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, output);
