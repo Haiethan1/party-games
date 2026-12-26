@@ -63,6 +63,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm guard --base "origin/${{ github.base_ref }}" --ci
 
+  # Replays seeded games on the base branch and the PR (packages/verify). Differences do not fail the job.
+  replay:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Replay games on base and head
+        shell: bash # pipefail, so a failed run is not hidden by tee
+        run: pnpm replay --base "origin/${{ github.base_ref }}" --ci | tee replay.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-diff
+          path: replay.md
+
   # Browser e2e (Playwright). Separate job so unit-test feedback stays fast.
   e2e:
     runs-on: ubuntu-latest
