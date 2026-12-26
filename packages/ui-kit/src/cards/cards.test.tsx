@@ -14,6 +14,26 @@ afterEach(() => {
 });
 
 describe('Card', () => {
+  it('keeps hint-disabled cards focusable and reorderable without selecting them', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'spades'), makeCard('5', 'spades')];
+    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    render(<Hand cards={cards} disabledIds={['4S']} onChange={onChange} onSelect={onSelect} />);
+    const first = screen.getByRole('button', { name: '3 of spades' });
+    const middle = screen.getByRole('button', { name: '4 of spades' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(middle).toHaveFocus();
+    expect(middle).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(middle);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(middle, { key: 'ArrowRight', shiftKey: true });
+    expect(onChange.mock.calls[0]![0].map((card: PlayingCard) => card.id)).toEqual([
+      '3S',
+      '5S',
+      '4S',
+    ]);
+  });
   it('renders accessible label, distinct suit shapes/colors, selected, disabled, and face-down states', () => {
     const onClick = vi.fn();
     const aceSpades = makeCard('A', 'spades');

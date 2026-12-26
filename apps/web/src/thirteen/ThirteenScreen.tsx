@@ -26,6 +26,7 @@ import {
 import {
   THIRTEEN_PLAYER_COUNT,
   evaluatePass,
+  evaluateHints,
   evaluatePlaySelection,
   formatComboName,
   getOpponentSeats,
@@ -34,6 +35,7 @@ import {
   reconcileHandOrder,
   toPlayingCards,
 } from './logic.js';
+import { getBeginnerHints, setBeginnerHints } from './hints.js';
 import {
   EMPTY_STAGING_STATE,
   clearStaging,
@@ -122,6 +124,7 @@ export function ThirteenScreen({
   stagingRef.current = staging;
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
+  const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
 
   const handKey = view.hand.join(',');
   // The server sends time left; counting from when it arrived avoids clock differences.
@@ -187,6 +190,10 @@ export function ThirteenScreen({
     [view, playerId, selectedIds],
   );
   const passEval = useMemo(() => evaluatePass(view, playerId), [view, playerId]);
+  const hints = useMemo(
+    () => (hintsEnabled && !spectating ? evaluateHints(view, playerId) : null),
+    [hintsEnabled, spectating, view, playerId],
+  );
 
   const lastPlayCards = useMemo(
     () => (view.lastPlay ? toPlayingCards(view.lastPlay.cards) : []),
@@ -723,6 +730,19 @@ export function ThirteenScreen({
                     {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
                     {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
                   </div>
+                  <button
+                    type="button"
+                    aria-label="Beginner hints"
+                    aria-pressed={hintsEnabled}
+                    onClick={() => {
+                      const next = !hintsEnabled;
+                      setHintsEnabled(next);
+                      setBeginnerHints(next);
+                    }}
+                    className={`min-h-[44px] w-[76px] shrink-0 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-[#ffcf4a] bg-[#ffcf4a] text-[#231d4f]' : 'border-white/30 text-white'}`}
+                  >
+                    Hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+                  </button>
                   {selectedIds.length > 0 ? (
                     <Button
                       size="sm"
@@ -738,6 +758,7 @@ export function ThirteenScreen({
                 <Hand
                   cards={handCards}
                   selectedIds={selectedIds}
+                  {...(hints ? { disabledIds: hints.disabledIds } : {})}
                   onSelect={(ids) => {
                     setNotice(null);
                     setSelectedIds(ids);
@@ -750,27 +771,42 @@ export function ThirteenScreen({
                 {/* Action Controls */}
                 <div className="flex flex-col gap-1">
                   <div className="grid grid-cols-3 gap-2">
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      disabled={!passEval.canPass || submitting}
-                      onClick={handlePass}
-                      className="max-sm:px-2 max-sm:text-xs"
-                    >
-                      Pass
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="md"
-                      disabled={!playEval.canPlay || submitting}
-                      loading={submitting}
-                      onClick={handlePlay}
-                      className="col-span-2 max-sm:px-2 max-sm:text-xs"
-                    >
-                      {playEval.combo
-                        ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
-                        : 'Play'}
-                    </Button>
+                    {hints?.recommendPass ? (
+                      <Button
+                        variant="primary"
+                        size="md"
+                        disabled={submitting}
+                        loading={submitting}
+                        onClick={handlePass}
+                        className="col-span-3 max-sm:px-2 max-sm:text-xs"
+                      >
+                        Pass — no legal play
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          disabled={!passEval.canPass || submitting}
+                          onClick={handlePass}
+                          className="max-sm:px-2 max-sm:text-xs"
+                        >
+                          Pass
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="md"
+                          disabled={!playEval.canPlay || submitting}
+                          loading={submitting}
+                          onClick={handlePlay}
+                          className="col-span-2 max-sm:px-2 max-sm:text-xs"
+                        >
+                          {playEval.combo
+                            ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
+                            : 'Play'}
+                        </Button>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex h-[44px] items-center justify-between gap-2">
@@ -782,12 +818,15 @@ export function ThirteenScreen({
                       >
                         {notice}
                       </p>
-                      {notice ? null : !playEval.canPlay && playEval.disabledReason ? (
+                      {notice ? null : hints?.recommendPass ||
+                        (!playEval.canPlay && playEval.disabledReason) ? (
                         <p
                           data-testid="play-disabled-reason"
                           className="line-clamp-2 text-xs leading-tight text-[#d5f5e3]/90"
                         >
-                          {playEval.disabledReason}
+                          {hints?.recommendPass
+                            ? 'Nothing in your hand can play, so pass'
+                            : playEval.disabledReason}
                         </p>
                       ) : (
                         <span className="truncate text-xs font-medium text-[#86ecc2]">
