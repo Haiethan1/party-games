@@ -44,14 +44,16 @@ export function ReportProblem() {
             onChange={(event) => setText(event.target.value)}
             className="min-h-[44px] rounded bg-(--pg-overlay)/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
           />
-          <button
-            type="submit"
-            disabled={sending}
-            className="min-h-[44px] min-w-[44px] self-start px-3 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-          >
-            Send
-          </button>
-          <p role="status">{status}</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={sending}
+              className="min-h-[44px] min-w-[44px] px-3 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+            >
+              Send
+            </button>
+            <p role="status">{status}</p>
+          </div>
         </form>
       )}
     </>
