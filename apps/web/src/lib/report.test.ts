@@ -99,12 +99,14 @@ it('resends a report that was never answered, then drops it once answered', asyn
   const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) => {
     if (answer) ack({ ok: true });
   });
-  setReportSocket({ connected: true, emit } as unknown as Socket);
+  const socket = { connected: true, id: 'first', emit };
+  setReportSocket(socket as unknown as Socket);
   flushReports();
   vi.useFakeTimers();
   vi.setSystemTime(Date.now() + 120_000);
   report('premove', 'dead-link');
   answer = true;
+  socket.id = 'second';
   emit.mockClear();
   flushReports();
   expect(emit).toHaveBeenCalledWith(
@@ -117,6 +119,45 @@ it('resends a report that was never answered, then drops it once answered', asyn
   expect(emit).not.toHaveBeenCalled();
   vi.useRealTimers();
   setReportSocket(undefined);
+});
+
+it('does not resend a report while waiting for an answer on the same connection', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.now() + 120_000);
+  let answer: (value: unknown) => void = () => {};
+  const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) => {
+    answer = ack;
+  });
+  setReportSocket({ connected: true, id: 'first', emit } as unknown as Socket);
+  report('premove', 'slow-answer');
+  flushReports();
+  flushReports();
+  expect(emit).toHaveBeenCalledTimes(1);
+  answer({ ok: true });
+  flushReports();
+  expect(emit).toHaveBeenCalledTimes(1);
+  setReportSocket(undefined);
+  vi.useRealTimers();
+});
+
+it('resends an unanswered report when the same socket reconnects', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.now() + 120_000);
+  let answer: (value: unknown) => void = () => {};
+  const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) => {
+    answer = ack;
+  });
+  const socket = { connected: true, id: 'first', emit };
+  setReportSocket(socket as unknown as Socket);
+  report('premove', 'reconnected');
+  socket.id = 'second';
+  flushReports();
+  expect(emit).toHaveBeenCalledTimes(2);
+  answer({ ok: true });
+  flushReports();
+  expect(emit).toHaveBeenCalledTimes(2);
+  setReportSocket(undefined);
+  vi.useRealTimers();
 });
 
 it('caps each kind per minute without silencing the others', () => {
