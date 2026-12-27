@@ -95,6 +95,42 @@ describe('Challenge24Screen', () => {
     });
   });
 
+  it('ignores game shortcuts originating in the chat panel', () => {
+    render(
+      <>
+        <section aria-label="Room chat" tabIndex={-1}>
+          <button>Chat control</button>
+        </section>
+        <Challenge24Screen
+          room={{
+            code: 'ABCD',
+            gameId: 'challenge24',
+            host: 'p1',
+            started: true,
+            version: 2,
+            players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+          }}
+          playerId="p1"
+          view={{
+            players: ['p1'],
+            round: 1,
+            rounds: 10,
+            hand: [6, 4, 1, 1],
+            wins: { p1: 0 },
+            pool: 2,
+            over: false,
+          }}
+          version={2}
+          bumpedPlayerId={null}
+          onSubmitAnswer={vi.fn()}
+        />
+      </>,
+    );
+    fireEvent.click(screen.getByTestId('number-tile-0'));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Chat control' }), { key: 'Backspace' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6');
+  });
+
   it('preserves an in-progress expression across re-emitted equal views and resets on a new round', () => {
     const onSubmitAnswer = vi.fn(async () => ({ ok: true }));
     const baseRoom = {

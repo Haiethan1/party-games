@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { ChatAvailableContext, ChatButton } from './Chat.js';
+import { useContext, useState } from 'react';
 import { applyTheme, loadTheme, saveTheme, themes, type Theme } from '../lib/settings.js';
 import { Link } from 'react-router-dom';
 import { SparklesIcon } from '@party-games/ui-kit';
@@ -42,6 +43,7 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
     </label>
   );
   const [muted, setMutedState] = useState(getMuted);
+  const chatAvailable = useContext(ChatAvailableContext);
   if (compact) {
     return (
       <header className="flex shrink-0 items-center justify-between gap-2">
@@ -50,7 +52,9 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
           className={`inline-flex min-h-[44px] items-center gap-2 px-1.5 -ml-1.5 font-display text-lg font-bold tracking-tight text-(--pg-text) ${LINK_FOCUS_CLASSES}`}
         >
           <SparklesIcon size={18} className="shrink-0 text-(--pg-accent-text)" />
-          <span className="max-[359px]:sr-only">Party Games</span>
+          <span className={chatAvailable ? 'max-[399px]:sr-only' : 'max-[359px]:sr-only'}>
+            Party Games
+          </span>
         </Link>
         {picker}
         <button
@@ -65,6 +69,7 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
         >
           <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
         </button>
+        <ChatButton />
       </header>
     );
   }
