@@ -1,0 +1,18 @@
+{
+  "name": "@party-games/platform",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@party-games/game-kit": "workspace:*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@party-games/challenge24": "workspace:*",
+    "@types/pg": "^8.23.1"
+  }
+}

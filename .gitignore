@@ -1,4 +1,17 @@
 node_modules
+.vitest/
 dist
 .env
+deploy/k8s/**/.env.secret
 *.log
+apps/web/e2e/screenshots
+playwright-report
+apps/web/playwright-report
+apps/web/test-results
+test-results
+reports/
+coverage/
+.stryker-tmp/
+stryker-setup-*.js
+*.local.md
+.claude/settings.local.json

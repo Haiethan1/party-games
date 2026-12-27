@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: server-config
+data:
+  # Must match the Ingress host (and scheme/port) used to reach the web app.
+  ALLOWED_ORIGINS: https://party-games.TAILNET.ts.net,http://party-games.TAILNET.ts.net

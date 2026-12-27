@@ -1,0 +1,53 @@
+{
+  "name": "develop",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/develop"],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [],
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": true,
+        "required_status_checks": [
+          {
+            "context": "build-and-test",
+            "integration_id": 15368
+          },
+          {
+            "context": "branch-and-commit-names",
+            "integration_id": 15368
+          },
+          {
+            "context": "linked-issue",
+            "integration_id": 15368
+          },
+          {
+            "context": "e2e",
+            "integration_id": 15368
+          },
+          {
+            "context": "test-guard",
+            "integration_id": 15368
+          },
+          {
+            "context": "images",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ]
+}

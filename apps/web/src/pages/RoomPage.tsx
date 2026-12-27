@@ -1,0 +1,873 @@
+import { ChatProvider } from '../components/Chat.js';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
+import {
+  Badge,
+  Button,
+  ConnectionBanner,
+  Panel,
+  SpinnerIcon,
+  TextField,
+  ToastViewport,
+  useToasts,
+} from '@party-games/ui-kit';
+import { AppHeader } from '../components/AppHeader.js';
+import { LobbyView } from '../components/LobbyView.js';
+import { useRoomSocket } from '../lib/RoomSocketContext.js';
+import { emitAck, formatServerError } from '../lib/socket.js';
+import {
+  clearSeat,
+  getClientId,
+  isWatching,
+  loadSeat,
+  loadSeats,
+  saveSeat,
+  setWatching,
+} from '../lib/storage.js';
+import { useWakeLock } from '../lib/useWakeLock.js';
+import { getGameForView } from '../games/registry.js';
+import type { GameAction, GameView, GameViewPayload } from '../games/types.js';
+import type { Cue } from '../games/types.js';
+import { playCues } from '../lib/sound.js';
+
+const MAX_NAME_LENGTH = 24;
+const CONNECT_TIMEOUT_MS = 8000;
+const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connection and try again.';
+const MAX_RECONNECT_RETRIES = 3;
+const RECONNECT_RETRY_BASE_MS = 1000;
+
+/** Room route handling seat reconnect, join-by-link prompt, lobby, gameplay, and game-over. */
+export function RoomPage() {
+  const { code: rawCode } = useParams<{ code: string }>();
+  const navigate = useNavigate();
+  const roomCode = (rawCode ?? '').trim().toUpperCase();
+  const { socket, connected, everConnected } = useRoomSocket();
+  const { toasts, pushToast, dismissToast } = useToasts();
+
+  const [announcement, setAnnouncement] = useState('');
+  const [spectating, setSpectating] = useState(false);
+  const [playerId, setPlayerId] = useState<string | null>(null);
+  const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
+  const [gameView, setGameView] = useState<GameViewPayload | null>(null);
+  const [bumpedPlayerId, setBumpedPlayerId] = useState<string | null>(null);
+
+  const [resolvingSeat, setResolvingSeat] = useState(true);
+  const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
+  const [joinName, setJoinName] = useState<string>(() => loadSeats()[0]?.name ?? '');
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [reconnectError, setReconnectError] = useState<string | null>(null);
+  const [reconnectingSeat, setReconnectingSeat] = useState(false);
+  const [reconnectRetryCount, setReconnectRetryCount] = useState(0);
+
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [botBusy, setBotBusy] = useState(false);
+  const [botError, setBotError] = useState<string | null>(null);
+  const [seatBusy, setSeatBusy] = useState(false);
+  const [seatError, setSeatError] = useState<string | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [playingAgain, setPlayingAgain] = useState(false);
+  const [playAgainError, setPlayAgainError] = useState<string | null>(null);
+
+  const roomStateRef = useRef<LobbyInfo | null>(null);
+  roomStateRef.current = roomState;
+
+  const playerIdRef = useRef<string | null>(null);
+  playerIdRef.current = playerId;
+  const spectatingRef = useRef(spectating);
+  spectatingRef.current = spectating;
+  const [effectsOverlay, setEffectsOverlay] = useState<{ id: number; cues: Cue[] }>({
+    id: 0,
+    cues: [],
+  });
+
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+
+  const resolvingSeatRef = useRef(resolvingSeat);
+  resolvingSeatRef.current = resolvingSeat;
+
+  const prevViewRef = useRef<GameView | null>(null);
+
+  const bumpTimerRef = useRef<number | null>(null);
+  const connectTimerRef = useRef<number | null>(null);
+  const reconnectRetryTimerRef = useRef<number | null>(null);
+  const reconnectSeqRef = useRef(0);
+  const lastWinnerToastRef = useRef<string | null>(null);
+
+  const clearConnectTimer = useCallback(() => {
+    if (connectTimerRef.current !== null) {
+      window.clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = null;
+    }
+  }, []);
+
+  const clearReconnectRetryTimer = useCallback(() => {
+    if (reconnectRetryTimerRef.current !== null) {
+      window.clearTimeout(reconnectRetryTimerRef.current);
+      reconnectRetryTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleConnectTimeout = useCallback(() => {
+    clearConnectTimer();
+    connectTimerRef.current = window.setTimeout(() => {
+      connectTimerRef.current = null;
+      if (!roomStateRef.current && resolvingSeatRef.current) {
+        setConnectError(CONNECT_ERROR_MESSAGE);
+        resolvingSeatRef.current = false;
+        setResolvingSeat(false);
+      }
+    }, CONNECT_TIMEOUT_MS);
+  }, [clearConnectTimer]);
+
+  const attemptReconnect = useCallback(
+    async (retryIndex = 0) => {
+      clearReconnectRetryTimer();
+      const seq = ++reconnectSeqRef.current;
+
+      if (!roomCode) {
+        setResolvingSeat(false);
+        setNeedsJoinPrompt(true);
+        return;
+      }
+
+      const retryLater = () => {
+        setReconnectRetryCount(retryIndex);
+        const delayMs = RECONNECT_RETRY_BASE_MS * 2 ** retryIndex;
+        reconnectRetryTimerRef.current = window.setTimeout(() => {
+          reconnectRetryTimerRef.current = null;
+          if (seq !== reconnectSeqRef.current) {
+            return;
+          }
+          void attemptReconnect(retryIndex + 1);
+        }, delayMs);
+      };
+
+      if (isWatching(roomCode)) {
+        setReconnectingSeat(true);
+        const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
+          code: roomCode,
+          password: window.location.hash.slice(1),
+          clientId: getClientId(),
+        });
+        if (seq !== reconnectSeqRef.current) return;
+        setReconnectingSeat(false);
+        setResolvingSeat(false);
+        if (ack.ok) {
+          setSpectating(true);
+          setNeedsJoinPrompt(false);
+          setJoinError(null);
+          setReconnectError(null);
+          setReconnectRetryCount(0);
+        } else if (
+          ['rate-limited', 'timeout'].includes(ack.error.code) &&
+          retryIndex < MAX_RECONNECT_RETRIES
+        ) {
+          // Passing trouble: stay a spectator and ask again.
+          const message = formatServerError(ack.error);
+          if (roomStateRef.current) setReconnectError(message);
+          else setJoinError(message);
+          retryLater();
+        } else {
+          setWatching(roomCode, false);
+          setSpectating(false);
+          setReconnectError(null);
+          setReconnectRetryCount(0);
+          setRoomState(null);
+          setGameView(null);
+          setNeedsJoinPrompt(true);
+          setJoinError(formatServerError(ack.error));
+        }
+        return;
+      }
+      const stored = loadSeat(roomCode);
+      if (!stored) {
+        setResolvingSeat(false);
+        setNeedsJoinPrompt(true);
+        return;
+      }
+
+      setReconnectingSeat(true);
+      const ack = await emitAck<{ code: string; playerId: string }>(socket, 'room:reconnect', {
+        seatToken: stored.seatToken,
+      });
+
+      if (seq !== reconnectSeqRef.current) {
+        return;
+      }
+
+      setReconnectingSeat(false);
+      setResolvingSeat(false);
+
+      if (ack.ok) {
+        setPlayerId(ack.playerId);
+        setNeedsJoinPrompt(false);
+        setJoinError(null);
+        setReconnectError(null);
+        setReconnectRetryCount(0);
+        return;
+      }
+
+      if (ack.error.code === 'invalid-token') {
+        clearSeat(roomCode);
+        setPlayerId(null);
+        setRoomState(null);
+        setGameView(null);
+        setJoinError(null);
+        setReconnectError(null);
+        setReconnectRetryCount(0);
+        // Kicked while offline and swept room both end up here; the wording must fit either.
+        void navigateRef.current('/', {
+          replace: true,
+          state: { notice: 'That room has closed, or you are no longer in it.' },
+        });
+        return;
+      }
+
+      const errorMessage = formatServerError(ack.error);
+      if (roomStateRef.current !== null || playerIdRef.current !== null) {
+        setReconnectError(errorMessage);
+      } else {
+        setJoinError(errorMessage);
+      }
+
+      if (retryIndex < MAX_RECONNECT_RETRIES) {
+        retryLater();
+      } else {
+        setReconnectRetryCount(MAX_RECONNECT_RETRIES);
+      }
+    },
+    [clearReconnectRetryTimer, roomCode, socket],
+  );
+
+  // Listen to room:state and game:view updates for this room.
+  useEffect(() => {
+    clearReconnectRetryTimer();
+    reconnectSeqRef.current += 1;
+    prevViewRef.current = null;
+    setAnnouncement('');
+    setRoomState(null);
+    setGameView(null);
+    setPlayerId(null);
+    setSpectating(false);
+    resolvingSeatRef.current = true;
+    setResolvingSeat(true);
+    setNeedsJoinPrompt(false);
+    setConnectError(null);
+    setJoinError(null);
+    setReconnectError(null);
+    setReconnectingSeat(false);
+    setReconnectRetryCount(0);
+    setStartError(null);
+    setBotError(null);
+    setSeatError(null);
+    setSettingsError(null);
+    setPlayAgainError(null);
+
+    const onRoomState = (info: LobbyInfo) => {
+      if (info.code !== roomCode) {
+        return;
+      }
+      if (!info.started) {
+        setGameView(null);
+        prevViewRef.current = null;
+        setAnnouncement('');
+        lastWinnerToastRef.current = null;
+        setBumpedPlayerId(null);
+        setPlayAgainError(null);
+      } else {
+        setSeatError(null);
+        setSettingsError(null);
+      }
+      setRoomState(info);
+    };
+
+    const onGameView = (payload: GameViewPayload) => {
+      const game = getGameForView(payload.view);
+      const previous = prevViewRef.current;
+      const names = new Map((roomStateRef.current?.players ?? []).map((p) => [p.id, p.name]));
+      const effects = game.room.update(
+        previous && game.room.isView(previous) ? previous : null,
+        payload.view,
+        names,
+        spectatingRef.current ? null : playerIdRef.current,
+      );
+      if (effects.announcement !== undefined) setAnnouncement(effects.announcement);
+      if (effects.cues?.length) {
+        playCues(effects.cues);
+        setEffectsOverlay((previous) => ({ id: previous.id + 1, cues: effects.cues ?? [] }));
+      }
+      for (const toast of effects.toasts ?? []) pushToast(toast);
+      if (effects.winner) {
+        if (lastWinnerToastRef.current) dismissToast(lastWinnerToastRef.current);
+        if (effects.winner.toast) lastWinnerToastRef.current = pushToast(effects.winner.toast);
+        setBumpedPlayerId(effects.winner.playerId);
+        if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
+        bumpTimerRef.current = window.setTimeout(() => setBumpedPlayerId(null), 600);
+      }
+      prevViewRef.current = payload.view;
+      setGameView(payload);
+    };
+
+    const onConnect = () => {
+      clearConnectTimer();
+      setConnectError(null);
+      setReconnectError(null);
+      if (!roomStateRef.current && !playerIdRef.current) {
+        resolvingSeatRef.current = true;
+        setResolvingSeat(true);
+      }
+      void attemptReconnect(0);
+    };
+
+    const onDisconnect = () => {
+      clearReconnectRetryTimer();
+      reconnectSeqRef.current += 1;
+      setReconnectingSeat(false);
+    };
+
+    const onConnectError = () => {
+      if (roomStateRef.current || !resolvingSeatRef.current) {
+        return;
+      }
+      clearConnectTimer();
+      setConnectError(CONNECT_ERROR_MESSAGE);
+      resolvingSeatRef.current = false;
+      setResolvingSeat(false);
+    };
+
+    // The host kicked this player, or they left from another tab.
+    const onRoomLeft = (info: { code: string; reason?: string }) => {
+      if (info.code !== roomCode) return;
+      clearSeat(roomCode);
+      setWatching(roomCode, false);
+      void navigateRef.current('/', {
+        replace: true,
+        state:
+          info.reason === 'kicked'
+            ? { notice: 'You were removed by the host.' }
+            : info.reason === 'closed'
+              ? { notice: 'That room has closed.' }
+              : null,
+      });
+    };
+
+    socket.on('room:left', onRoomLeft);
+    socket.on('room:state', onRoomState);
+    socket.on('game:view', onGameView);
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+
+    if (socket.connected) {
+      clearConnectTimer();
+      void attemptReconnect(0);
+    } else {
+      scheduleConnectTimeout();
+    }
+
+    return () => {
+      clearConnectTimer();
+      clearReconnectRetryTimer();
+      reconnectSeqRef.current += 1;
+      socket.off('room:left', onRoomLeft);
+      socket.off('room:state', onRoomState);
+      socket.off('game:view', onGameView);
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
+      if (bumpTimerRef.current !== null) {
+        window.clearTimeout(bumpTimerRef.current);
+      }
+    };
+  }, [
+    attemptReconnect,
+    clearConnectTimer,
+    clearReconnectRetryTimer,
+    dismissToast,
+    pushToast,
+    roomCode,
+    scheduleConnectTimeout,
+    socket,
+  ]);
+
+  const handleRetryConnect = () => {
+    setConnectError(null);
+    setJoinError(null);
+    resolvingSeatRef.current = true;
+    setResolvingSeat(true);
+    if (socket.connected) {
+      clearConnectTimer();
+      void attemptReconnect(0);
+      return;
+    }
+    scheduleConnectTimeout();
+    socket.connect();
+  };
+
+  const handleRetryReconnect = () => {
+    setReconnectRetryCount(0);
+    if (socket.connected) {
+      void attemptReconnect(0);
+      return;
+    }
+    socket.connect();
+  };
+
+  const handleJoinSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = joinName.trim();
+    if (trimmed.length < 1 || trimmed.length > MAX_NAME_LENGTH) {
+      setJoinError(`Enter a name (1-${MAX_NAME_LENGTH} characters).`);
+      return;
+    }
+    setJoinError(null);
+    setJoining(true);
+    const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
+      socket,
+      'room:join',
+      // A private room's password rides in the link's #fragment, which never reaches a server log.
+      {
+        code: roomCode,
+        name: trimmed,
+        password: window.location.hash.slice(1),
+        clientId: getClientId(),
+      },
+    );
+    setJoining(false);
+
+    if (!ack.ok) {
+      setJoinError(formatServerError(ack.error));
+      return;
+    }
+
+    setSpectating(false);
+    saveSeat({ seatToken: ack.seatToken, code: ack.code, name: trimmed });
+    setPlayerId(ack.playerId);
+    setNeedsJoinPrompt(false);
+  };
+
+  const handleWatch = async () => {
+    setJoinError(null);
+    setJoining(true);
+    const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
+      code: roomCode,
+      password: window.location.hash.slice(1),
+      clientId: getClientId(),
+    });
+    setJoining(false);
+    if (!ack.ok) {
+      setJoinError(formatServerError(ack.error));
+      return;
+    }
+    setWatching(roomCode, true);
+    setSpectating(true);
+    setNeedsJoinPrompt(false);
+  };
+
+  const handleStartGame = async () => {
+    setStartError(null);
+    setStarting(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:start', {});
+    setStarting(false);
+    if (!ack.ok) {
+      setStartError(formatServerError(ack.error));
+    }
+  };
+
+  const handleAddBot = async () => {
+    setBotError(null);
+    setBotBusy(true);
+    const ack = await emitAck<{ bot: LobbyPlayerInfo }>(socket, 'room:addBot', {});
+    setBotBusy(false);
+    if (!ack.ok) {
+      setBotError(formatServerError(ack.error));
+    }
+  };
+
+  const handleRemoveBot = async (botPlayerId: string) => {
+    setBotError(null);
+    setBotBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:removeBot', { botPlayerId });
+    setBotBusy(false);
+    if (!ack.ok) {
+      setBotError(formatServerError(ack.error));
+    }
+  };
+
+  const handleKick = async (targetId: string) => {
+    setBotError(null);
+    setBotBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:kick', { playerId: targetId });
+    setBotBusy(false);
+    if (!ack.ok) {
+      setBotError(formatServerError(ack.error));
+    }
+  };
+
+  const handleShuffleSeats = async () => {
+    setSeatError(null);
+    setSeatBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:shuffleSeats', {});
+    setSeatBusy(false);
+    if (!ack.ok) {
+      setSeatError(formatServerError(ack.error));
+    }
+  };
+
+  const handleMoveSeat = async (targetPlayerId: string, offset: -1 | 1) => {
+    setSeatError(null);
+    setSeatBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:moveSeat', {
+      playerId: targetPlayerId,
+      offset,
+    });
+    setSeatBusy(false);
+    if (!ack.ok) {
+      setSeatError(formatServerError(ack.error));
+    }
+  };
+
+  const handleUpdateSettings = async (settings: {
+    config?: Record<string, unknown>;
+    turnSeconds?: number;
+  }) => {
+    setSettingsError(null);
+    setSettingsBusy(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:settings', settings);
+    setSettingsBusy(false);
+    if (!ack.ok) {
+      setSettingsError(formatServerError(ack.error));
+    }
+  };
+
+  const handlePlayAgain = async () => {
+    setPlayAgainError(null);
+    setPlayingAgain(true);
+    const ack = await emitAck<Record<string, never>>(socket, 'room:playAgain', {});
+    setPlayingAgain(false);
+    if (!ack.ok) {
+      setPlayAgainError(formatServerError(ack.error));
+    }
+  };
+
+  const submitGameAction = async (
+    action: GameAction,
+    expectedVersion: number,
+  ): Promise<{ ok: boolean; errorMessage?: string }> => {
+    const ack = await emitAck<{ version: number }>(socket, 'game:action', {
+      action,
+      expectedVersion,
+    });
+    if (!ack.ok) {
+      const msg = formatServerError(ack.error);
+      if (ack.error.code === 'rate-limited' || ack.error.code === 'stale') {
+        pushToast({ title: msg, variant: 'info' });
+      }
+      return { ok: false, errorMessage: msg };
+    }
+    return { ok: true };
+  };
+
+  const handleCancelGame = (skipping: boolean) => {
+    if (!skipping && !window.confirm('Cancel the game for everyone and go back to the lobby?'))
+      return;
+    void emitAck(socket, 'room:cancel', {}).then((ack) => {
+      if (!ack.ok) pushToast({ title: formatServerError(ack.error), variant: 'info' });
+    });
+  };
+
+  /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
+  const renderCancelBar = (room: LobbyInfo, compact = false) => {
+    const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
+    return (
+      <div
+        className={`flex flex-wrap items-center justify-end gap-2 text-sm ${compact ? '' : 'p-2'}`}
+      >
+        {gone.length > 0 ? (
+          <span role="status">
+            {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
+          </span>
+        ) : null}
+        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
+          {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
+        </Button>
+      </div>
+    );
+  };
+
+  const withCancelBar = (room: LobbyInfo, screen: ReactNode) => (
+    <>
+      {renderCancelBar(room)}
+      {screen}
+    </>
+  );
+
+  const handleLeave = () => {
+    clearReconnectRetryTimer();
+    reconnectSeqRef.current += 1;
+    // A spectator holds no seat; one saved here belongs to another tab.
+    if (!spectating) clearSeat(roomCode);
+    setWatching(roomCode, false);
+    socket.emit('room:leave', {}, () => {});
+    void navigate('/');
+  };
+
+  const renderStartedGame = (room: LobbyInfo, selfId: string, payload: GameViewPayload) => {
+    const game = getGameForView(payload.view);
+    const Screen = payload.view.over ? game.room.GameOver : game.room.Screen;
+    const screen = (
+      <Screen
+        room={room}
+        spectating={spectating}
+        playerId={selfId}
+        view={payload.view}
+        version={payload.version}
+        bumpedPlayerId={bumpedPlayerId}
+        onAction={submitGameAction}
+        onPlayAgain={() => void handlePlayAgain()}
+        playingAgain={playingAgain}
+        playAgainError={playAgainError}
+        onBackToHub={handleLeave}
+      />
+    );
+    return payload.view.over || spectating || isThirteenActive
+      ? screen
+      : withCancelBar(room, screen);
+  };
+
+  const showDisconnectBanner =
+    everConnected && !connected && (playerId !== null || roomState !== null);
+  const showReconnectRetryBanner =
+    !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
+  const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
+  const isWaiting = Boolean(roomState?.waiting?.some((p) => p.id === playerId));
+  const isWideActive = Boolean(
+    !isWaiting &&
+    roomState?.started &&
+    gameView &&
+    getGameForView(gameView.view).room.wide &&
+    !gameView.view.over,
+  );
+  useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
+
+  const inRoom = roomState !== null && (playerId !== null || spectating);
+  const isThirteenActive = inRoom && isWideActive && roomState.gameId === 'thirteen';
+
+  return (
+    <ChatProvider
+      socket={socket}
+      room={roomState}
+      playerId={playerId}
+      enabled={inRoom && !spectating && playerId !== null}
+    >
+      <main
+        className={[
+          'mx-auto flex w-full flex-col',
+          isThirteenActive
+            ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
+            : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
+          isWideActive ? 'max-w-5xl' : 'max-w-xl',
+        ].join(' ')}
+      >
+        <ToastViewport toasts={toasts} onDismiss={dismissToast} />
+        <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="game-announcer">
+          {announcement}
+        </div>
+        <div
+          key={effectsOverlay.id}
+          aria-hidden="true"
+          className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
+        >
+          {effectsOverlay.cues.map((cue) => (
+            <span key={cue} className={`pg-effect pg-effect-${cue}`}>
+              {cue === 'chop'
+                ? '🪓'
+                : cue === 'deal'
+                  ? '🎴🎴🎴'
+                  : cue === 'win'
+                    ? '✦ 🎉 ✦'
+                    : cue === 'turn'
+                      ? '✦'
+                      : cue === 'play'
+                        ? '✧'
+                        : '💨'}
+            </span>
+          ))}
+        </div>
+        <ConnectionBanner visible={showDisconnectBanner} />
+        <ConnectionBanner
+          visible={showReconnectRetryBanner}
+          variant="danger"
+          message={reconnectError ?? ''}
+          description={
+            reconnectingSeat
+              ? 'Rejoining room...'
+              : autoRetriesExhausted
+                ? 'Automatic retries paused. Tap Retry to rejoin.'
+                : `Retrying automatically (${reconnectRetryCount + 1}/${MAX_RECONNECT_RETRIES})...`
+          }
+          onRetry={handleRetryReconnect}
+          retryLabel="Retry"
+          retrying={reconnectingSeat}
+        />
+        {isThirteenActive && !spectating ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <AppHeader compact />
+            {renderCancelBar(roomState, true)}
+          </div>
+        ) : (
+          <AppHeader compact />
+        )}
+
+        {resolvingSeat && !inRoom ? (
+          <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
+            <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
+            <span className="text-sm font-medium text-(--pg-text-muted)">
+              Connecting to room {roomCode}...
+            </span>
+          </Panel>
+        ) : needsJoinPrompt && !inRoom ? (
+          <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
+            <div className="flex items-center justify-between gap-2">
+              <Badge variant="primary">Room {roomCode}</Badge>
+              <Button variant="ghost" size="sm" onClick={() => void navigate('/')}>
+                Back to Hub
+              </Button>
+            </div>
+            <div>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
+                Join Room
+              </h1>
+              <p className="mt-1 text-sm text-(--pg-text-muted)">
+                Enter your name to grab a seat in room {roomCode}.
+              </p>
+            </div>
+            <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
+              <TextField
+                label="Your name"
+                placeholder="e.g. Sam"
+                maxLength={MAX_NAME_LENGTH}
+                value={joinName}
+                error={joinError ?? undefined}
+                disabled={joining}
+                onChange={(e) => {
+                  setJoinName(e.target.value);
+                  if (joinError) {
+                    setJoinError(null);
+                  }
+                }}
+              />
+              <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
+                Join room
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                fullWidth
+                disabled={joining}
+                onClick={() => void handleWatch()}
+              >
+                Watch
+              </Button>
+            </form>
+          </Panel>
+        ) : roomState && inRoom ? (
+          spectating ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <Badge variant="primary">Spectating</Badge>
+                <Button variant="ghost" onClick={handleLeave}>
+                  Leave
+                </Button>
+              </div>
+              {!roomState.started ? (
+                <Panel className="flex flex-col gap-3">
+                  <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
+                  <ul aria-label="Players">
+                    {roomState.players.map((p) => (
+                      <li key={p.id}>{p.name}</li>
+                    ))}
+                  </ul>
+                </Panel>
+              ) : gameView ? (
+                renderStartedGame(roomState, '', gameView)
+              ) : (
+                <Panel>Loading match...</Panel>
+              )}
+            </>
+          ) : !roomState.started ? (
+            <LobbyView
+              room={roomState}
+              playerId={playerId!}
+              onStart={() => void handleStartGame()}
+              starting={starting}
+              startError={startError}
+              onAddBot={() => void handleAddBot()}
+              onRemoveBot={(id) => void handleRemoveBot(id)}
+              onKick={(id) => void handleKick(id)}
+              botBusy={botBusy}
+              botError={botError}
+              onShuffleSeats={() => void handleShuffleSeats()}
+              onMoveSeat={(id, offset) => void handleMoveSeat(id, offset)}
+              seatBusy={seatBusy}
+              seatError={seatError}
+              onUpdateSettings={(settings) => void handleUpdateSettings(settings)}
+              settingsBusy={settingsBusy}
+              settingsError={settingsError}
+              onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
+              onLeave={handleLeave}
+            />
+          ) : isWaiting ? (
+            <Panel variant="elevated" className="flex flex-col gap-4">
+              <Badge variant="primary">Room {roomCode}</Badge>
+              <h1 className="font-display text-2xl font-bold text-(--pg-text)">
+                Waiting for the next game
+              </h1>
+              <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
+              <p className="text-sm text-(--pg-text)">
+                Waiting: {roomState.waiting?.map((p) => p.name).join(', ')}
+              </p>
+              <Button variant="ghost" onClick={handleLeave}>
+                Leave
+              </Button>
+            </Panel>
+          ) : gameView ? (
+            renderStartedGame(roomState, playerId!, gameView)
+          ) : (
+            <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
+              <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
+              <span className="text-sm font-medium text-(--pg-text-muted)">Loading match...</span>
+            </Panel>
+          )
+        ) : (
+          <Panel variant="elevated" className="flex flex-col items-center gap-4 py-8 text-center">
+            <div role="alert" className="flex flex-col gap-1.5">
+              <h1 className="font-display text-xl font-bold text-(--pg-text)">Unable to connect</h1>
+              <p className="text-sm text-(--pg-danger-text-strong)">
+                {connectError ?? joinError ?? 'Could not connect to room.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button variant="primary" onClick={handleRetryConnect}>
+                Try again
+              </Button>
+              <Link
+                to="/"
+                className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-overlay)/15 bg-(--pg-surface-2) px-4 py-2.5 text-base font-semibold text-(--pg-text) shadow-sm transition-all duration-150 ease-out hover:bg-(--pg-surface-3) hover:border-(--pg-overlay)/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+              >
+                Back to hub
+              </Link>
+            </div>
+          </Panel>
+        )}
+      </main>
+    </ChatProvider>
+  );
+}

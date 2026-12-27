@@ -1,0 +1,18 @@
+{
+  "name": "@party-games/verify",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/analyze.ts",
+    "./contract": "./src/contract.ts",
+    "./contract-suite": "./src/contract.suite.ts"
+  },
+  "dependencies": {
+    "@party-games/game-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@party-games/challenge24": "workspace:*",
+    "@party-games/thirteen": "workspace:*"
+  }
+}

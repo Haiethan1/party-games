@@ -1,0 +1,23 @@
+{
+  "party-games": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/hooks/post-edit-format.mjs",
+            "timeout": 35
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ../scripts/hooks/stop-verify.mjs",
+        "timeout": 320
+      }
+    ]
+  }
+}

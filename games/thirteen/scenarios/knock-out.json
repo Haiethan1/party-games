@@ -1,0 +1,93 @@
+{
+  "topic": "knock-out",
+  "play": [
+    {
+      "name": "3 players knocked out when 1st empties hand before anyone else plays",
+      "hands": [
+        ["3S", "4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS", "AH"],
+        ["4C", "5C", "6C", "7C", "8C", "9C", "10C", "JC", "QC", "KC", "AC", "4D", "2H"],
+        ["3C", "3D", "5D", "6D", "7D", "8D", "9D", "10D", "JD", "QD", "KD", "AD", "2S"],
+        ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "10H", "JH", "QH", "KH", "2C", "2D"]
+      ],
+      "actions": [
+        {
+          "actor": "p1",
+          "type": "play",
+          "cards": ["3S", "4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS"]
+        },
+        { "actor": "p2", "type": "pass" },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "play", "cards": ["AH"] }
+      ],
+      "expectedOver": true,
+      "expectedKnockedOut": ["p2", "p3", "p4"],
+      "expectedRankings": ["p1", "p2", "p3", "p4"],
+      "expectedPayouts": [12, -4, -3, -5]
+    },
+    {
+      "name": "2 players knocked out ends game immediately; automatic 2nd pays nothing for held 2s",
+      "hands": [
+        ["3S", "4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS", "AH"],
+        ["4C", "5C", "6C", "7C", "8C", "9C", "10C", "JC", "QC", "KC", "AC", "4D", "2H"],
+        ["3C", "3D", "5D", "6D", "7D", "8D", "9D", "10D", "JD", "QD", "KD", "AD", "2S"],
+        ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "10H", "JH", "QH", "KH", "2C", "2D"]
+      ],
+      "actions": [
+        { "actor": "p1", "type": "play", "cards": ["3S"] },
+        { "actor": "p2", "type": "play", "cards": ["4C"] },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "play", "cards": ["AH"] },
+        { "actor": "p2", "type": "pass" },
+        {
+          "actor": "p1",
+          "type": "play",
+          "cards": ["4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS"]
+        }
+      ],
+      "expectedOver": true,
+      "expectedKnockedOut": ["p3", "p4"],
+      "expectedRankings": ["p1", "p2", "p3", "p4"],
+      "expectedPayouts": [8, 0, -3, -5]
+    },
+    {
+      "name": "1 player knocked out lets remaining 2 active players finish for 2nd and 3rd",
+      "hands": [
+        ["3S", "4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS", "AH"],
+        ["4C", "5C", "6C", "7C", "8C", "9C", "10C", "JC", "QC", "KC", "AC", "4D", "2H"],
+        ["3C", "3D", "5D", "6D", "7D", "8D", "9D", "10D", "JD", "QD", "KD", "AD", "2S"],
+        ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "10H", "JH", "QH", "KH", "2C", "2D"]
+      ],
+      "actions": [
+        { "actor": "p1", "type": "play", "cards": ["3S"] },
+        { "actor": "p2", "type": "play", "cards": ["4C"] },
+        { "actor": "p3", "type": "play", "cards": ["5D"] },
+        { "actor": "p4", "type": "pass" },
+        { "actor": "p1", "type": "play", "cards": ["AH"] },
+        { "actor": "p2", "type": "pass" },
+        { "actor": "p3", "type": "pass" },
+        {
+          "actor": "p1",
+          "type": "play",
+          "cards": ["4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS"]
+        },
+        { "actor": "p2", "type": "pass" },
+        { "actor": "p3", "type": "pass" },
+        {
+          "actor": "p2",
+          "type": "play",
+          "cards": ["5C", "6C", "7C", "8C", "9C", "10C", "JC", "QC", "KC", "AC"]
+        },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p2", "type": "play", "cards": ["4D"] },
+        { "actor": "p3", "type": "pass" },
+        { "actor": "p2", "type": "play", "cards": ["2H"] }
+      ],
+      "expectedOver": true,
+      "expectedKnockedOut": ["p4"],
+      "expectedRankings": ["p1", "p2", "p3", "p4"],
+      "expectedPayouts": [5, 2, -2, -5]
+    }
+  ]
+}

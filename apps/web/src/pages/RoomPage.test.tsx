@@ -1,0 +1,705 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSeat, saveSeat } from '../lib/storage.js';
+import { RoomPage } from './RoomPage.js';
+
+type Listener = (...args: unknown[]) => void;
+
+function createMockSocket() {
+  const listeners = new Map<string, Set<Listener>>();
+
+  return {
+    connected: false,
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    emit: vi.fn(),
+    on: vi.fn((event: string, fn: Listener) => {
+      let set = listeners.get(event);
+      if (!set) {
+        set = new Set();
+        listeners.set(event, set);
+      }
+      set.add(fn);
+    }),
+    off: vi.fn((event: string, fn: Listener) => {
+      listeners.get(event)?.delete(fn);
+    }),
+    trigger(event: string, ...args: unknown[]) {
+      for (const fn of listeners.get(event) ?? []) {
+        fn(...args);
+      }
+    },
+  };
+}
+
+let mockSocket = createMockSocket();
+
+vi.mock('../lib/RoomSocketContext.js', () => ({
+  useRoomSocket: () => ({
+    socket: mockSocket,
+    connected: mockSocket.connected,
+    everConnected: false,
+  }),
+}));
+
+function HubStub() {
+  const state = useLocation().state as { notice?: string } | null;
+  return (
+    <>
+      <div>Hub page</div>
+      <div data-testid="notice">{state?.notice}</div>
+    </>
+  );
+}
+
+function renderRoomPage() {
+  return render(
+    <MemoryRouter initialEntries={['/r/ABCD']}>
+      <Routes>
+        <Route path="/r/:code" element={<RoomPage />} />
+        <Route path="/" element={<HubStub />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  mockSocket = createMockSocket();
+  window.localStorage.clear();
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
+
+describe('RoomPage connection error handling', () => {
+  it('shows error state with Try again and Back to hub when socket never connects', () => {
+    renderRoomPage();
+
+    expect(screen.getByText('Connecting to room ABCD...')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(8000);
+    });
+
+    expect(screen.queryByText('Connecting to room ABCD...')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not connect/i);
+
+    const retryButton = screen.getByRole('button', { name: 'Try again' });
+    const backLink = screen.getByRole('link', { name: 'Back to hub' });
+    expect(retryButton).toBeInTheDocument();
+    expect(backLink).toHaveAttribute('href', '/');
+
+    fireEvent.click(retryButton);
+    expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Connecting to room ABCD...')).toBeInTheDocument();
+  });
+
+  it('shows error state immediately when socket emits connect_error', () => {
+    renderRoomPage();
+
+    expect(screen.getByText('Connecting to room ABCD...')).toBeInTheDocument();
+
+    act(() => {
+      mockSocket.trigger('connect_error', new Error('xhr poll error'));
+    });
+
+    expect(screen.queryByText('Connecting to room ABCD...')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not connect/i);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to hub' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('RoomPage mid-game reconnect handling', () => {
+  const seat = { seatToken: 'tok-123', code: 'ABCD', name: 'Alice' };
+
+  async function enterMidGame(
+    onReconnect: (payload: unknown, ack: (res: unknown) => void) => void,
+  ): Promise<void> {
+    saveSeat(seat);
+    mockSocket.connected = true;
+
+    let initialDone = false;
+    mockSocket.emit.mockImplementation((event: string, payload: unknown, ack?: unknown) => {
+      if (event !== 'room:reconnect' || typeof ack !== 'function') {
+        return;
+      }
+      if (!initialDone) {
+        initialDone = true;
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId: 'p1' });
+        return;
+      }
+      onReconnect(payload, ack as (res: unknown) => void);
+    });
+
+    renderRoomPage();
+    await act(async () => {});
+
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 1,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        },
+      });
+    });
+
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+  }
+
+  it('keeps the announcer mounted when the game ends', async () => {
+    await enterMidGame(() => {});
+    const announcer = screen.getByTestId('game-announcer');
+    act(() =>
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: {
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 1, p2: 0 },
+          pool: 2,
+          over: true,
+        },
+      }),
+    );
+    expect(screen.getByTestId('game-announcer')).toBe(announcer);
+    expect(announcer).toHaveTextContent('You won the hand');
+    act(() => mockSocket.trigger('room:state', { code: 'ABCD', started: false, players: [] }));
+    expect(announcer).toBeEmptyDOMElement();
+  });
+
+  it('shows retry banner on mid-game room:reconnect timeout and succeeds on retry', async () => {
+    let shouldSucceed = false;
+    await enterMidGame((_payload, ack) => {
+      if (shouldSucceed) {
+        ack({ ok: true, code: 'ABCD', playerId: 'p1' });
+      }
+      // Otherwise leave ack uncalled so emitAck times out after 8000ms.
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+
+    expect(loadSeat('ABCD')).toEqual(seat);
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+    expect(screen.getByRole('alert')).toHaveTextContent(/timed out/i);
+    const retryButton = screen.getByRole('button', { name: 'Retry' });
+    expect(retryButton).toBeInTheDocument();
+
+    shouldSucceed = true;
+    await act(async () => {
+      fireEvent.click(retryButton);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+    expect(loadSeat('ABCD')).toEqual(seat);
+  });
+
+  it('retries with backoff on rate-limited up to 3 automatic tries and allows manual retry', async () => {
+    let midGameCalls = 0;
+    let shouldSucceed = false;
+
+    await enterMidGame((payload, ack) => {
+      expect(payload).toEqual({ seatToken: 'tok-123' });
+      midGameCalls += 1;
+      if (shouldSucceed) {
+        ack({ ok: true, code: 'ABCD', playerId: 'p1' });
+        return;
+      }
+      ack({ ok: false, error: { code: 'rate-limited', message: 'Rate limit exceeded' } });
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(midGameCalls).toBe(1);
+    expect(loadSeat('ABCD')).toEqual(seat);
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+    // Verify exponential backoff for up to 3 automatic retries (1s, 2s, 4s).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(999);
+    });
+    expect(midGameCalls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(midGameCalls).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1999);
+    });
+    expect(midGameCalls).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(midGameCalls).toBe(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3999);
+    });
+    expect(midGameCalls).toBe(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(midGameCalls).toBe(4);
+
+    // No further automatic retries after max 3 tries.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+    expect(midGameCalls).toBe(4);
+    expect(loadSeat('ABCD')).toEqual(seat);
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+
+    shouldSucceed = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
+
+    expect(midGameCalls).toBe(5);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears the seat and returns to hub on invalid-token', async () => {
+    await enterMidGame((_payload, ack) => {
+      ack({ ok: false, error: { code: 'invalid-token', message: 'Invalid seat token' } });
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(loadSeat('ABCD')).toBeNull();
+    expect(screen.getByText('Hub page')).toBeInTheDocument();
+    expect(screen.getByTestId('notice')).toHaveTextContent(
+      /room has closed, or you are no longer/i,
+    );
+  });
+
+  it.each([
+    [{ code: 'ABCD', reason: 'kicked' }, 'You were removed by the host.'],
+    [{ code: 'ABCD' }, ''],
+  ])('tells the hub why room:left %o happened', async (payload, notice) => {
+    await enterMidGame(() => {});
+
+    act(() => {
+      mockSocket.trigger('room:left', payload);
+    });
+
+    expect(screen.getByTestId('notice').textContent).toBe(notice);
+  });
+
+  it('keeps other room seats intact when invalid-token or room:left happens in current room', async () => {
+    const otherSeat = { seatToken: 'tok-999', code: 'WXYZ', name: 'Bob' };
+    saveSeat(otherSeat);
+
+    await enterMidGame((_payload, ack) => {
+      ack({ ok: false, error: { code: 'invalid-token', message: 'Invalid seat token' } });
+    });
+
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(loadSeat('ABCD')).toBeNull();
+    expect(loadSeat('WXYZ')).toEqual(otherSeat);
+  });
+
+  it('keeps other room seats intact on room:left in current room', async () => {
+    const otherSeat = { seatToken: 'tok-999', code: 'WXYZ', name: 'Bob' };
+    saveSeat(otherSeat);
+
+    await enterMidGame(() => {});
+
+    act(() => {
+      mockSocket.trigger('room:left', { code: 'ABCD' });
+    });
+
+    expect(loadSeat('ABCD')).toBeNull();
+    expect(loadSeat('WXYZ')).toEqual(otherSeat);
+  });
+});
+
+describe('RoomPage play again and seat controls', () => {
+  it('returns to lobby on room:state started=false, resets toast refs, and emits seat actions', async () => {
+    saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+
+    const emitted: Array<{ event: string; payload: unknown }> = [];
+    mockSocket.emit.mockImplementation((event: string, payload: unknown, ack?: unknown) => {
+      emitted.push({ event, payload });
+      if (typeof ack !== 'function') return;
+      if (event === 'room:reconnect') {
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId: 'p1' });
+        return;
+      }
+      if (event === 'room:shuffleSeats') {
+        (ack as (res: unknown) => void)({
+          ok: false,
+          error: { code: 'rate-limited', message: 'Rate limit exceeded' },
+        });
+        return;
+      }
+      (ack as (res: unknown) => void)({ ok: true });
+    });
+
+    renderRoomPage();
+    await act(async () => {});
+
+    // Game 1 finishes
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 1,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 10,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 6, p2: 4 },
+          pool: 2,
+          over: true,
+        },
+      });
+    });
+
+    const playAgainBtn = screen.getByRole('button', { name: 'Play again' });
+    await act(async () => {
+      fireEvent.click(playAgainBtn);
+    });
+    expect(emitted).toContainEqual({ event: 'room:playAgain', payload: {} });
+
+    // Server broadcasts room:state with started=false and running scores
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 2,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false, score: 6 },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false, score: 4 },
+        ],
+      });
+    });
+
+    expect(screen.getByTestId('lobby-room-code')).toHaveTextContent('ABCD');
+    expect(screen.getByTestId('lobby-players')).toHaveTextContent('6 points');
+    expect(screen.getByTestId('lobby-players')).toHaveTextContent('4 points');
+
+    // Seat controls emit and format errors
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Shuffle seats' }));
+    });
+    expect(emitted).toContainEqual({ event: 'room:shuffleSeats', payload: {} });
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Move Alice down' }));
+    });
+    expect(emitted).toContainEqual({
+      event: 'room:moveSeat',
+      payload: { playerId: 'p1', offset: 1 },
+    });
+
+    // Game 2 starts: prevViewRef was reset, so wins=0 -> wins=1 fires toast cleanly
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 3,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false, score: 6 },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false, score: 4 },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        },
+      });
+    });
+
+    expect(screen.getByTestId('round-indicator')).toHaveTextContent('Round 1 / 10');
+
+    act(() => {
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: {
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [2, 3, 4, 6],
+          wins: { p1: 1, p2: 0 },
+          pool: 2,
+          over: false,
+        },
+      });
+    });
+
+    expect(screen.getByText('Alice got it!')).toBeInTheDocument();
+  });
+});
+
+describe('RoomPage settings errors', () => {
+  it('clears a settings error when another client starts the game', async () => {
+    saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (typeof ack !== 'function') return;
+      (ack as (res: unknown) => void)(
+        event === 'room:reconnect'
+          ? { ok: true, code: 'ABCD', playerId: 'p1' }
+          : { ok: false, error: { code: 'invalid-config', message: 'Invalid settings' } },
+      );
+    });
+    renderRoomPage();
+    await act(async () => {});
+    const room = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      version: 0,
+      players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+    };
+    act(() => mockSocket.trigger('room:state', { ...room, started: false }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save settings' })));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    act(() => mockSocket.trigger('room:state', { ...room, started: true }));
+    act(() => mockSocket.trigger('room:state', { ...room, started: false }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('RoomPage cancel bar', () => {
+  it('asks before quitting, and skips the wait without asking when a player is gone', async () => {
+    saveSeat({ seatToken: 'tok-123', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    const emitted: string[] = [];
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      emitted.push(event);
+      if (typeof ack !== 'function') return;
+      (ack as (res: unknown) => void)(
+        event === 'room:reconnect' ? { ok: true, code: 'ABCD', playerId: 'p1' } : { ok: true },
+      );
+    });
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    renderRoomPage();
+    await act(async () => {});
+    const room = (bobConnected: boolean) => ({
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      started: true,
+      version: 1,
+      players: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: bobConnected, isBot: false },
+      ],
+    });
+    act(() => {
+      mockSocket.trigger('room:state', room(true));
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [1, 2, 3, 4],
+          wins: {},
+          pool: 2,
+          over: false,
+        },
+      });
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Quit to lobby' }));
+    });
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(emitted).not.toContain('room:cancel');
+
+    act(() => mockSocket.trigger('room:state', room(false)));
+    expect(screen.getByText(/Bob disconnected/)).toHaveAttribute('role', 'status');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip the wait' }));
+    });
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(emitted).toContain('room:cancel');
+    confirmSpy.mockRestore();
+  });
+});
+
+describe('RoomPage join-by-link', () => {
+  it('sends clientId on room:join and shows the removed message when rejected', async () => {
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:join' && typeof ack === 'function') {
+        (ack as (res: unknown) => void)({
+          ok: false,
+          error: { code: 'removed', message: 'You were removed from this room' },
+        });
+      }
+    });
+
+    renderRoomPage();
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Bob' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    });
+
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:join',
+      {
+        code: 'ABCD',
+        name: 'Bob',
+        password: '',
+        clientId: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
+      expect.any(Function),
+    );
+    expect(screen.getByText(/You were removed from this room/)).toBeInTheDocument();
+  });
+});
+
+describe('RoomPage spectating', () => {
+  beforeEach(() => window.sessionStorage.clear());
+
+  const watchThenReconnect = async (second: unknown) => {
+    let calls = 0;
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event !== 'room:watch' || typeof ack !== 'function') return;
+      calls += 1;
+      (ack as (res: unknown) => void)(calls === 2 ? second : { ok: true, code: 'ABCD' });
+    });
+    renderRoomPage();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    });
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+    return () => calls;
+  };
+
+  it('keeps watching through a rate limit on reconnect', async () => {
+    const calls = await watchThenReconnect({
+      ok: false,
+      error: { code: 'rate-limited', message: 'Rate limit exceeded' },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(calls()).toBe(3);
+    expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
+  });
+
+  it('leaves a seat saved by another tab in place', async () => {
+    await watchThenReconnect({ ok: true, code: 'ABCD' });
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [{ id: 'p1', name: 'Ann', connected: true, isBot: false }],
+      });
+    });
+    const seat = { seatToken: 'tok-9', code: 'ABCD', name: 'Ann' };
+    saveSeat(seat);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(loadSeat('ABCD')).toEqual(seat);
+  });
+
+  it('reconnects to a newly saved seat instead of watching again', async () => {
+    window.sessionStorage.setItem('party-games:watch:ABCD', '1');
+    saveSeat({ seatToken: 'tok-9', code: 'ABCD', name: 'Ann' });
+    mockSocket.connected = true;
+    await act(async () => {
+      renderRoomPage();
+    });
+    expect(mockSocket.emit.mock.calls.map((c) => c[0])).toEqual(['room:reconnect']);
+  });
+
+  it('waits for the watch ack without flashing an error when room:state comes first', async () => {
+    mockSocket.connected = true;
+    renderRoomPage();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    });
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [],
+      });
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+  });
+});

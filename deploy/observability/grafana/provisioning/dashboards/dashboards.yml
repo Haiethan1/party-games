@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: party-games
+    orgId: 1
+    folder: Party Games
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

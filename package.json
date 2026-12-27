@@ -1,0 +1,41 @@
+{
+  "name": "party-games",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.10.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:server": "tsx apps/server/src/main.ts",
+    "dev:web": "pnpm --filter @party-games/web dev",
+    "typecheck": "tsc --noEmit && tsc -p packages/ui-kit/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "mutate": "stryker run",
+    "e2e": "pnpm --filter @party-games/web e2e",
+    "verify:fast": "pnpm -s run typecheck && pnpm -s run lint && pnpm -s run format:check && pnpm -s run test",
+    "verify:full": "tsx packages/verify/src/verify-full.ts",
+    "verify": "pnpm verify:fast",
+    "tunnel": "node scripts/tunnel.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "guard": "tsx packages/verify/src/test-weakening.ts",
+    "replay": "tsx packages/verify/src/replay-diff.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.52.0",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,30 @@
+# Protected paths requiring human review (needs-human label).
+# One glob per line; ** crosses '/', * does not.
+
+# CI, workflows, and repo governance
+.github/**
+scripts/check-naming*
+scripts/hooks/**
+.claude/settings.json
+.agents/hooks.json
+
+# The checks, what defines what they run, and the review rubric
+package.json
+apps/web/package.json
+vitest.config.ts
+apps/web/playwright.config.ts
+eslint.config.js
+**/tsconfig*.json
+scripts/test-check-naming.sh
+packages/verify/**
+pnpm-workspace.yaml
+patches/**
+REVIEW.md
+
+# Screenshot baselines: the owner approves what the screens look like
+apps/web/e2e/__screenshots__/**
+
+# Game rules truth
+games/*/scenarios/**
+AGENTS.md
+CLAUDE.md

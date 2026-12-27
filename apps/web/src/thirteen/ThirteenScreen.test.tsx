@@ -1,0 +1,1229 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { LobbyInfo } from '@party-games/platform';
+import type { HistoryEntry, ThirteenAction, ThirteenView } from '@party-games/thirteen';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ThirteenGameOver } from './ThirteenGameOver.js';
+import { ThirteenScreen } from './ThirteenScreen.js';
+
+const originalMatchMedia = window.matchMedia;
+
+function setDesktopMatchMedia(matches: boolean): void {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: originalMatchMedia,
+  });
+});
+
+const ROOM: LobbyInfo = {
+  code: 'ABCD',
+  gameId: 'thirteen',
+  host: 'p1',
+  started: true,
+  version: 1,
+  players: [
+    { id: 'p1', name: 'Alice', connected: true, isBot: false },
+    { id: 'p2', name: 'Bob', connected: true, isBot: true },
+    { id: 'p3', name: 'Cara', connected: true, isBot: false },
+    { id: 'p4', name: 'Dan', connected: true, isBot: false },
+  ],
+};
+
+function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
+  return {
+    players: ['p1', 'p2', 'p3', 'p4'],
+    hand: ['3S', '3C', '5D', '6D', '7D', '2H'],
+    handCounts: { p1: 6, p2: 10, p3: 0, p4: 8 },
+    currentTurn: 'p1',
+    trickLeader: 'p1',
+    lastPlay: null,
+    passed: [],
+    finishedOrder: ['p3'],
+    knockedOut: [],
+    hasPlayed: { p1: true, p2: true, p3: true, p4: true },
+    isFirstPlayOfGame: false,
+    instantWins: {},
+    rankings: null,
+    transfers: [],
+    history: [],
+    pointDeltas: null,
+    over: false,
+    ...overrides,
+  };
+}
+
+describe('ThirteenScreen', () => {
+  it('keeps hints off by default, stages off-turn cards, and deselects cards that become unavailable', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const lastPlay = { player: 'p2', cards: ['2S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen {...props} view={makeView({ currentTurn: 'p2', lastPlay })} />,
+    );
+    const card = screen.getByRole('button', { name: '3 of spades' });
+    expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Stage pre-move' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    expect(screen.getByRole('region', { name: 'Staging tray' })).toHaveTextContent('3');
+    fireEvent.click(card);
+    rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p1', lastPlay })} />);
+    expect(card).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(card);
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+    expect(card).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('persists hints and sends a pass from the combined recommendation', async () => {
+    const onAction = vi.fn().mockResolvedValue({ ok: true });
+    const view = makeView({
+      hand: ['3S'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction, view };
+    const { unmount } = render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: /^Pass$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play$/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    unmount();
+    render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      'Nothing in your hand can play, so pass',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Pass — no legal play' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
+    expect(screen.queryByRole('button', { name: /^Play$/ })).not.toBeInTheDocument();
+  });
+  it('animates the turn badge only on the player’s turn', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const { rerender } = render(<ThirteenScreen {...props} view={makeView()} />);
+    expect(screen.getByTestId('thirteen-turn-indicator')).toHaveClass('pg-animate-score-bump');
+    rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p2' })} />);
+    expect(screen.getByTestId('thirteen-turn-indicator')).not.toHaveClass('pg-animate-score-bump');
+  });
+  it('shows all four public seats without spectator actions', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId=""
+        spectating
+        view={makeView({ hand: [], passed: ['p2'] })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    const bottom = screen.getByRole('group', { name: /Alice, 6 cards, current turn/ });
+    expect(bottom).toHaveAttribute('aria-current', 'step');
+    expect(screen.getAllByTestId('player-seat')).toHaveLength(3);
+    expect(screen.getByRole('group', { name: /Bob, 10 cards, passed/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Play|Pass)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your hand|Your turn/)).not.toBeInTheDocument();
+  });
+
+  it('uses disconnected borders for spectator and finished opponent seats', () => {
+    const room = {
+      ...ROOM,
+      players: ROOM.players.map((p) =>
+        p.id === 'p1' || p.id === 'p3' ? { ...p, connected: false } : p,
+      ),
+    };
+    render(
+      <ThirteenScreen
+        room={room}
+        playerId=""
+        spectating
+        view={makeView({ finishedOrder: ['p2', 'p3'] })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+    const bottom = screen
+      .getByRole('group', { name: /Alice.*disconnected/ })
+      .querySelector('span')!;
+    const opponent = screen
+      .getByRole('group', { name: /Cara.*disconnected/ })
+      .querySelector('[data-testid="opponent-name"]')!;
+    for (const seat of [bottom, opponent]) {
+      expect(seat).toHaveClass('border-dashed', 'border-(--pg-overlay)/30');
+      for (const border of [
+        'border-transparent',
+        'border-(--pg-accent)',
+        'border-(--pg-success)/65',
+      ]) {
+        expect(seat).not.toHaveClass(border);
+      }
+    }
+  });
+
+  it('shows the lobby point stack alongside the hand delta in rank order', () => {
+    const room = {
+      ...ROOM,
+      players: ROOM.players.map((p) => (p.id === 'p1' ? { ...p, score: 5 } : p)),
+    };
+    render(
+      <ThirteenGameOver
+        room={room}
+        playerId="p1"
+        view={makeView({ rankings: ['p1', 'p2'], pointDeltas: { p1: 2, p2: -2 }, over: true })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+    const scoreboard = screen.getByTestId('scoreboard');
+    expect(scoreboard).toHaveTextContent('Rankings and point stacks');
+    const first = scoreboard.querySelector('li');
+    expect(first).toHaveTextContent('Alice');
+    expect(first).toHaveTextContent('+2');
+    expect(first).toHaveTextContent('5');
+  });
+
+  it('renders 3 opponent Seats, empty table message, Hand sort, Play disabled reason, and submits legal play', async () => {
+    const onAction = vi
+      .fn<(action: ThirteenAction, expectedVersion: number) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
+
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          passed: ['p2'],
+        })}
+        version={3}
+        onAction={onAction}
+      />,
+    );
+
+    const seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(3);
+    expect(seats[0]).toHaveTextContent('Bob');
+    expect(seats[0]).toHaveAttribute('data-passed', 'true');
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
+    expect(seats[0]!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(10);
+    expect(seats[1]).toHaveTextContent('Cara');
+    expect(seats[1]).toHaveAttribute('data-finished-rank', '1');
+    expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('finished 1st'));
+    expect(seats[1]!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(0);
+    expect(seats[2]).toHaveTextContent('Dan');
+    expect(seats[2]!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(8);
+
+    expect(screen.getByTestId('thirteen-last-play')).toHaveTextContent('Lead any combo');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent('Select cards to play');
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeDisabled();
+
+    // Select an invalid 2-card combo (3S + 5D) -> Play stays disabled with reason
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent('Not a valid combo');
+
+    // Deselect 5D and select 3C -> Pair is valid -> Play enabled
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+
+    const playBtn = screen.getByRole('button', { name: 'Play Pair' });
+    expect(playBtn).toBeEnabled();
+    fireEvent.click(playBtn);
+
+    await waitFor(() => {
+      expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['3S', '3C'] }, 3);
+    });
+  });
+
+  it('automatically plays a staged pre-move when the turn arrives', async () => {
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 5);
+  });
+
+  it('cancels and announces a pre-move when another action is still submitting', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(() => new Promise<{ ok: boolean }>(() => {}));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(status).toHaveTextContent('another action is still submitting');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] another action is still submitting');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    log.mockRestore();
+  });
+
+  it('cancels a pre-move when submission throws and allows another play', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network failed'))
+      .mockResolvedValue({ ok: true });
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Network failed'),
+    );
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Network failed');
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
+
+  it('waits through another player turn before playing at the current version', async () => {
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p4', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={6}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction).toHaveBeenCalledWith({ type: 'play', cards: ['2H'] }, 6);
+  });
+
+  it('cancels an outplayed pre-move, shows the reason, and allows passing', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          currentTurn: 'p1',
+          lastPlay: { player: 'p4', cards: ['6S'], comboKind: 'single', length: 1 },
+        })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Does not beat current play');
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Does not beat current play');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] Does not beat current play');
+    fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5));
+    log.mockRestore();
+  });
+
+  it('clears a rejected automatic play and allows a normal play', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, errorMessage: 'Rejected' })
+      .mockResolvedValue({ ok: true });
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('thirteen-action-error')).toHaveTextContent('Rejected'),
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Rejected');
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Rejected');
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
+
+  it('cancels on trick reset before a new lead and logs the reason', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p4', lastPlay: null })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={6}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('the trick reset');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] the trick reset');
+    log.mockRestore();
+  });
+
+  it('allows a waiting pre-move to be cleared', () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2' })}
+        version={4}
+        onAction={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('cleared by player');
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] cleared by player');
+    log.mockRestore();
+  });
+
+  it('renders instant-win and knock-out game-over scoreboards with signed integer deltas and no $', () => {
+    const onBack = vi.fn();
+    const { rerender } = render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          instantWins: { p2: 'six_pairs' },
+          rankings: ['p2', 'p1', 'p3', 'p4'],
+          pointDeltas: { p1: -3, p2: 9, p3: -3, p4: -3 },
+          over: true,
+        })}
+        onBackToHub={onBack}
+      />,
+    );
+
+    expect(screen.getByText('Instant Win')).toBeInTheDocument();
+    expect(screen.getByText('Bob wins immediately!')).toBeInTheDocument();
+    expect(screen.getByTestId('thirteen-instant-win-summary')).toHaveTextContent('6 pairs');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('+9');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('-3');
+    expect(screen.queryByTestId('thirteen-round-history')).toBeNull();
+    expect(screen.getByTestId('thirteen-game-over').textContent).not.toMatch(/[$€£¥]/);
+
+    rerender(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          knockedOut: ['p4'],
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 6, p2: 1, p3: -1, p4: -6 },
+          transfers: [{ from: 'p3', to: 'p1', amount: 2, reason: 'breaker-on-2' }],
+          history: [
+            {
+              type: 'play',
+              player: 'p3',
+              cards: ['2S'],
+              comboKind: 'single',
+              length: 1,
+              chop: false,
+            },
+            {
+              type: 'play',
+              player: 'p1',
+              cards: ['3S', '3C', '4S', '4C', '5S', '5C'],
+              comboKind: 'pair_run_3',
+              length: 6,
+              chop: true,
+              transfer: { from: 'p3', to: 'p1', amount: 2, reason: 'breaker-on-2' },
+            },
+          ],
+          over: true,
+        })}
+        onBackToHub={onBack}
+      />,
+    );
+
+    expect(screen.getByTestId('thirteen-ko-summary')).toHaveTextContent('Dan did not play a card');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('Dan (KO)');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('+6');
+    expect(screen.getByTestId('scoreboard')).toHaveTextContent('-6');
+    const koHistory = screen.getByTestId('thirteen-round-history');
+    expect(koHistory).toHaveTextContent('Round History');
+    expect(koHistory).toHaveTextContent('Chop');
+    expect(koHistory).toHaveTextContent('Cara pays Alice 2 pts');
+    expect(koHistory.textContent).not.toMatch(/[$€£¥]/);
+  });
+
+  it('renders Round History as an ordered list with plays, passes, chops, transfers, and accessible cards', () => {
+    render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p4', 'p1', 'p2', 'p3'],
+          pointDeltas: { p1: 1, p2: -3, p3: -1, p4: 3 },
+          transfers: [{ from: 'p2', to: 'p4', amount: 4, reason: 'breaker-on-2' }],
+          history: [
+            {
+              type: 'play',
+              player: 'p1',
+              cards: ['3S', '4C', '5D'],
+              comboKind: 'run',
+              length: 3,
+              chop: false,
+            },
+            { type: 'pass', player: 'p2' },
+            {
+              type: 'play',
+              player: 'p3',
+              cards: ['2H'],
+              comboKind: 'single',
+              length: 1,
+              chop: false,
+            },
+            {
+              type: 'play',
+              player: 'p2',
+              cards: ['6S', '6C', '7S', '7C', '8S', '8C'],
+              comboKind: 'pair_run_3',
+              length: 6,
+              chop: true,
+            },
+            {
+              type: 'play',
+              player: 'p4',
+              cards: ['9S', '9C', '9D', '9H'],
+              comboKind: 'quad',
+              length: 4,
+              chop: true,
+              transfer: { from: 'p2', to: 'p4', amount: 4, reason: 'breaker-on-2' },
+            },
+          ],
+          over: true,
+        })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId('thirteen-round-history');
+    expect(panel).toHaveTextContent('Round History');
+    const details = panel.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+
+    const summary = details!.querySelector('summary');
+    expect(summary).not.toBeNull();
+    fireEvent.click(summary!);
+    expect(details).toHaveAttribute('open');
+
+    const list = panel.querySelector('ol');
+    expect(list).not.toBeNull();
+    const items = Array.from(list!.querySelectorAll('li'));
+    expect(items).toHaveLength(5);
+
+    expect(items[0]).toHaveTextContent('Alice played');
+    expect(items[0]!.querySelector('[aria-label="3 of spades"]')).not.toBeNull();
+    expect(items[0]!.querySelector('[aria-label="4 of clubs"]')).not.toBeNull();
+    expect(items[0]!.querySelector('[aria-label="5 of diamonds"]')).not.toBeNull();
+    expect(items[0]!.querySelector('[data-suit-icon="spades"]')).not.toBeNull();
+    expect(items[0]).not.toHaveTextContent('Chop');
+
+    expect(items[1]).toHaveTextContent('Bob passed');
+
+    expect(items[2]).toHaveTextContent('Cara played');
+    expect(items[2]!.querySelector('[aria-label="2 of hearts"]')).not.toBeNull();
+    expect(items[2]!.querySelector('[data-suit-icon="hearts"]')).not.toBeNull();
+
+    expect(items[3]).toHaveTextContent('Bob played');
+    expect(items[3]).toHaveTextContent('Chop');
+    expect(items[3]).not.toHaveTextContent('pays');
+
+    expect(items[4]).toHaveTextContent('Dan played');
+    expect(items[4]).toHaveTextContent('Chop');
+    expect(items[4]).toHaveTextContent('Bob pays Dan 4 pts');
+
+    expect(panel.textContent).not.toMatch(/[$€£¥]/);
+  });
+
+  it('handles 50+ Round History entries in a scrollable container', () => {
+    const manyEntries: HistoryEntry[] = Array.from({ length: 55 }, (_, i) =>
+      i % 2 === 0
+        ? {
+            type: 'play',
+            player: 'p1',
+            cards: ['3S'],
+            comboKind: 'single',
+            length: 1,
+            chop: false,
+          }
+        : { type: 'pass', player: 'p2' },
+    );
+
+    render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          history: manyEntries,
+          over: true,
+        })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId('thirteen-round-history');
+    const list = panel.querySelector('ol');
+    expect(list).not.toBeNull();
+    expect(list!.querySelectorAll('li')).toHaveLength(55);
+    expect(list!.className).toContain('overflow-y-auto');
+  });
+
+  it('shows Play again for host or when host is disconnected, and Waiting for non-host otherwise', () => {
+    const onPlayAgain = vi.fn();
+    const { rerender } = render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          over: true,
+        })}
+        onPlayAgain={onPlayAgain}
+        playAgainError="Cannot play again right now."
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot play again right now.');
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    expect(onPlayAgain).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p3"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          over: true,
+        })}
+        onPlayAgain={onPlayAgain}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
+    expect(screen.getByText(/Waiting for the host/i)).toBeInTheDocument();
+
+    rerender(
+      <ThirteenGameOver
+        room={{
+          ...ROOM,
+          players: ROOM.players.map((p) => (p.id === 'p1' ? { ...p, connected: false } : p)),
+        }}
+        playerId="p3"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 3, p2: -1, p3: -1, p4: -1 },
+          over: true,
+        })}
+        onPlayAgain={onPlayAgain}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
+  });
+});
+
+describe('ThirteenScreen turn timer', () => {
+  const timed = { ...ROOM, turnMs: 30_000, turnLeftMs: 20_000 };
+  const show = (currentTurn: string, room: LobbyInfo) =>
+    render(
+      <ThirteenScreen
+        room={room}
+        playerId="p1"
+        view={makeView({ currentTurn })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+
+  it('shows the ring on a human turn only, and never without a limit', () => {
+    show('p1', timed);
+    expect(screen.getByTestId('thirteen-turn-timer')).toBeInTheDocument();
+    cleanup();
+    show('p2', timed); // Bob is a bot: the server runs no clock for him
+    expect(screen.queryByTestId('thirteen-turn-timer')).toBeNull();
+    cleanup();
+    show('p1', ROOM);
+    expect(screen.queryByTestId('thirteen-turn-timer')).toBeNull();
+  });
+});
+
+describe('ThirteenScreen top-down table and opponent hands', () => {
+  it('places 4p opponents around CardTable without enclosing center or local hand', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByTestId('card-table');
+    const opponents = screen.getByTestId('thirteen-opponents');
+    expect(table).toContainElement(opponents);
+    expect(table).toContainElement(screen.getByTestId('thirteen-table'));
+    expect(table).toContainElement(screen.getByTestId('card-hand'));
+    expect(opponents).not.toContainElement(screen.getByTestId('thirteen-table'));
+    expect(opponents).not.toContainElement(screen.getByTestId('card-hand'));
+
+    const seats = screen.getAllByTestId('player-seat');
+    expect(seats).toHaveLength(3);
+    expect(seats[0]).toHaveAttribute('data-player-id', 'p2');
+    expect(seats[0]).toHaveAttribute('data-seat-position', 'left');
+    expect(seats[1]).toHaveAttribute('data-player-id', 'p3');
+    expect(seats[1]).toHaveAttribute('data-seat-position', 'top');
+    expect(seats[2]).toHaveAttribute('data-player-id', 'p4');
+    expect(seats[2]).toHaveAttribute('data-seat-position', 'right');
+  });
+
+  it('renders an invalid-state fallback when Thirteen receives a non-4-player state', () => {
+    const twoPlayerRoom: LobbyInfo = {
+      ...ROOM,
+      players: ROOM.players.slice(0, 2),
+    };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={twoPlayerRoom}
+        playerId="p1"
+        view={makeView({
+          players: ['p1', 'p2'],
+          handCounts: { p1: 13, p2: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('thirteen-invalid-state')).toHaveTextContent(
+      'Game 13 requires 4 seated players (received 2).',
+    );
+    expect(screen.queryByTestId('card-table')).toBeNull();
+
+    const threePlayerRoom: LobbyInfo = {
+      ...ROOM,
+      players: ROOM.players.slice(0, 3),
+    };
+    rerender(
+      <ThirteenScreen
+        room={threePlayerRoom}
+        playerId="p1"
+        view={makeView({
+          players: ['p1', 'p2', 'p3'],
+          handCounts: { p1: 13, p2: 13, p3: 13 },
+          finishedOrder: [],
+        })}
+        version={1}
+        onAction={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('thirteen-invalid-state')).toHaveTextContent(
+      'Game 13 requires 4 seated players (received 3).',
+    );
+    expect(screen.queryByTestId('card-table')).toBeNull();
+  });
+
+  it('renders exact card counts across 13/8/1/0 and face-down card backs without hidden-info leaks', () => {
+    const { container, rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 1 },
+          finishedOrder: [],
+        })}
+        version={2}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const expectedCounts: Array<[string, string, number]> = [
+      ['p2', 'Bob', 13],
+      ['p3', 'Cara', 8],
+      ['p4', 'Dan', 1],
+    ];
+
+    for (const [id, name, count] of expectedCounts) {
+      const seat = container.querySelector(`[data-testid="player-seat"][data-player-id="${id}"]`);
+      expect(seat).not.toBeNull();
+      expect(seat!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(count);
+      const nameEl = seat!.querySelector('[data-testid="opponent-name"]');
+      expect(nameEl).toHaveTextContent(name);
+      expect(nameEl!.textContent).toBe(name);
+      expect(seat!.textContent?.trim()).toBe(`${name}${count} ${count === 1 ? 'card' : 'cards'}`);
+    }
+
+    // Hidden-info DOM guarantees inside opponent seats
+    const opponentsRegion = screen.getByTestId('thirteen-opponents');
+    expect(opponentsRegion.querySelectorAll('[data-card-id]')).toHaveLength(0);
+    expect(opponentsRegion.querySelectorAll('[data-suit]')).toHaveLength(0);
+    expect(opponentsRegion.querySelectorAll('[data-rank]')).toHaveLength(0);
+
+    const allOppBacks = opponentsRegion.querySelectorAll('[data-testid="opponent-card-back"]');
+    expect(allOppBacks).toHaveLength(22);
+    for (const back of allOppBacks) {
+      expect(back).toHaveAttribute('data-face-down', 'true');
+      expect(back).toHaveAttribute('aria-label', 'Face-down card');
+    }
+
+    // Transition p4 down to 0 cards.
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 0 },
+          finishedOrder: ['p4'],
+        })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+    const danSeat = container.querySelector('[data-testid="player-seat"][data-player-id="p4"]');
+    expect(danSeat!.querySelectorAll('[data-testid="opponent-card-back"]')).toHaveLength(0);
+    expect(danSeat!.textContent?.trim()).toBe('Dan0 cards');
+  });
+
+  it('exposes accessible states and visible counts and pass status', () => {
+    const roomWithDisconnect: LobbyInfo = {
+      ...ROOM,
+      players: ROOM.players.map((p) => (p.id === 'p4' ? { ...p, connected: false } : p)),
+    };
+
+    const { rerender } = render(
+      <ThirteenScreen
+        room={roomWithDisconnect}
+        playerId="p1"
+        view={makeView({
+          currentTurn: 'p2',
+          passed: ['p2'],
+          knockedOut: ['p3'],
+          finishedOrder: [],
+          handCounts: { p1: 6, p2: 5, p3: 13, p4: 7 },
+        })}
+        version={4}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const seats = screen.getAllByTestId('player-seat');
+    expect(seats[0]).toHaveAttribute('role', 'group');
+    expect(seats[0]).toHaveAttribute('data-active-turn', 'true');
+    expect(seats[0]).toHaveAttribute('aria-current', 'step');
+    expect(seats[0]).toHaveAttribute('data-passed', 'true');
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('5 cards'));
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('current turn'));
+    expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
+    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cardsPassed');
+
+    expect(seats[1]).toHaveAttribute('role', 'group');
+    expect(seats[1]).toHaveAttribute('data-knocked-out', 'true');
+    expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('13 cards'));
+    expect(seats[1]).toHaveAttribute('aria-label', expect.stringContaining('knocked out'));
+    expect(seats[1]!.textContent?.trim()).toBe('Cara13 cards');
+
+    expect(seats[2]).toHaveAttribute('role', 'group');
+    expect(seats[2]).toHaveAttribute('data-connected', 'false');
+    expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('7 cards'));
+    expect(seats[2]).toHaveAttribute('aria-label', expect.stringContaining('disconnected'));
+    expect(seats[2]!.textContent?.trim()).toBe('Dan7 cards');
+
+    rerender(
+      <ThirteenScreen
+        room={roomWithDisconnect}
+        playerId="p1"
+        view={makeView({
+          currentTurn: 'p2',
+          passed: [],
+          knockedOut: ['p3'],
+          finishedOrder: [],
+          handCounts: { p1: 6, p2: 5, p3: 13, p4: 7 },
+        })}
+        version={5}
+        onAction={vi.fn()}
+      />,
+    );
+    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cards');
+  });
+
+  it('switches left/right OpponentHand orientation on desktop matchMedia without duplicating DOM card backs', () => {
+    setDesktopMatchMedia(true);
+    const { container } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 4 },
+          finishedOrder: [],
+        })}
+        version={2}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const leftHand = container.querySelector(
+      '[data-seat-position="left"] [data-testid="opponent-hand"]',
+    );
+    const topHand = container.querySelector(
+      '[data-seat-position="top"] [data-testid="opponent-hand"]',
+    );
+    const rightHand = container.querySelector(
+      '[data-seat-position="right"] [data-testid="opponent-hand"]',
+    );
+    expect(leftHand).toHaveAttribute('data-orientation', 'vertical');
+    expect(topHand).toHaveAttribute('data-orientation', 'horizontal');
+    expect(rightHand).toHaveAttribute('data-orientation', 'vertical');
+    expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(25);
+
+    setDesktopMatchMedia(false);
+    cleanup();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          handCounts: { p1: 6, p2: 13, p3: 8, p4: 4 },
+          finishedOrder: [],
+        })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+    for (const hand of screen.getAllByTestId('opponent-hand')) {
+      expect(hand).toHaveAttribute('data-orientation', 'horizontal');
+    }
+    expect(screen.getAllByTestId('opponent-card-back')).toHaveLength(25);
+  });
+
+  it('renders a 12-card run in lastPlay inside thirteen-last-play', () => {
+    const twelveRun = ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH'];
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          lastPlay: { player: 'p2', cards: twelveRun, comboKind: 'run', length: 12 },
+          finishedOrder: [],
+        })}
+        version={5}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const lastPlay = screen.getByTestId('thirteen-last-play');
+    expect(lastPlay.querySelectorAll('[data-card-id]')).toHaveLength(12);
+  });
+
+  it('animates newly played cards into center from the playing seat direction without re-triggering on hand selection', () => {
+    setDesktopMatchMedia(true);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const left = this.dataset.playerId === 'p2' ? 10 : 100;
+      const top = this.hasAttribute('data-hand-origin') ? 300 : 100;
+      return {
+        left,
+        top,
+        width: 100,
+        height: 100,
+        right: left + 100,
+        bottom: top + 100,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      };
+    });
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          lastPlay: { player: 'p1', cards: ['3S'], comboKind: 'single', length: 1 },
+          finishedOrder: [],
+        })}
+        version={2}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const firstCardEl = screen
+      .getByTestId('thirteen-last-play')
+      .querySelector('[data-card-id="3S"]') as HTMLElement;
+    expect(firstCardEl).toHaveClass('pg-animate-play-to-center');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+    ).toBe('0px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+    ).toBe('200px');
+
+    // Selecting a card in hand must not remount the center card element
+    fireEvent.click(screen.getByRole('button', { name: '5 of diamonds' }));
+    const sameCardEl = screen
+      .getByTestId('thirteen-last-play')
+      .querySelector('[data-card-id="3S"]') as HTMLElement;
+    expect(sameCardEl).toBe(firstCardEl);
+
+    // Left opponent (p2) plays from its measured seat and mounts new elements.
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          lastPlay: { player: 'p2', cards: ['4S', '4C'], comboKind: 'pair', length: 2 },
+          finishedOrder: [],
+        })}
+        version={3}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const leftPlayCards = screen
+      .getByTestId('thirteen-last-play')
+      .querySelectorAll<HTMLElement>('[data-card-id]');
+    expect(leftPlayCards).toHaveLength(2);
+    expect(leftPlayCards[0]).toHaveClass('pg-animate-play-to-center');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+    ).toBe('-90px');
+    expect(
+      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+    ).toBe('0px');
+    expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
+    expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');
+  });
+
+  it('announces singular card count in player-seat aria-label and attaches ResizeObserver after invalid-to-valid transition', () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const threePlayerRoom: LobbyInfo = {
+        ...ROOM,
+        players: ROOM.players.slice(0, 3),
+      };
+
+      const { rerender } = render(
+        <ThirteenScreen
+          room={threePlayerRoom}
+          playerId="p1"
+          view={makeView({
+            players: ['p1', 'p2', 'p3'],
+            handCounts: { p1: 13, p2: 13, p3: 13 },
+            finishedOrder: [],
+          })}
+          version={1}
+          onAction={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('thirteen-invalid-state')).toBeInTheDocument();
+      expect(observe).not.toHaveBeenCalled();
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({
+            handCounts: { p1: 6, p2: 1, p3: 8, p4: 4 },
+            finishedOrder: [],
+          })}
+          version={2}
+          onAction={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('thirteen-screen')).toBeInTheDocument();
+      expect(observe).toHaveBeenCalledWith(screen.getByTestId('thirteen-table'));
+
+      const seats = screen.getAllByTestId('player-seat');
+      expect(seats[0]).toHaveAttribute('role', 'group');
+      expect(seats[0]).toHaveAttribute('aria-label', 'Bob, 1 card');
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
+  });
+});

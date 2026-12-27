@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: party-games
+  labels:
+    app.kubernetes.io/part-of: party-games
+  annotations:
+    # Traefik (k3s default) upgrades WebSockets natively. Do NOT add router.respondingtimeouts.*
+    # annotations: Traefik rejects them and drops the whole Ingress (verified on k3s v1.34).
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: party-games.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80

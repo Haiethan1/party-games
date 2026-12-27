@@ -1,0 +1,131 @@
+{
+  "topic": "combos-and-beating",
+  "classify": [
+    {
+      "name": "Single 3 of spades is a valid single",
+      "cards": ["3S"],
+      "expectedKind": "single",
+      "expectedTopCard": "3S"
+    },
+    {
+      "name": "Pair of queens is a valid pair with higher suit on top",
+      "cards": ["QH", "QS"],
+      "expectedKind": "pair",
+      "expectedTopCard": "QH"
+    },
+    {
+      "name": "Triple of aces is a valid triple",
+      "cards": ["AS", "AD", "AC"],
+      "expectedKind": "triple",
+      "expectedTopCard": "AD"
+    },
+    {
+      "name": "Four 2s is a valid quad",
+      "cards": ["2C", "2H", "2S", "2D"],
+      "expectedKind": "quad",
+      "expectedTopCard": "2H"
+    },
+    {
+      "name": "Three consecutive ranks 3-4-5 is a valid 3-card run",
+      "cards": ["3S", "4D", "5C"],
+      "expectedKind": "run",
+      "expectedLength": 3,
+      "expectedTopCard": "5C"
+    },
+    {
+      "name": "Twelve-card run from 3 to Ace is valid",
+      "cards": ["3S", "4S", "5S", "6S", "7S", "8S", "9S", "10S", "JS", "QS", "KS", "AS"],
+      "expectedKind": "run",
+      "expectedLength": 12,
+      "expectedTopCard": "AS"
+    },
+    {
+      "name": "Two-card sequence is not a valid run",
+      "cards": ["3S", "4S"],
+      "expectedKind": null
+    },
+    {
+      "name": "Run containing a 2 (K-A-2) is invalid",
+      "cards": ["KS", "AS", "2S"],
+      "expectedKind": null
+    },
+    {
+      "name": "Wraparound sequence A-2-3 is invalid",
+      "cards": ["AS", "2S", "3S"],
+      "expectedKind": null
+    },
+    {
+      "name": "Three consecutive pairs (6 cards) is a valid 3-pair run",
+      "cards": ["3S", "3H", "4C", "4D", "5S", "5C"],
+      "expectedKind": "pair_run_3",
+      "expectedLength": 6,
+      "expectedTopCard": "5C"
+    },
+    {
+      "name": "Four consecutive pairs (8 cards) is a valid 4-pair run",
+      "cards": ["6S", "6C", "7D", "7H", "8S", "8D", "9C", "9H"],
+      "expectedKind": "pair_run_4",
+      "expectedLength": 8,
+      "expectedTopCard": "9H"
+    },
+    {
+      "name": "Two consecutive pairs (4 cards) is not a valid pair-run",
+      "cards": ["3S", "3H", "4C", "4D"],
+      "expectedKind": null
+    },
+    {
+      "name": "Five consecutive pairs (10 cards) is not a valid combo",
+      "cards": ["3S", "3H", "4C", "4D", "5S", "5C", "6D", "6H", "7S", "7C"],
+      "expectedKind": null
+    },
+    {
+      "name": "Pair-run containing 2s (K-K-A-A-2-2) is invalid",
+      "cards": ["KS", "KH", "AS", "AH", "2S", "2H"],
+      "expectedKind": null
+    }
+  ],
+  "beats": [
+    {
+      "name": "Higher suit beats lower suit on same-rank single (3C > 3S)",
+      "prev": ["3S"],
+      "next": ["3C"],
+      "expectedBeats": true
+    },
+    {
+      "name": "Lower suit does not beat higher suit on same-rank single (3S < 3C)",
+      "prev": ["3C"],
+      "next": ["3S"],
+      "expectedBeats": false
+    },
+    {
+      "name": "Pair with higher top suit beats pair with lower top suit (4S+4H > 4C+4D)",
+      "prev": ["4C", "4D"],
+      "next": ["4S", "4H"],
+      "expectedBeats": true
+    },
+    {
+      "name": "Higher triple beats lower triple (8s > 7s)",
+      "prev": ["7S", "7C", "7D"],
+      "next": ["8S", "8C", "8D"],
+      "expectedBeats": true
+    },
+    {
+      "name": "3-card run beats equal-length run by top card suit (3H-4H-5D > 3S-4S-5C)",
+      "prev": ["3S", "4S", "5C"],
+      "next": ["3H", "4H", "5D"],
+      "expectedBeats": true
+    },
+    {
+      "name": "4-card run cannot beat a 3-card run",
+      "prev": ["3S", "4S", "5S"],
+      "next": ["4C", "5C", "6C", "7C"],
+      "expectedBeats": false
+    },
+    {
+      "name": "Pair cannot beat a single",
+      "prev": ["3S"],
+      "next": ["4S", "4C"],
+      "expectedBeats": false
+    }
+  ]
+}

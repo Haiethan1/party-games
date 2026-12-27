@@ -1,0 +1,27 @@
+# Every PR into develop closes the issue named by its branch. Separate from CI so editing the description re-runs only this.
+name: Linked issue
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  pull-requests: read
+  issues: read
+jobs:
+  linked-issue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          n=$(sed -E 's/^PG-([0-9]+).*/\1/' <<<"$HEAD_REF")
+          # GitHub can take a few seconds to register "Closes #N".
+          for i in 1 2 3 4; do
+            gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json closingIssuesReferences --jq '.closingIssuesReferences[].number' | grep -qx "$n" && exit 0
+            sleep 10
+          done
+          echo "::error::This PR must close issue #$n (from branch '$HEAD_REF'). Add 'Closes #$n' to the description."
+          exit 1
