@@ -319,3 +319,12 @@ export function evaluatePass(view: ThirteenView, playerId: string): PassEvaluati
   }
   return { canPass: true, disabledReason: null };
 }
+
+export const cardsLabel = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
+
+export function formatOrdinalRank(rank: number): string {
+  if (rank === 1) return '1st';
+  if (rank === 2) return '2nd';
+  if (rank === 3) return '3rd';
+  return `${rank}th`;
+}

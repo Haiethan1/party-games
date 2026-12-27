@@ -1,0 +1,172 @@
+import type { CSSProperties, RefObject } from 'react';
+import type { LobbyInfo } from '@party-games/platform';
+import type { ThirteenView } from '@party-games/thirteen';
+import { Badge, Card, type PlayingCard } from '@party-games/ui-kit';
+import { formatComboName } from './logic.js';
+
+const LAST_PLAY_CARD_WIDTH = 50;
+
+export function ThirteenTableCenter({
+  tableRef,
+  playRef,
+  view,
+  isMyTurn,
+  currentTurnName,
+  lastPlayPlayerName,
+  lastPlayCards,
+  lastPlayKey,
+  tableWidth,
+  errorReason,
+  selfKnockedOut,
+  selfRank,
+  latestTransfer,
+  playerMap,
+}: {
+  tableRef: RefObject<HTMLDivElement | null>;
+  playRef: RefObject<HTMLDivElement | null>;
+  view: ThirteenView;
+  isMyTurn: boolean;
+  currentTurnName: string | null;
+  lastPlayPlayerName: string | null;
+  lastPlayCards: PlayingCard[];
+  lastPlayKey: string;
+  tableWidth: number | null;
+  errorReason: string | null;
+  selfKnockedOut: boolean;
+  selfRank: number | undefined;
+  latestTransfer: ThirteenView['transfers'][number] | undefined;
+  playerMap: Map<string, LobbyInfo['players'][number]>;
+}) {
+  let turnPrompt: string;
+  if (isMyTurn) {
+    if (view.lastPlay) {
+      const comboLabel = formatComboName(
+        view.lastPlay.comboKind,
+        view.lastPlay.length,
+      ).toLowerCase();
+      turnPrompt = `Your turn — beat ${lastPlayPlayerName}'s ${comboLabel}`;
+    } else if (view.isFirstPlayOfGame) {
+      turnPrompt = 'Your turn — lead any combo including 3 of spades';
+    } else {
+      turnPrompt = 'Your turn — lead any combo';
+    }
+  } else {
+    turnPrompt = currentTurnName ? `${currentTurnName}'s turn` : 'Round ending';
+  }
+
+  const lastPlayCount = lastPlayCards.length;
+  const usableLastPlayWidth = Math.max(LAST_PLAY_CARD_WIDTH, tableWidth ?? 292);
+  const desiredLastPlayStep = lastPlayCount <= 5 ? 56 : lastPlayCount <= 7 ? 36 : 26;
+  const maxLastPlayStep =
+    lastPlayCount <= 1
+      ? LAST_PLAY_CARD_WIDTH
+      : Math.floor((usableLastPlayWidth - LAST_PLAY_CARD_WIDTH) / (lastPlayCount - 1));
+  const lastPlayStep =
+    lastPlayCount <= 1 ? LAST_PLAY_CARD_WIDTH : Math.min(desiredLastPlayStep, maxLastPlayStep);
+
+  return (
+    <div
+      ref={tableRef}
+      data-testid="thirteen-table"
+      className="flex w-full min-w-0 flex-col items-center gap-1.5 text-center"
+    >
+      <div className="flex min-h-[100px] w-full min-w-0 flex-col items-center justify-center gap-0.5">
+        <div className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm">
+          {view.lastPlay ? (
+            <>
+              <span className="truncate font-semibold text-(--pg-text)">{lastPlayPlayerName}</span>
+              <span className="shrink-0 text-(--pg-success-text-pale)">played</span>
+              <Badge variant="primary" className="shrink-0">
+                {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
+              </Badge>
+            </>
+          ) : view.isFirstPlayOfGame ? (
+            <p className="truncate text-xs text-(--pg-accent-text)">
+              Opening play must include 3 of spades
+            </p>
+          ) : null}
+        </div>
+
+        {view.lastPlay ? (
+          <div
+            ref={playRef}
+            data-testid="thirteen-last-play"
+            className="flex h-[80px] w-full min-w-0 items-center justify-center py-1"
+          >
+            {lastPlayCards.map((card, index) => (
+              <Card
+                key={`${lastPlayKey}-${card.id}`}
+                card={card}
+                size="sm"
+                interactive={false}
+                className="pg-animate-play-to-center"
+                style={
+                  {
+                    zIndex: index + 1,
+                    marginLeft:
+                      index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
+                    animationDelay: `${Math.min(index, 6) * 24}ms`,
+                  } as CSSProperties
+                }
+              />
+            ))}
+          </div>
+        ) : (
+          <div
+            data-testid="thirteen-last-play"
+            className="flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 bg-(--pg-success-inset)/55 px-4 py-2"
+          >
+            <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
+              Lead any combo
+            </p>
+          </div>
+        )}
+      </div>
+
+      <p
+        className={[
+          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
+          isMyTurn
+            ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
+            : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
+        ].join(' ')}
+      >
+        {turnPrompt}
+      </p>
+
+      <div className="flex h-[44px] w-full items-center justify-center">
+        {errorReason ? (
+          <p
+            role="alert"
+            data-testid="thirteen-action-error"
+            className="max-h-full overflow-y-auto break-words rounded-[10px] bg-(--pg-danger-inset)/85 px-3 py-0.5 text-xs font-medium text-(--pg-danger-text)"
+          >
+            {errorReason}
+          </p>
+        ) : selfKnockedOut ? (
+          <p
+            role="status"
+            data-testid="thirteen-self-status"
+            className="rounded-[12px] border border-(--pg-danger)/55 bg-(--pg-danger-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-danger-text-pale)"
+          >
+            Knocked out — you did not play a card before 1st place finished
+          </p>
+        ) : selfRank !== undefined ? (
+          <p
+            role="status"
+            data-testid="thirteen-self-status"
+            className="rounded-[12px] border border-(--pg-success)/55 bg-(--pg-success-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-success-text)"
+          >
+            You finished #{selfRank}! Waiting for remaining players...
+          </p>
+        ) : latestTransfer ? (
+          <p className="max-w-full truncate rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)">
+            Breaker bonus: {playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +
+            {latestTransfer.amount} pts from{' '}
+            {playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
