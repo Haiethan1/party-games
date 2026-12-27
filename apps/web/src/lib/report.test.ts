@@ -75,3 +75,46 @@ it('keeps stack frames with and without the message header, never the message', 
   }
   setReportSocket(undefined);
 });
+
+it('resends a report that was never answered, then drops it once answered', async () => {
+  let answer = false;
+  const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) => {
+    if (answer) ack({ ok: true });
+  });
+  setReportSocket({ connected: true, emit } as unknown as Socket);
+  flushReports();
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.now() + 120_000);
+  report('premove', 'dead-link');
+  answer = true;
+  emit.mockClear();
+  flushReports();
+  expect(emit).toHaveBeenCalledWith(
+    'client:report',
+    expect.objectContaining({ text: 'dead-link' }),
+    expect.any(Function),
+  );
+  emit.mockClear();
+  flushReports();
+  expect(emit).not.toHaveBeenCalled();
+  vi.useRealTimers();
+  setReportSocket(undefined);
+});
+
+it('caps each kind per minute without silencing the others', () => {
+  const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) =>
+    ack({ ok: true }),
+  );
+  setReportSocket({ connected: true, emit } as unknown as Socket);
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.now() + 300_000);
+  for (let i = 0; i < 40; i++) report('action', 'game:action stale');
+  expect(emit).toHaveBeenCalledTimes(10);
+  report('error', 'TypeError');
+  expect(emit).toHaveBeenCalledTimes(11);
+  vi.advanceTimersByTime(60_000);
+  report('action', 'game:action stale');
+  expect(emit).toHaveBeenCalledTimes(12);
+  vi.useRealTimers();
+  setReportSocket(undefined);
+});

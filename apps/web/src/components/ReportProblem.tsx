@@ -11,6 +11,7 @@ export function ReportProblem() {
     <>
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="min-h-[44px] px-2 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
       >
@@ -50,7 +51,7 @@ export function ReportProblem() {
               disabled={sending}
               className="min-h-[44px] min-w-[44px] px-3 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
             >
-              Send
+              Send report
             </button>
             <p role="status">{status}</p>
           </div>

@@ -7,7 +7,8 @@ export const appVersion =
   (import.meta.url.split(/[?#]/)[0]?.split('/').pop() ?? 'unknown').replace(/[^\w.+-]/g, '') ||
   'unknown';
 let socket: Socket | undefined;
-let count = 0;
+/** Send times per kind, so one noisy kind cannot silence the others for long. */
+const recent: Record<AutomaticKind, number[]> = { error: [], action: [], premove: [] };
 const queue: Report[] = [];
 
 export function setReportSocket(value: Socket | undefined): void {
@@ -16,32 +17,36 @@ export function setReportSocket(value: Socket | undefined): void {
 export function clearReportSocket(value: Socket): void {
   if (socket === value) socket = undefined;
 }
-function enqueue(item: Report): void {
-  if (queue.length >= 10) queue.shift();
-  queue.push(item);
-}
+/** A report stays queued until the server answers: a dead link loses emits without a word. */
 function send(item: Report): void {
   try {
-    if (!socket?.connected) return enqueue(item);
+    if (!socket?.connected) return;
     socket.emit('client:report', item, (ack: AckResult) => {
-      if (!ack?.ok && ack?.error?.code === 'not-in-room') enqueue(item);
+      const at = queue.indexOf(item);
+      if (at >= 0 && (ack?.ok || ack?.error?.code !== 'not-in-room')) queue.splice(at, 1);
     });
   } catch {
-    enqueue(item);
+    /* Still queued for the next flush. */
   }
 }
 export function report(kind: AutomaticKind, text: string): void {
   try {
-    if (count++ >= 30) return;
+    const now = Date.now();
+    const times = (recent[kind] = recent[kind].filter((at) => now - at < 60_000));
+    if (times.length >= 10) return;
     const safe = text.replace(/[^\w .:,;()/-]/g, ' ').slice(0, 500);
-    if (safe.trim()) send({ kind, text: safe, version: appVersion });
+    if (!safe.trim()) return;
+    times.push(now);
+    const item = { kind, text: safe, version: appVersion };
+    if (queue.length >= 10) queue.shift();
+    queue.push(item);
+    send(item);
   } catch {
     /* Reporting must never interrupt the app. */
   }
 }
 export function flushReports(): void {
-  if (!socket?.connected) return;
-  for (const item of queue.splice(0)) send(item);
+  for (const item of [...queue]) send(item);
 }
 export function sendNote(text: string): Promise<AckResult> {
   return new Promise((resolve) => {
@@ -78,7 +83,7 @@ export function sendNote(text: string): Promise<AckResult> {
 }
 function errorContext(value: unknown, filename?: string, line?: number, column?: number): string {
   const error = value instanceof Error ? value : undefined;
-  const name = error && /^[A-Za-z_$][\w$]*$/.test(error.name) ? error.name : 'Error';
+  const name = error && /^[A-Za-z_]\w*$/.test(error.name) ? error.name : 'Error';
   // Chrome repeats the message at the top of the stack; Safari and Firefox do not.
   const framesText = (error?.stack ?? '').replace(error?.message ?? '', '');
   const frames = [...framesText.matchAll(/(?:^|[/\\\s(])([\w.-]+\.js:\d+:\d+)/gm)]

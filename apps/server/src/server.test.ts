@@ -110,6 +110,16 @@ describe('Socket.IO room server', () => {
     expect(
       await emitAck(first, 'client:report', { ...automatic, text: 'bad\ntext' }),
     ).toMatchObject({ error: { code: 'invalid' } });
+    for (const [kind, text] of [
+      ['error', '3C'],
+      ['action', '3C 4D'],
+      ['action', 'game:action 3C'],
+      ['premove', '3C'],
+    ]) {
+      expect(await emitAck(first, 'client:report', { ...automatic, kind, text })).toMatchObject({
+        error: { code: 'invalid' },
+      });
+    }
     expect(
       await emitAck(first, 'client:report', { ...automatic, kind: 'note', text: 'x'.repeat(501) }),
     ).toMatchObject({ error: { code: 'invalid' } });

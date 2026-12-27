@@ -25,6 +25,12 @@ const MAX_CLIENT_ID_LENGTH = 64;
 const SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_DISCONNECT_GRACE_MS = 3 * 60_000;
 const DEFAULT_BOT_DELAY_MS = 900;
+/** Shapes of the automatic reports; none can carry a card id or a message. */
+const AUTOMATIC_REPORTS = {
+  error: /^[A-Za-z_]\w{0,60}( [\w.-]{1,80}\.js:\d+:\d+){0,3}$/,
+  action: /^[a-z]+:[A-Za-z]{1,30} [a-z-]{1,40}$/,
+  premove: /^[a-z-]{1,40}$/,
+};
 
 /** Each onlooker costs a message per move. */
 const MAX_SPECTATORS_PER_ROOM = 20;
@@ -798,7 +804,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
             throw new RoomError('invalid', 'Enter a report without control characters.');
           }
           text = text.replace(/</g, '‹').replace(/>/g, '›').replace(/@/g, '(at)');
-        } else if (!/^[\w .:,;()/-]{1,500}$/.test(text)) {
+        } else if (!AUTOMATIC_REPORTS[kind].test(text)) {
           throw new RoomError('invalid', 'Invalid report.');
         }
         const key = JSON.stringify([

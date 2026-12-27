@@ -1,7 +1,7 @@
-import type { Socket } from 'socket.io-client';
-import { setReportSocket } from '../lib/report.js';
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
+import type { Socket } from 'socket.io-client';
+import { setReportSocket } from '../lib/report.js';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { HistoryEntry, ThirteenAction, ThirteenView } from '@party-games/thirteen';
