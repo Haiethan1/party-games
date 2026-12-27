@@ -60,6 +60,8 @@ docker buildx build --platform linux/amd64,linux/arm64 --target web -t party-gam
 
 ## Logs
 
+For NAS logs after a session, see [NAS.md](NAS.md#logs-after-a-session).
+
 All services log to `stdout`/`stderr`, collected by Docker's log driver:
 
 ```sh
