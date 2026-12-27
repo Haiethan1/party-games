@@ -1,3 +1,4 @@
+import { flushReports, report } from './report.js';
 import { io, type Socket } from 'socket.io-client';
 
 export interface AckError {
@@ -44,6 +45,7 @@ export function emitAck<T extends Record<string, unknown>>(
     const timer = window.setTimeout(() => {
       if (!settled) {
         settled = true;
+        if (event !== 'client:report') report('action', `${event} timeout`);
         resolve({
           ok: false,
           error: { code: 'timeout', message: 'Request timed out. Check your connection.' },
@@ -55,6 +57,10 @@ export function emitAck<T extends Record<string, unknown>>(
       if (!settled) {
         settled = true;
         window.clearTimeout(timer);
+        if (!response.ok && event !== 'client:report')
+          report('action', `${event} ${response.error.code}`);
+        if (response.ok && ['room:create', 'room:join', 'room:reconnect'].includes(event))
+          flushReports();
         resolve(response);
       }
     });

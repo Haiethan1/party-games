@@ -1,3 +1,5 @@
+import type { Socket } from 'socket.io-client';
+import { setReportSocket } from '../lib/report.js';
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -365,6 +367,52 @@ describe('ThirteenScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
     fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
+
+  it('reports a fixed code when a pre-move error contains a card', async () => {
+    const emit = vi.fn((_event, _payload, ack) => ack({ ok: true }));
+    setReportSocket({ connected: true, emit } as unknown as Socket);
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network failed 3C'))
+      .mockResolvedValue({ ok: true });
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Network failed 3C'),
+    );
+    expect(log).toHaveBeenCalledWith('[pre-move cancelled] could not be played: Network failed 3C');
+    fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+    expect(emit).toHaveBeenCalledWith(
+      'client:report',
+      expect.objectContaining({ kind: 'premove', text: 'rejected' }),
+      expect.any(Function),
+    );
+    expect(JSON.stringify(emit.mock.calls)).not.toContain('3C');
+    setReportSocket(undefined);
     log.mockRestore();
   });
 

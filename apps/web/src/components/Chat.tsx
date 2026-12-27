@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { ReportProblem } from './ReportProblem.js';
 import type { Socket } from 'socket.io-client';
 import type { LobbyInfo } from '@party-games/platform';
 import { emitAck, formatServerError } from '../lib/socket.js';
@@ -237,6 +238,7 @@ export function ChatProvider({
                       {preset}
                     </button>
                   ))}
+                  <ReportProblem />
                 </div>
                 <form
                   onSubmit={(e) => {

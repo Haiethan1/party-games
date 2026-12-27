@@ -60,6 +60,8 @@ docker buildx build --platform linux/amd64,linux/arm64 --target web -t party-gam
 
 ## Logs
 
+Search the server logs for `client.report` to find browser error reports and player notes. Entries include the room, player, game, and app version.
+
 All services log to `stdout`/`stderr`, collected by Docker's log driver:
 
 ```sh
