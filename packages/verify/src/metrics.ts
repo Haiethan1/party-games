@@ -26,8 +26,13 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const validDate = (value: unknown): value is string =>
   typeof value === 'string' && Number.isFinite(Date.parse(value));
-const errorReason = (error: unknown): string =>
-  error instanceof Error ? error.message.split('\n')[0] || 'unknown error' : 'unknown error';
+const errorReason = (error: unknown): string => {
+  if (!(error instanceof Error)) return 'unknown error';
+  const lines = error.message.split('\n').map((line) => line.trim());
+  return (
+    lines.find((line) => line && !line.startsWith('Command failed:')) || lines[0] || 'unknown error'
+  );
+};
 
 export interface MetricsDeps {
   repoRoot?: string;

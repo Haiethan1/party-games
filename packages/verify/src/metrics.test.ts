@@ -73,7 +73,7 @@ describe('verification metrics', () => {
       attempts: { '3-1': 'failure', '4-1': 'cancelled', '5-1': 'success' },
     });
     expect(output[0]).toContain('120');
-    expect(output[0]).toContain('2');
+    expect(output[0]).toContain('2 runs');
     expect(output[1]).toContain('1/7');
     expect(output[1]).toContain('14.3%');
   });
@@ -89,7 +89,7 @@ describe('verification metrics', () => {
       issues: [],
     });
     expect(output[1]).toContain('not available');
-    expect(output[3]).toContain('0');
+    expect(output[3]).toContain('0 bugs');
     const failed = await lines({
       fail: 'issue list',
       runs: [run(1, 'success')],
@@ -98,6 +98,26 @@ describe('verification metrics', () => {
     expect(failed[0]).not.toContain('not available');
     expect(failed[1]).not.toContain('not available');
     expect(failed[3]).toContain('not available');
+  });
+  it('reports the underlying command error and falls back to the first line', async () => {
+    for (const [message, reason] of [
+      [
+        'Command failed: gh run list\n\n  authentication required\nmore details',
+        'authentication required',
+      ],
+      ['spawn gh ENOENT', 'spawn gh ENOENT'],
+      ['Command failed: gh run list\n', 'Command failed: gh run list'],
+    ]) {
+      const output: string[] = [];
+      await runMetrics({
+        repoRoot: root(),
+        runCommand: async () => {
+          throw Error(message);
+        },
+        log: (line) => output.push(line),
+      });
+      expect(output[0]).toContain(`not available (${reason})`);
+    }
   });
   it('calculates mutation score using relevant statuses and reports file count and date', async () => {
     const output = await lines(
@@ -139,7 +159,7 @@ describe('verification metrics', () => {
     expect(output[3]).toContain('v1');
   });
   it('rejects potentially truncated release and issue lists', async () => {
-    expect((await lines({ releases: Array(1000).fill({}) }))[3]).toContain('not available');
+    expect((await lines({ releases: Array(1000).fill({}) }))[3]).toContain('release limit reached');
     expect(
       (
         await lines({
@@ -147,6 +167,6 @@ describe('verification metrics', () => {
           issues: Array(1000).fill({}),
         })
       )[3],
-    ).toContain('not available');
+    ).toContain('issue limit reached');
   });
 });
