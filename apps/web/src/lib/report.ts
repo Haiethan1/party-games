@@ -10,6 +10,7 @@ let socket: Socket | undefined;
 /** Send times per kind, so one noisy kind cannot silence the others for long. */
 const recent: Record<AutomaticKind, number[]> = { error: [], action: [], premove: [] };
 const queue: Report[] = [];
+const sentOn = new WeakMap<Report, string | undefined>();
 
 export function setReportSocket(value: Socket | undefined): void {
   socket = value;
@@ -21,11 +22,15 @@ export function clearReportSocket(value: Socket): void {
 function send(item: Report): void {
   try {
     if (!socket?.connected) return;
+    if (sentOn.has(item) && sentOn.get(item) === socket.id) return;
+    sentOn.set(item, socket.id);
     socket.emit('client:report', item, (ack: AckResult) => {
+      sentOn.delete(item);
       const at = queue.indexOf(item);
       if (at >= 0 && (ack?.ok || ack?.error?.code !== 'not-in-room')) queue.splice(at, 1);
     });
   } catch {
+    sentOn.delete(item);
     /* Still queued for the next flush. */
   }
 }
