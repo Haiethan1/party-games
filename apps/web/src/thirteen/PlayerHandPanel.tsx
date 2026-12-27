@@ -1,0 +1,244 @@
+import type { Dispatch, SetStateAction } from 'react';
+import type { ThirteenView } from '@party-games/thirteen';
+import {
+  Badge,
+  Button,
+  Hand,
+  StagingTray,
+  compareThirteenByRank,
+  compareThirteenBySuit,
+  type HandSortOption,
+  type PlayingCard,
+} from '@party-games/ui-kit';
+import { ChatBubble } from '../components/Chat.js';
+import { formatComboName, type PlayEvaluation, type PassEvaluation } from './logic.js';
+import { setBeginnerHints } from './hints.js';
+import type { StagingState } from './staging.js';
+
+const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
+  { id: 'rank', label: 'Rank (13)', comparator: compareThirteenByRank },
+  { id: 'suit', label: 'Suit', comparator: compareThirteenBySuit },
+];
+
+export function PlayerHandPanel({
+  selfInactive,
+  playerId,
+  view,
+  selfPassed,
+  selfKnockedOut,
+  selfRank,
+  selectedIds,
+  setSelectedIds,
+  hintsEnabled,
+  setHintsEnabled,
+  handCards,
+  setHandCards,
+  hints,
+  setNotice,
+  submitting,
+  handlePass,
+  passEval,
+  playEval,
+  handlePlay,
+  notice,
+  isMyTurn,
+  handleStageSelected,
+  stagedCards,
+  version,
+  staging,
+  cancelPreMove,
+}: {
+  selfInactive: boolean;
+  playerId: string;
+  view: ThirteenView;
+  selfPassed: boolean;
+  selfKnockedOut: boolean;
+  selfRank: number | undefined;
+  selectedIds: string[];
+  setSelectedIds: Dispatch<SetStateAction<string[]>>;
+  hintsEnabled: boolean;
+  setHintsEnabled: Dispatch<SetStateAction<boolean>>;
+  handCards: PlayingCard[];
+  setHandCards: Dispatch<SetStateAction<PlayingCard[]>>;
+  hints: { disabledIds: string[]; recommendPass: boolean } | null;
+  setNotice: Dispatch<SetStateAction<string | null>>;
+  submitting: boolean;
+  handlePass: () => void;
+  passEval: PassEvaluation;
+  playEval: PlayEvaluation;
+  handlePlay: () => void;
+  notice: string | null;
+  isMyTurn: boolean;
+  handleStageSelected: () => void;
+  stagedCards: PlayingCard[];
+  version: number;
+  staging: StagingState;
+  cancelPreMove: (reason: string, clear?: boolean) => void;
+}) {
+  return (
+    <div
+      className={[
+        'flex w-full min-w-0 flex-col gap-2',
+        !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
+      ].join(' ')}
+    >
+      <div
+        data-hand-origin
+        className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-(--pg-overlay)/12 bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5"
+      >
+        <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
+          <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
+            <ChatBubble playerId={playerId} />
+            <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
+              Your hand ({view.hand.length})
+            </h2>
+            {selfPassed ? (
+              <Badge variant="default" className="max-sm:px-1">
+                Passed
+              </Badge>
+            ) : null}
+            {selfKnockedOut ? <Badge variant="danger">KO</Badge> : null}
+            {selfRank !== undefined ? <Badge variant="success">#{selfRank}</Badge> : null}
+          </div>
+          <div className="flex shrink-0 items-center justify-end">
+            {selectedIds.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedIds([])}
+                className="shrink-0 whitespace-nowrap max-sm:px-1 max-sm:text-xs"
+              >
+                Clear ({selectedIds.length})
+              </Button>
+            ) : null}
+            <button
+              type="button"
+              aria-label="Beginner hints"
+              aria-pressed={hintsEnabled}
+              onClick={() => {
+                const next = !hintsEnabled;
+                setHintsEnabled(next);
+                setBeginnerHints(next);
+              }}
+              className={`min-h-[44px] w-[64px] sm:w-[76px] shrink-0 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+            >
+              Hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+            </button>
+          </div>
+        </div>
+
+        <Hand
+          cards={handCards}
+          selectedIds={selectedIds}
+          {...(hints ? { disabledIds: hints.disabledIds } : {})}
+          onSelect={(ids) => {
+            setNotice(null);
+            setSelectedIds(ids);
+          }}
+          onChange={setHandCards}
+          sortOptions={THIRTEEN_SORT_OPTIONS}
+          disabled={submitting || selfInactive}
+        />
+
+        {/* Action Controls */}
+        <div className="flex flex-col gap-1">
+          <div className="grid grid-cols-3 gap-2">
+            {hints?.recommendPass ? (
+              <Button
+                variant="primary"
+                size="md"
+                disabled={submitting}
+                loading={submitting}
+                onClick={handlePass}
+                className="col-span-3 max-sm:px-2 max-sm:text-xs"
+              >
+                Pass — no legal play
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  disabled={!passEval.canPass || submitting}
+                  onClick={handlePass}
+                  className="max-sm:px-2 max-sm:text-xs"
+                >
+                  Pass
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={!playEval.canPlay || submitting}
+                  loading={submitting}
+                  onClick={handlePlay}
+                  className="col-span-2 max-sm:px-2 max-sm:text-xs"
+                >
+                  {playEval.combo
+                    ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
+                    : 'Play'}
+                </Button>
+              </>
+            )}
+          </div>
+
+          <div className="flex h-[44px] items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p
+                role="status"
+                data-testid="pre-move-notice"
+                className="line-clamp-2 text-xs leading-tight text-(--pg-accent-text-warm)"
+              >
+                {notice}
+              </p>
+              {notice ? null : hints?.recommendPass ||
+                (!playEval.canPlay && playEval.disabledReason) ? (
+                <p
+                  data-testid="play-disabled-reason"
+                  className="line-clamp-2 text-xs leading-tight text-(--pg-success-text-pale)/90"
+                >
+                  {hints?.recommendPass
+                    ? 'Nothing in your hand can play, so pass'
+                    : playEval.disabledReason}
+                </p>
+              ) : (
+                <span className="truncate text-xs font-medium text-(--pg-success-text)">
+                  {playEval.canPlay ? 'Ready to play' : ''}
+                </span>
+              )}
+            </div>
+
+            {!isMyTurn && !selfInactive ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={selectedIds.length === 0 || submitting}
+                onClick={handleStageSelected}
+                className="shrink-0 border border-(--pg-overlay)/20!"
+              >
+                Stage pre-move
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Pre-move Staging Tray */}
+      {!selfInactive ? (
+        <StagingTray
+          cards={stagedCards}
+          stateVersion={version}
+          stagedAtVersion={null}
+          statusMessage={
+            notice ??
+            (staging.cardIds.length
+              ? 'Waiting for your turn — plays automatically when your turn arrives'
+              : undefined)
+          }
+          emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
+          onClear={() => cancelPreMove('cleared by player')}
+          className="h-full"
+        />
+      ) : null}
+    </div>
+  );
+}
