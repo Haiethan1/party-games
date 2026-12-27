@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLogFile } from './logFile.js';
+import { createLogger } from './log.js';
+import { createLogFile, logUncaught } from './logFile.js';
 
 const directories: string[] = [];
 function logPath(): string {
@@ -45,5 +46,17 @@ describe('createLogFile', () => {
       write('second');
     }).not.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('logUncaught', () => {
+  it('records an Error with its stack and survives a thrown null or undefined', () => {
+    const lines: string[] = [];
+    const logger = createLogger({ write: (line) => lines.push(line) });
+    logUncaught(logger, new Error('boom'));
+    logUncaught(logger, null);
+    logUncaught(logger, undefined);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('"stack":"Error: boom');
   });
 });

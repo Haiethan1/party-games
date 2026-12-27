@@ -1,4 +1,5 @@
 import { appendFileSync, renameSync, statSync } from 'node:fs';
+import type { Logger } from './log.js';
 
 const DEFAULT_MAX_SIZE = 10 * 1024 * 1024;
 
@@ -32,4 +33,12 @@ export function createLogFile(path: string, maxSize = DEFAULT_MAX_SIZE): (line: 
       }
     }
   };
+}
+
+/** Records a crash. Anything can be thrown, `null` included, so this must not throw itself. */
+export function logUncaught(logger: Logger, err: unknown): void {
+  logger.error('server.uncaught_exception', {
+    err,
+    stack: err instanceof Error ? err.stack : undefined,
+  });
 }

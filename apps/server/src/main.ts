@@ -1,11 +1,12 @@
 import { SqlGameLog, createPgExecutor, migrate, type GameLog } from '@party-games/platform';
 import { createLogger } from './log.js';
-import { createLogFile } from './logFile.js';
+import { createLogFile, logUncaught } from './logFile.js';
 import { createServer } from './server.js';
 import { initTelemetry } from './telemetry.js';
 
 const DEFAULT_PORT = 3001;
-const fileWriter = process.env['LOG_FILE'] ? createLogFile(process.env['LOG_FILE']) : undefined;
+const logPath = process.env['LOG_FILE']?.trim();
+const fileWriter = logPath ? createLogFile(logPath) : undefined;
 let exportLog: (line: string) => void = () => {};
 const logger = createLogger({
   write: (line) => {
@@ -15,9 +16,7 @@ const logger = createLogger({
   },
 });
 
-process.on('uncaughtExceptionMonitor', (err) => {
-  logger.error('server.uncaught_exception', { err, stack: err.stack });
-});
+process.on('uncaughtExceptionMonitor', (err) => logUncaught(logger, err));
 
 async function main(): Promise<void> {
   const rawPort = process.env['PORT'];

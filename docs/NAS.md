@@ -125,6 +125,8 @@ If the server is down, use a one-off container instead:
 sudo docker compose -f nas-compose.yaml run --rm --no-deps server sh -c 'cat /app/logs/server.log.1 2>/dev/null; cat /app/logs/server.log'
 ```
 
+**In the Docker app:** run the `cat` command inside the quotes in the `server` container's terminal.
+
 The previous file exists only after rotation. Timestamps are UTC. Server logs use up to two 10 MiB files (about 20 MiB in total) and survive container updates; web, tunnel, and postgres only retain Docker's capped log buffer (three 10 MB files per container). `docker compose down -v` deletes the logs and the database.
 
 ## Backups
