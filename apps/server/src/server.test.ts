@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { createLogger } from './log.js';
 import { createNoopTelemetry } from './telemetry.js';
 import { challenge24, solve, type Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
@@ -85,6 +86,99 @@ describe('Socket.IO room server', () => {
     for (const srv of servers.splice(0)) {
       await srv.close();
     }
+  });
+
+  it('accepts seated reports with isolated per-visitor limits and safe structured logs', async () => {
+    const lines: string[] = [];
+    const srv = await createServer({
+      port: 0,
+      logger: createLogger({ write: (line) => lines.push(line) }),
+    });
+    servers.push(srv);
+    const first = await connectClient(serverUrl(srv), []);
+    const second = await connectClient(serverUrl(srv), []);
+    sockets.push(first, second);
+    const automatic = { kind: 'action', text: 'game:action invalid', version: 'index-Ab12.js' };
+    expect(await emitAck(first, 'client:report', automatic)).toMatchObject({
+      error: { code: 'not-in-room' },
+    });
+    const created = await emitAck<{ code: string; seatToken: string }>(first, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice',
+    });
+    await emitAck(second, 'room:join', { code: created.code, name: 'Bob' });
+    expect(
+      await emitAck(first, 'client:report', { ...automatic, text: 'bad\ntext' }),
+    ).toMatchObject({ error: { code: 'invalid' } });
+    for (const [kind, text] of [
+      ['error', '3C'],
+      ['action', '3C 4D'],
+      ['action', 'game:action 3C'],
+      ['premove', '3C'],
+    ]) {
+      expect(await emitAck(first, 'client:report', { ...automatic, kind, text })).toMatchObject({
+        error: { code: 'invalid' },
+      });
+    }
+    expect(
+      await emitAck(first, 'client:report', { ...automatic, kind: 'note', text: 'x'.repeat(501) }),
+    ).toMatchObject({ error: { code: 'invalid' } });
+    for (let i = 0; i < 20; i++)
+      expect(await emitAck(i % 2 ? first : second, 'client:report', automatic)).toEqual({
+        ok: true,
+      });
+    expect(await emitAck(first, 'client:report', automatic)).toMatchObject({
+      error: { code: 'rate-limited' },
+    });
+    const reconnected = await connectClient(serverUrl(srv), []);
+    sockets.push(reconnected);
+    await emitAck(reconnected, 'room:reconnect', { seatToken: created.seatToken });
+    expect(await emitAck(reconnected, 'client:report', automatic)).toMatchObject({
+      error: { code: 'rate-limited' },
+    });
+    expect(
+      await emitAck(second, 'client:report', {
+        ...automatic,
+        kind: 'note',
+        text: 'hello\n<img>@all',
+        hand: '3C',
+        seatToken: 'secret',
+        message: 'private',
+      }),
+    ).toEqual({ ok: true });
+    for (const text of ['bad\u0085', 'bad\u202e', 'bad\u2028'])
+      expect(
+        await emitAck(first, 'client:report', { ...automatic, kind: 'note', text }),
+      ).toMatchObject({ error: { code: 'invalid' } });
+    const reports = lines
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.msg === 'client.report');
+    expect(reports).toHaveLength(21);
+    expect(reports.at(-1).report).toBe('hello ‹img›(at)all');
+    expect(JSON.stringify(reports)).not.toMatch(/3C|secret|private|<|>|@/);
+  });
+
+  it('normalises newlines, carriage returns and tabs in report notes', async () => {
+    const lines: string[] = [];
+    const srv = await createServer({
+      port: 0,
+      logger: createLogger({ write: (line) => lines.push(line) }),
+    });
+    servers.push(srv);
+    const socket = await connectClient(serverUrl(srv), []);
+    sockets.push(socket);
+    await emitAck(socket, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    expect(
+      await emitAck(socket, 'client:report', {
+        kind: 'note',
+        version: 'index.js',
+        text: 'one\ntwo\rthree\tfour',
+      }),
+    ).toEqual({ ok: true });
+    const report = lines
+      .map((line) => JSON.parse(line))
+      .find((line) => line.msg === 'client.report');
+    expect(report.report).toBe('one two three four');
   });
 
   it('limits chat from sockets without seats', async () => {
@@ -174,6 +268,10 @@ describe('Socket.IO room server', () => {
       name: 'Bob',
     });
     await emitAck(spectator!, 'room:watch', { code: created.code });
+    const report = { kind: 'premove', text: 'rejected', version: 'index-ab.js' };
+    expect(await emitAck(spectator!, 'client:report', report)).toMatchObject({
+      error: { code: 'not-in-room' },
+    });
     await emitAck(other!, 'room:create', { gameId: 'challenge24', name: 'Other' });
     const received = new Map<ClientSocket, unknown[]>();
     for (const socket of [host!, guest!, spectator!, other!, waiting!]) {
@@ -187,6 +285,7 @@ describe('Socket.IO room server', () => {
     await emitAck(host!, 'room:start', {});
     await emitAck(waiting!, 'room:join', { code: created.code, name: 'Waiting' });
     expect(await emitAck(waiting!, 'chat:send', { text: 'hello' })).toEqual({ ok: true });
+    expect(await emitAck(waiting!, 'client:report', report)).toEqual({ ok: true });
     await waitForCondition(
       () =>
         received.get(host!)!.length === 1 &&
@@ -197,6 +296,9 @@ describe('Socket.IO room server', () => {
     expect(received.get(other!)).toHaveLength(0);
     await emitAck(host!, 'room:cancel', {});
     await emitAck(host!, 'room:kick', { playerId: joined.playerId });
+    expect(await emitAck(guest!, 'client:report', report)).toMatchObject({
+      error: { code: 'not-in-room' },
+    });
     expect((await emitAck<AckError>(guest!, 'chat:send', { text: 'no' })).error.code).toBe(
       'not-in-room',
     );

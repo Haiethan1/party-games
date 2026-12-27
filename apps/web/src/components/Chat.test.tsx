@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Socket } from 'socket.io-client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { setReportSocket } from '../lib/report.js';
 import { ChatBubble, ChatButton, ChatProvider } from './Chat.js';
 
 afterEach(() => {
@@ -332,4 +333,30 @@ it('limits drafts to 100 Unicode code points', () => {
   expect(input).not.toHaveAttribute('maxlength', '100');
   fireEvent.change(input, { target: { value: '😀'.repeat(101) } });
   expect(input).toHaveValue('😀'.repeat(100));
+});
+
+it('sends a problem note separately from chat', async () => {
+  const emit = vi.fn((_event, _payload, ack) => ack({ ok: true }));
+  const socket = { connected: true, on: vi.fn(), off: vi.fn(), emit } as unknown as Socket;
+  setReportSocket(socket);
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Problem note' }), {
+    target: { value: 'Something went wrong' },
+  });
+  await act(async () =>
+    fireEvent.submit(screen.getByRole('textbox', { name: 'Problem note' }).closest('form')!),
+  );
+  expect(emit).toHaveBeenCalledWith(
+    'client:report',
+    expect.objectContaining({ kind: 'note', text: 'Something went wrong' }),
+    expect.any(Function),
+  );
+  expect(screen.getByRole('status')).toHaveTextContent('Sent.');
+  setReportSocket(undefined);
 });

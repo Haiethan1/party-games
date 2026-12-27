@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
+import { clearReportSocket, setReportSocket } from './report.js';
 import { createGameSocket } from './socket.js';
 
 interface SocketContextValue {
@@ -16,6 +17,7 @@ export function RoomSocketProvider({ children }: { children: ReactNode }) {
   const [connected, setConnected] = useState<boolean>(() => socket.connected);
   const [everConnected, setEverConnected] = useState<boolean>(() => socket.connected);
   useEffect(() => {
+    setReportSocket(socket);
     const onConnect = () => {
       setConnected(true);
       setEverConnected(true);
@@ -39,6 +41,7 @@ export function RoomSocketProvider({ children }: { children: ReactNode }) {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.disconnect();
+      clearReportSocket(socket);
     };
   }, [socket]);
 

@@ -1,3 +1,4 @@
+import { report } from '../lib/report.js';
 import { ChatBubble } from '../components/Chat.js';
 import {
   useEffect,
@@ -286,6 +287,21 @@ export function ThirteenScreen({
   };
 
   const cancelPreMove = (reason: string, clear = true) => {
+    if (reason !== 'cleared by player') {
+      const codes: Record<string, string> = {
+        'missed a table update': 'missed-update',
+        'staged cards are no longer in your hand': 'cards-changed',
+        'you were knocked out': 'knocked-out',
+        'you finished': 'finished',
+        'the game is over': 'game-over',
+        'the trick reset': 'trick-reset',
+        'another action is still submitting': 'action-pending',
+      };
+      report(
+        'premove',
+        reason.startsWith('could not be played: ') ? 'rejected' : (codes[reason] ?? 'unplayable'),
+      );
+    }
     console.info(`[pre-move cancelled] ${reason}`);
     if (clear) {
       stagingRef.current = clearStaging();

@@ -25,6 +25,12 @@ const MAX_CLIENT_ID_LENGTH = 64;
 const SWEEP_INTERVAL_MS = 60_000;
 const DEFAULT_DISCONNECT_GRACE_MS = 3 * 60_000;
 const DEFAULT_BOT_DELAY_MS = 900;
+/** Shapes of the automatic reports; none can carry a card id or a message. */
+const AUTOMATIC_REPORTS = {
+  error: /^[A-Za-z_]\w{0,60}( [\w.-]{1,80}\.js:\d+:\d+){0,3}$/,
+  action: /^[a-z]+:[A-Za-z]{1,30} [a-z-]{1,40}$/,
+  premove: /^[a-z-]{1,40}$/,
+};
 
 /** Each onlooker costs a message per move. */
 const MAX_SPECTATORS_PER_ROOM = 20;
@@ -61,6 +67,21 @@ function turnMsFrom(seconds: unknown): number | undefined {
     throw new RoomError('invalid-payload', 'turnSeconds must be a whole number');
   }
   return Math.round(seconds * 1000);
+}
+
+function hasChatControls(text: string): boolean {
+  return [...text].some((char) => {
+    const code = char.codePointAt(0)!;
+    return (
+      code < 32 ||
+      (code >= 127 && code <= 159) ||
+      code === 0x61c ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    );
+  });
 }
 
 export interface CreateServerOptions {
@@ -314,6 +335,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const io = new SocketIOServer(httpServer, ioOptions);
 
   const bindings = new Map<string, SocketBinding>();
+  const reportBuckets = new Map<
+    string,
+    { bucket: TokenBucket; usedAt: number; refillMs: number }
+  >();
   const chatBuckets = new Map<string, { bucket: TokenBucket; usedAt: number }>();
   // Kept apart from `bindings`, so every seat action rejects an onlooker as not-in-room.
   const spectators = new Map<string, SpectatedRoom>();
@@ -746,6 +771,76 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    socket.on('client:report', (payload: unknown, ack?: unknown) => {
+      try {
+        const binding = bindings.get(socket.id);
+        if (!binding) throw new RoomError('not-in-room', 'Socket is not in a room');
+        const room = manager.lobbyInfo(binding.code);
+        if (
+          ![...room.players, ...(room.waiting ?? [])].some(
+            (player) => player.id === binding.playerId,
+          )
+        ) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        const body = assertPlainObject(payload);
+        const { kind, version } = body;
+        const rawText = body['text'];
+        if (
+          (kind !== 'error' && kind !== 'action' && kind !== 'premove' && kind !== 'note') ||
+          typeof version !== 'string' ||
+          version.length > 60 ||
+          !/^[\w.+-]+$/.test(version) ||
+          typeof rawText !== 'string' ||
+          !rawText.trim() ||
+          rawText.length > 500
+        ) {
+          throw new RoomError('invalid', 'Enter a short report.');
+        }
+        let text = rawText;
+        if (kind === 'note') {
+          text = text.replace(/[\n\r\t]/g, ' ');
+          if (hasChatControls(text) || /[\u2028\u2029]/.test(text)) {
+            throw new RoomError('invalid', 'Enter a report without control characters.');
+          }
+          text = text.replace(/</g, '‹').replace(/>/g, '›').replace(/@/g, '(at)');
+        } else if (!AUTOMATIC_REPORTS[kind].test(text)) {
+          throw new RoomError('invalid', 'Invalid report.');
+        }
+        const key = JSON.stringify([
+          clientIp(socket.handshake.headers, socket.handshake.address),
+          kind === 'note' ? 'note' : 'automatic',
+        ]);
+        let entry = reportBuckets.get(key);
+        if (!entry) {
+          const note = kind === 'note';
+          entry = {
+            bucket: new TokenBucket({
+              capacity: note ? 3 : 20,
+              refillPerSec: note ? 1 / 30 : 0.2,
+              now,
+            }),
+            usedAt: now(),
+            refillMs: note ? 90_000 : 100_000,
+          };
+          reportBuckets.set(key, entry);
+        }
+        entry.usedAt = now();
+        if (!entry.bucket.consume()) throw new RoomError('rate-limited', 'Rate limit exceeded');
+        logger.info('client.report', {
+          code: binding.code,
+          game: manager.roomGameId(binding.code) ?? 'unknown',
+          playerId: binding.playerId,
+          kind,
+          appVersion: version,
+          report: text,
+        });
+        sendAck(ack, { ok: true });
+      } catch (err) {
+        sendAck(ack, toErrorAck(err));
+      }
+    });
+
     socket.on('chat:send', (payload: unknown, ack?: unknown) => {
       try {
         // Not the shared per-IP limit: chat would use up join and kick for everyone on one Wi-Fi.
@@ -774,21 +869,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           payload && typeof payload === 'object'
             ? (payload as Record<string, unknown>)['text']
             : undefined;
-        if (
-          typeof text !== 'string' ||
-          [...text].some((char) => {
-            const code = char.codePointAt(0)!;
-            return (
-              code < 32 ||
-              (code >= 127 && code <= 159) ||
-              code === 0x61c ||
-              code === 0x200e ||
-              code === 0x200f ||
-              (code >= 0x202a && code <= 0x202e) ||
-              (code >= 0x2066 && code <= 0x2069)
-            );
-          })
-        ) {
+        if (typeof text !== 'string' || hasChatControls(text)) {
           throw new RoomError('invalid', 'Enter a short message without control characters.');
         }
         const trimmed = text.trim();
@@ -1007,6 +1088,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   });
 
   const sweepTimer = setInterval(() => {
+    for (const [key, entry] of reportBuckets) {
+      if (now() - entry.usedAt >= entry.refillMs) reportBuckets.delete(key);
+    }
     for (const [key, entry] of chatBuckets) {
       if (now() - entry.usedAt >= Math.max(10_000, sweepIntervalMs)) chatBuckets.delete(key);
     }
