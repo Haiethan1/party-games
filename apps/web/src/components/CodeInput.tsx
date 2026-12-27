@@ -1,4 +1,4 @@
-import { useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 
 export interface CodeInputProps {
   value: string;
@@ -17,12 +17,23 @@ function sanitizeChars(raw: string): string {
 export function CodeInput({ value, onChange, error, disabled = false }: CodeInputProps) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const normalized = sanitizeChars(value).slice(0, CODE_LENGTH);
-  const chars = Array.from({ length: CODE_LENGTH }, (_, i) => normalized[i] ?? '');
+  const [slots, setSlots] = useState<string[]>(() =>
+    Array.from({ length: CODE_LENGTH }, (_, i) => normalized[i] ?? ''),
+  );
+  const chars =
+    slots.join('') === normalized
+      ? slots
+      : Array.from({ length: CODE_LENGTH }, (_, i) => normalized[i] ?? '');
+
+  const updateSlots = (next: string[]) => {
+    setSlots(next);
+    onChange(next.join(''));
+  };
 
   const setCharAt = (index: number, char: string) => {
     const next = [...chars];
     next[index] = char;
-    onChange(next.join(''));
+    updateSlots(next);
   };
 
   const handleChange = (index: number, raw: string) => {
@@ -33,7 +44,7 @@ export function CodeInput({ value, onChange, error, disabled = false }: CodeInpu
       for (let offset = 0; offset < cleaned.length && index + offset < CODE_LENGTH; offset++) {
         merged[index + offset] = cleaned[offset] ?? '';
       }
-      onChange(merged.join(''));
+      updateSlots(merged);
       const nextFocus = Math.min(CODE_LENGTH - 1, index + cleaned.length);
       refs.current[nextFocus]?.focus();
       return;
@@ -71,7 +82,7 @@ export function CodeInput({ value, onChange, error, disabled = false }: CodeInpu
       return;
     }
     e.preventDefault();
-    onChange(text);
+    updateSlots(Array.from({ length: CODE_LENGTH }, (_, i) => text[i] ?? ''));
     const focusIdx = Math.min(CODE_LENGTH - 1, text.length);
     refs.current[focusIdx]?.focus();
   };

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Challenge24Screen } from './Challenge24Screen.js';
 import { CodeInput } from './CodeInput.js';
@@ -10,6 +11,11 @@ afterEach(() => {
 });
 
 describe('CodeInput', () => {
+  function ControlledCodeInput() {
+    const [value, setValue] = useState('ABCD');
+    return <CodeInput value={value} onChange={setValue} />;
+  }
+
   it('uppercases input, auto-advances focus, and supports 4-letter paste', () => {
     const onChange = vi.fn();
     render(<CodeInput value="" onChange={onChange} />);
@@ -26,6 +32,47 @@ describe('CodeInput', () => {
       clipboardData: { getData: () => 'abcd' },
     });
     expect(onChange).toHaveBeenLastCalledWith('ABCD');
+  });
+
+  it('preserves later slots when deleting and replacing a letter', () => {
+    render(<ControlledCodeInput />);
+    const inputs = screen.getAllByRole('textbox');
+    fireEvent.keyDown(inputs[1]!, { key: 'Backspace' });
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['A', '', 'C', 'D']);
+    fireEvent.change(inputs[1]!, { target: { value: 'x' } });
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['A', 'X', 'C', 'D']);
+  });
+
+  it('preserves later slots when a change clears a letter', () => {
+    render(<ControlledCodeInput />);
+    const inputs = screen.getAllByRole('textbox');
+    fireEvent.change(inputs[1]!, { target: { value: '' } });
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['A', '', 'C', 'D']);
+  });
+
+  it('replaces every slot when pasting over a gap', () => {
+    render(<ControlledCodeInput />);
+    const inputs = screen.getAllByRole('textbox');
+    fireEvent.keyDown(inputs[1]!, { key: 'Backspace' });
+    fireEvent.paste(inputs[1]!, { clipboardData: { getData: () => 'WXYZ' } });
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['W', 'X', 'Y', 'Z']);
+    fireEvent.keyDown(inputs[1]!, { key: 'Backspace' });
+    fireEvent.paste(inputs[1]!, { clipboardData: { getData: () => 'HI' } });
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['H', 'I', '', '']);
+  });
+
+  it('backspaces from an empty slot and moves focus with arrow keys', () => {
+    render(<ControlledCodeInput />);
+    const inputs = screen.getAllByRole('textbox');
+    inputs[1]!.focus();
+    fireEvent.keyDown(inputs[1]!, { key: 'Backspace' });
+    fireEvent.keyDown(inputs[1]!, { key: 'Backspace' });
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['', '', 'C', 'D']);
+    expect(inputs[0]).toHaveFocus();
+    fireEvent.keyDown(inputs[0]!, { key: 'ArrowRight' });
+    expect(inputs[1]).toHaveFocus();
+    fireEvent.keyDown(inputs[1]!, { key: 'ArrowLeft' });
+    expect(inputs[0]).toHaveFocus();
   });
 });
 
