@@ -9,7 +9,7 @@ When the same mistake happens twice, promote the lesson into CLAUDE.md. CLAUDE.m
 ## Copy new workspace packages into the server image
 
 What happened: The server image build broke because the Dockerfile copies workspace packages one by one and games/thirteen was missing.  
-Do instead: When adding a workspace package, add its COPY lines; apps/server/src/dockerfile.test.ts now checks this.  
+Do instead: When the server gains a new `packages/*` dependency, add a COPY line for it in the Dockerfile server-build stage; games and package.json files are picked up automatically. apps/server/src/dockerfile.test.ts checks this.  
 Link: https://github.com/Haiethan1/party-games/pull/52
 
 ## Make tests assert real invariants
