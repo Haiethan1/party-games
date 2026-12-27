@@ -76,6 +76,24 @@ it('keeps stack frames with and without the message header, never the message', 
   setReportSocket(undefined);
 });
 
+it('does not duplicate the event position when it is already a stack frame', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.now() + 180_000);
+  const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) =>
+    ack({ ok: true }),
+  );
+  setReportSocket({ connected: true, emit } as unknown as Socket);
+  installErrorReporting();
+  const error = Object.assign(new Error('private'), {
+    stack:
+      'Error: private\n at a (https://example.test/a.js:1:2)\n at b (b.js:3:4)\n at c (c.js:5:6)',
+  });
+  window.dispatchEvent(new ErrorEvent('error', { error, filename: 'a.js', lineno: 1, colno: 2 }));
+  expect(emit.mock.calls.at(-1)?.[1]).toMatchObject({ text: 'Error a.js:1:2 b.js:3:4 c.js:5:6' });
+  setReportSocket(undefined);
+  vi.useRealTimers();
+});
+
 it('resends a report that was never answered, then drops it once answered', async () => {
   let answer = false;
   const emit = vi.fn((_event: string, _payload: unknown, ack: (value: unknown) => void) => {

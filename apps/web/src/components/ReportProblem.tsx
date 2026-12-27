@@ -22,11 +22,12 @@ export function ReportProblem() {
           onSubmit={(event) => {
             event.preventDefault();
             if (!text.trim() || sending) return;
+            setStatus('');
             setSending(true);
             void sendNote(text).then((result) => {
               setSending(false);
               if (result.ok) {
-                setText('');
+                setText((current) => (current === text ? '' : current));
                 setStatus('Sent.');
               } else setStatus(formatServerError(result.error));
             });

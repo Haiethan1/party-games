@@ -799,7 +799,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         let text = rawText;
         if (kind === 'note') {
-          text = text.replace(/\n/g, ' ');
+          text = text.replace(/[\n\r\t]/g, ' ');
           if (hasChatControls(text) || /[\u2028\u2029]/.test(text)) {
             throw new RoomError('invalid', 'Enter a report without control characters.');
           }

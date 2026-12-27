@@ -158,6 +158,29 @@ describe('Socket.IO room server', () => {
     expect(JSON.stringify(reports)).not.toMatch(/3C|secret|private|<|>|@/);
   });
 
+  it('normalises newlines, carriage returns and tabs in report notes', async () => {
+    const lines: string[] = [];
+    const srv = await createServer({
+      port: 0,
+      logger: createLogger({ write: (line) => lines.push(line) }),
+    });
+    servers.push(srv);
+    const socket = await connectClient(serverUrl(srv), []);
+    sockets.push(socket);
+    await emitAck(socket, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    expect(
+      await emitAck(socket, 'client:report', {
+        kind: 'note',
+        version: 'index.js',
+        text: 'one\ntwo\rthree\tfour',
+      }),
+    ).toEqual({ ok: true });
+    const report = lines
+      .map((line) => JSON.parse(line))
+      .find((line) => line.msg === 'client.report');
+    expect(report.report).toBe('one two three four');
+  });
+
   it('limits chat from sockets without seats', async () => {
     const srv = await createServer({ port: 0 });
     servers.push(srv);

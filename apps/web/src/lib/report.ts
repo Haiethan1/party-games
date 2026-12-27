@@ -86,12 +86,14 @@ function errorContext(value: unknown, filename?: string, line?: number, column?:
   const name = error && /^[A-Za-z_]\w*$/.test(error.name) ? error.name : 'Error';
   // Chrome repeats the message at the top of the stack; Safari and Firefox do not.
   const framesText = (error?.stack ?? '').replace(error?.message ?? '', '');
-  const frames = [...framesText.matchAll(/(?:^|[/\\\s(])([\w.-]+\.js:\d+:\d+)/gm)]
-    .slice(0, 3)
-    .map((match) => match[1]);
+  const frames = [...framesText.matchAll(/(?:^|[/\\\s(])([\w.-]+\.js:\d+:\d+)/gm)].map(
+    (match) => match[1],
+  );
   const base = filename?.split(/[?#]/)[0]?.split('/').pop();
-  if (base && /^[\w.-]+\.js$/.test(base) && line && column)
-    frames.unshift(`${base}:${line}:${column}`);
+  if (base && /^[\w.-]+\.js$/.test(base) && line && column) {
+    const position = `${base}:${line}:${column}`;
+    if (!frames.includes(position)) frames.unshift(position);
+  }
   return [name, ...frames.slice(0, 3)].join(' ');
 }
 export function installErrorReporting(): void {
