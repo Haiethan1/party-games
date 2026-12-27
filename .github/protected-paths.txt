@@ -21,6 +21,9 @@ pnpm-workspace.yaml
 patches/**
 REVIEW.md
 
+# Screenshot baselines: the owner approves what the screens look like
+apps/web/e2e/__screenshots__/**
+
 # Game rules truth
 games/*/scenarios/**
 AGENTS.md
