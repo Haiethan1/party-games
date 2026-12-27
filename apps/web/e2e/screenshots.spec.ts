@@ -152,3 +152,45 @@ for (const viewport of [
     });
   }
 }
+
+for (const screenshot of [
+  ...(['light', 'warm', 'warm-dark'] as const).flatMap((theme) =>
+    screens.map((screen) => ({ screen, theme, viewport: 'desktop' as const, hints: false })),
+  ),
+  ...(['phone', 'desktop'] as const).map((viewport) => ({
+    screen: screens[3]!,
+    theme: 'dark' as const,
+    viewport,
+    hints: true,
+  })),
+]) {
+  test(`${screenshot.screen.name} - ${screenshot.viewport} - ${screenshot.hints ? 'hints' : screenshot.theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(
+      screenshot.viewport === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    );
+    await page.addInitScript(({ theme, hints }) => {
+      localStorage.setItem('party-games:settings', JSON.stringify({ theme }));
+      localStorage.setItem('party-games-thirteen-beginner-hints', String(hints));
+    }, screenshot);
+    await prepare(page, screenshot.screen.name);
+    await expect(page.getByTestId(screenshot.screen.ready)).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', screenshot.theme);
+    if (screenshot.hints) {
+      await expect(page.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const card = page.getByRole('button', { name: '3 of clubs' });
+      await expect(card).toHaveAttribute('aria-disabled', 'true');
+      await expect(card).toHaveCSS('opacity', '0.45');
+    }
+    await expect(page).toHaveScreenshot(
+      screenshot.hints
+        ? `thirteen-hints-${screenshot.viewport}.png`
+        : `${screenshot.screen.name}-desktop-${screenshot.theme}.png`,
+      { fullPage: true, animations: 'disabled' },
+    );
+  });
+}
