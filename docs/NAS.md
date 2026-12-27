@@ -111,6 +111,22 @@ If `<project-folder>` is not writable by `<user>`, run the `sudo chown` command 
 
 **In the Docker app:** paste the new [deploy/nas-compose.yaml](../deploy/nas-compose.yaml), keep your existing password in both places (and any local edits such as `TAG`), and redeploy.
 
+## Logs after a session
+
+Over SSH, from `<project-folder>`, read the previous and current server logs:
+
+```sh
+sudo docker compose -f nas-compose.yaml exec server sh -c 'cat /app/logs/server.log.1 2>/dev/null; cat /app/logs/server.log'
+```
+
+If the server is down, use a one-off container instead:
+
+```sh
+sudo docker compose -f nas-compose.yaml run --rm --no-deps server sh -c 'cat /app/logs/server.log.1 2>/dev/null; cat /app/logs/server.log'
+```
+
+The previous file exists only after rotation. Timestamps are UTC. Server logs use up to two 10 MiB files (about 20 MiB in total) and survive container updates; web, tunnel, and postgres only retain Docker's capped log buffer (three 10 MB files per container). `docker compose down -v` deletes the logs and the database.
+
 ## Backups
 
 Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH, run from `<project-folder>` (the redirect runs as `<user>`, who has no home folder):

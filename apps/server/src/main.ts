@@ -1,9 +1,23 @@
 import { SqlGameLog, createPgExecutor, migrate, type GameLog } from '@party-games/platform';
 import { createLogger } from './log.js';
+import { createLogFile } from './logFile.js';
 import { createServer } from './server.js';
 import { initTelemetry } from './telemetry.js';
 
 const DEFAULT_PORT = 3001;
+const fileWriter = process.env['LOG_FILE'] ? createLogFile(process.env['LOG_FILE']) : undefined;
+let exportLog: (line: string) => void = () => {};
+const logger = createLogger({
+  write: (line) => {
+    process.stdout.write(`${line}\n`);
+    fileWriter?.(line);
+    exportLog(line);
+  },
+});
+
+process.on('uncaughtExceptionMonitor', (err) => {
+  logger.error('server.uncaught_exception', { err, stack: err.stack });
+});
 
 async function main(): Promise<void> {
   const rawPort = process.env['PORT'];
@@ -13,12 +27,7 @@ async function main(): Promise<void> {
   }
 
   const otel = initTelemetry();
-  const logger = createLogger({
-    write: (line) => {
-      process.stdout.write(`${line}\n`);
-      otel.exportLog(line);
-    },
-  });
+  exportLog = (line) => otel.exportLog(line);
 
   const databaseUrl = process.env['DATABASE_URL']?.trim();
   let gameLog: GameLog | undefined;
@@ -64,7 +73,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  const logger = createLogger();
   logger.error('server.fatal', { err });
   process.exitCode = 1;
 });
