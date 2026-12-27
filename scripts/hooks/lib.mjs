@@ -208,6 +208,32 @@ export function buildBlockOutput(outputText, maxLines = 60) {
   };
 }
 
+/** True if any line of `text` is `TEST-CHANGES: <reason>`. */
+export function testChangesExplained(text) {
+  return typeof text === 'string' && /^[ \t]*TEST-CHANGES:[ \t]*\S/m.test(text);
+}
+
+const GUARD_PREFIX =
+  'The test-weakening guard has findings. Restore the tests, or if the change is intended, explain it on its own line as TEST-CHANGES: <why> in every final message on this branch (and in the PR description). If you are blocked on the owner, end your message with NEEDS-OWNER: <what you need>.';
+
+/**
+ * Decides what the Stop hook does with a `guard --worktree --strict` run: `error` when the guard
+ * could not run, `block` or `warn` on findings, else undefined.
+ */
+export function guardVerdict({ status, stdout, stderr, error }, assistantText) {
+  const output = (stdout ?? '').trim();
+  // pnpm also exits 1 when it cannot run the script, so require the guard's own words.
+  if (status !== 1 || !output.includes('potential test-weakening')) {
+    return status === 0 && !error
+      ? undefined
+      : { action: 'error', text: (stderr ?? '').trim() || error?.message || `exit ${status}` };
+  }
+  if (testChangesExplained(assistantText) || needsOwner(assistantText)) {
+    return { action: 'warn', text: output };
+  }
+  return { action: 'block', text: `${GUARD_PREFIX}\n\n${output}` };
+}
+
 // Antigravity sends camelCase keys (hookEventName); Claude Code sends hook_event_name.
 export function isAgyInput(input) {
   return typeof input?.hookEventName === 'string';

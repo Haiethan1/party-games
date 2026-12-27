@@ -4,6 +4,7 @@ import {
   buildBlockOutput,
   buildPnpmSpawnSpec,
   editedFilePath,
+  guardVerdict,
   lastAssistantText,
   needsOwner,
   shouldRunStop,
@@ -201,5 +202,31 @@ describe('Antigravity input', () => {
     expect(edited(call('write_file', 'C:/Repo/b.ts'))).toBe(true);
     expect(edited(call('write_file', 'C:\\Users\\x\\.gemini\\plan.md'))).toBe(false);
     expect(edited(call('read_file', 'C:\\repo\\a.ts'))).toBe(false);
+  });
+});
+
+describe('guardVerdict', () => {
+  const findings = { status: 1, stdout: 'Found 1 potential test-weakening change(s):\n- x' };
+
+  it('passes a clean run', () => {
+    expect(guardVerdict({ status: 0, stdout: 'No test-weakening findings.' }, '')).toBeUndefined();
+  });
+
+  it('blocks unexplained findings, including an empty reason', () => {
+    expect(guardVerdict(findings, 'done').action).toBe('block');
+    expect(guardVerdict(findings, 'TEST-CHANGES:  ').action).toBe('block');
+  });
+
+  it('only warns once explained or waiting on the owner', () => {
+    const explained = 'Done.\nTEST-CHANGES: the rule was removed\nMore.';
+    expect(guardVerdict(findings, explained).action).toBe('warn');
+    expect(guardVerdict(findings, 'NEEDS-OWNER: confirm the removal').action).toBe('warn');
+  });
+
+  it('reports a guard that could not run instead of blocking', () => {
+    expect(guardVerdict({ status: 2, stderr: 'no origin/develop' }, '').action).toBe('error');
+    expect(guardVerdict({ status: 1, stdout: '', stderr: 'tsx not found' }, '').action).toBe(
+      'error',
+    );
   });
 });

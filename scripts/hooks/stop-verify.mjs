@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import {
   agyEditedRepo,
   buildBlockOutput,
+  guardVerdict,
   isAgyInput,
   lastAssistantText,
   needsOwner,
@@ -26,6 +27,57 @@ function readStdinJson() {
   } catch {
     return {};
   }
+}
+
+// Claude Code passes the last message directly; the transcript is only a fallback for older versions.
+function lastMessage(input) {
+  if (typeof input.last_assistant_message === 'string' && input.last_assistant_message) {
+    return input.last_assistant_message;
+  }
+  const transcriptPath = input.transcript_path ?? input.transcriptPath;
+  if (typeof transcriptPath === 'string' && existsSync(transcriptPath)) {
+    try {
+      return lastAssistantText(readFileSync(transcriptPath, 'utf8'));
+    } catch {
+      // No message available: treat as neither explained nor blocked on the owner.
+    }
+  }
+  return '';
+}
+
+// Antigravity rejects unknown keys such as systemMessage, so it gets warnings on stderr.
+function warn(input, message) {
+  if (isAgyInput(input)) {
+    process.stderr.write(`stop-verify: ${message}\n`);
+    return undefined;
+  }
+  return { systemMessage: message };
+}
+
+// Antigravity's word for "do not stop yet" is "continue".
+function block(input, output) {
+  return isAgyInput(input) ? { ...output, decision: 'continue' } : output;
+}
+
+function checkTestChanges(input) {
+  const run = runPnpm(['-s', 'guard', '--worktree', '--strict'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    timeout: 15_000,
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  const verdict = guardVerdict(run, lastMessage(input));
+  if (!verdict) {
+    return undefined;
+  }
+  if (verdict.action === 'block') {
+    return block(input, { decision: 'block', reason: verdict.text });
+  }
+  if (verdict.action === 'error') {
+    process.stderr.write(`stop-verify: warning: test guard did not run: ${verdict.text}\n`);
+    return undefined;
+  }
+  return warn(input, verdict.text);
 }
 
 function main(input) {
@@ -98,37 +150,17 @@ function main(input) {
   });
 
   if (result.status === 0 && !result.error) {
-    return undefined;
+    return checkTestChanges(input);
   }
 
-  // Claude Code passes the last message directly; the transcript is only a fallback for older versions.
-  const transcriptPath = input.transcript_path ?? input.transcriptPath;
-  let assistantMsg =
-    typeof input.last_assistant_message === 'string' ? input.last_assistant_message : '';
-  if (!assistantMsg && typeof transcriptPath === 'string' && existsSync(transcriptPath)) {
-    try {
-      assistantMsg = lastAssistantText(readFileSync(transcriptPath, 'utf8'));
-    } catch {
-      // No message available: treat as not blocked on the owner.
-    }
-  }
-
-  if (needsOwner(assistantMsg)) {
-    const warning = 'Change is NOT verified (verify:fast failed).';
-    // Antigravity rejects unknown keys such as systemMessage.
-    if (isAgyInput(input)) {
-      process.stderr.write(`stop-verify: ${warning}\n`);
-      return undefined;
-    }
-    return { systemMessage: warning };
+  if (needsOwner(lastMessage(input))) {
+    return warn(input, 'Change is NOT verified (verify:fast failed).');
   }
 
   const combined = [result.stdout ?? '', result.stderr ?? '', result.error?.message ?? '']
     .filter(Boolean)
     .join('\n');
-  const block = buildBlockOutput(combined, 60);
-  // Antigravity's word for "do not stop yet" is "continue".
-  return isAgyInput(input) ? { ...block, decision: 'continue' } : block;
+  return block(input, buildBlockOutput(combined, 60));
 }
 
 const input = readStdinJson();
