@@ -22,7 +22,8 @@
     "tunnel": "node scripts/tunnel.mjs",
     "smoke": "node scripts/smoke.mjs",
     "guard": "tsx packages/verify/src/test-weakening.ts",
-    "replay": "tsx packages/verify/src/replay-diff.ts"
+    "replay": "tsx packages/verify/src/replay-diff.ts",
+    "metrics": "tsx packages/verify/src/metrics.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
