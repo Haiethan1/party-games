@@ -1,3 +1,4 @@
+import { ChatBubble } from '../components/Chat.js';
 import type { LobbyInfo } from '@party-games/platform';
 import type { HistoryEntry, ThirteenView } from '@party-games/thirteen';
 import {
@@ -99,6 +100,7 @@ export function ThirteenGameOver({
     const isKo = koSet.has(id);
     return {
       id,
+      nameOverlay: <ChatBubble playerId={id} />,
       name: `${player?.name ?? id}${isKo ? ' (KO)' : ''}`,
       score: player?.score ?? delta,
       delta,

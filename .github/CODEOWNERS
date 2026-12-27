@@ -19,5 +19,6 @@ pnpm-workspace.yaml @Haiethan1
 patches/** @Haiethan1
 REVIEW.md @Haiethan1
 games/*/scenarios/** @Haiethan1
+apps/web/e2e/__screenshots__/** @Haiethan1
 AGENTS.md @Haiethan1
 CLAUDE.md @Haiethan1

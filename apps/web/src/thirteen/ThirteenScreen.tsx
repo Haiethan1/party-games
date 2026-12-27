@@ -1,3 +1,4 @@
+import { ChatBubble } from '../components/Chat.js';
 import {
   useEffect,
   useLayoutEffect,
@@ -404,18 +405,21 @@ export function ThirteenScreen({
         aria-label={statusParts.join(', ')}
         className={['flex min-w-0 p-1', seatWidthClass, seatLayoutClass].join(' ')}
       >
-        <span
-          data-testid="opponent-name"
-          className={[
-            'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
-            nameplateWidthClass,
-            connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
-            disconnectedClass,
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        >
-          {name}
+        <span className={['relative flex flex-col', nameplateWidthClass].join(' ')}>
+          <ChatBubble playerId={oppId} />
+          <span
+            data-testid="opponent-name"
+            className={[
+              'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
+              nameplateWidthClass,
+              connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
+              disconnectedClass,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            {name}
+          </span>
         </span>
 
         {spectating ? (
@@ -729,7 +733,8 @@ export function ThirteenScreen({
                 className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-(--pg-overlay)/12 bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5"
               >
                 <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
-                  <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+                  <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
+                    <ChatBubble playerId={playerId} />
                     <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
                       Your hand ({view.hand.length})
                     </h2>

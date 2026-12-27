@@ -41,6 +41,10 @@
           {
             "context": "test-guard",
             "integration_id": 15368
+          },
+          {
+            "context": "images",
+            "integration_id": 15368
           }
         ]
       }
