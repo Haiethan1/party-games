@@ -124,6 +124,17 @@ describe('win and pile alerts', () => {
     expect(thirteen.room.update(prev, next, NAMES, 'p1').cues).not.toContain('win');
   });
 
+  it('does not identify a pile taker when a restart was missed', () => {
+    const prev = makeView({
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const next = makeView({
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      trickLeader: 'p2',
+    });
+    expect(detectPileTaker(prev, next)).toBeNull();
+  });
+
   it('identifies a pile taken by a pass or a play, including a player who went out', () => {
     const lastPlay = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
     const prev = makeView({ currentTurn: 'p1', lastPlay });

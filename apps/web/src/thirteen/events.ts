@@ -48,6 +48,8 @@ export function detectCues(
 /** Identifies the player who cleared the trick when the update is unambiguous. */
 export function detectPileTaker(prev: ThirteenView | null, next: ThirteenView): string | null {
   if (!prev || prev.over || next.over || next.lastPlay) return null;
+  if (Object.entries(next.handCounts).some(([id, count]) => count > (prev.handCounts[id] ?? 0)))
+    return null;
   const actor = prev.currentTurn;
   const dropped = Object.keys(prev.handCounts).filter(
     (id) => (next.handCounts[id] ?? 0) < (prev.handCounts[id] ?? 0),
