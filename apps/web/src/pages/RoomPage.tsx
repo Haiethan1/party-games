@@ -50,6 +50,7 @@ export function RoomPage() {
   const [spectating, setSpectating] = useState(false);
   const [queueId, setQueueId] = useState<string | null>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
+  const [queuePending, setQueuePending] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
   const [gameView, setGameView] = useState<GameViewPayload | null>(null);
@@ -539,15 +540,20 @@ export function RoomPage() {
 
   const handleQueue = async () => {
     setQueueError(null);
-    const ack = queueId
-      ? await emitAck<Record<string, never>>(socket, 'queue:leave', {})
-      : await emitAck<{ id: string }>(socket, 'queue:join', { name: joinName.trim() });
-    if (!ack.ok) {
-      setQueueError(formatServerError(ack.error));
-      return;
+    setQueuePending(true);
+    try {
+      const ack = queueId
+        ? await emitAck<Record<string, never>>(socket, 'queue:leave', {})
+        : await emitAck<{ id: string }>(socket, 'queue:join', { name: joinName.trim() });
+      if (!ack.ok) {
+        setQueueError(formatServerError(ack.error));
+        return;
+      }
+      if ('id' in ack && spectatingRef.current) setQueueId(ack.id as string);
+      else setQueueId(null);
+    } finally {
+      setQueuePending(false);
     }
-    if ('id' in ack && spectatingRef.current) setQueueId(ack.id as string);
-    else setQueueId(null);
   };
 
   const handleStartGame = async () => {
@@ -812,7 +818,7 @@ export function RoomPage() {
 
         {inRoom && spectating ? (
           <Panel className="flex flex-col gap-2">
-            <span>Waiting for a seat</span>
+            <span>{queueId ? 'Waiting for a seat' : 'Want a seat?'}</span>
             <div className="flex flex-wrap items-end gap-2">
               {!queueId ? (
                 <TextField
@@ -822,7 +828,7 @@ export function RoomPage() {
                   onChange={(e) => setJoinName(e.target.value)}
                 />
               ) : null}
-              <Button onClick={() => void handleQueue()}>
+              <Button disabled={queuePending} onClick={() => void handleQueue()}>
                 {queueId ? 'Leave queue' : 'Join queue'}
               </Button>
             </div>

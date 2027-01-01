@@ -568,7 +568,7 @@ export class RoomManager {
       throw new RoomError('removed', 'You were removed from this room');
     const trimmed = normalizeName(name);
     if (
-      [...room.players, ...room.waiting, ...room.queue].some(
+      [...room.players.filter((p) => !p.left), ...room.waiting, ...room.queue].some(
         (p) => p.name.toLowerCase() === trimmed.toLowerCase(),
       )
     )
@@ -576,6 +576,10 @@ export class RoomManager {
     const id = randomUUID();
     room.queue.push({ id, name: trimmed, clientId });
     this.admitQueue(room);
+    if (!room.started && !room.players.some((p) => p.id === room.hostId)) {
+      const heir = room.players.find((p) => !p.isBot && p.connected);
+      if (heir) room.hostId = heir.id;
+    }
     this.reopenForStrandedWaiter(room.code);
     return id;
   }
@@ -915,7 +919,9 @@ export class RoomManager {
     if (
       player.left &&
       (room.players.filter((p) => !p.left).length + room.waiting.length >= room.plugin.maxPlayers ||
-        room.waiting.some((p) => p.name.toLowerCase() === player.name.toLowerCase()))
+        [...room.waiting, ...room.queue].some(
+          (p) => p.name.toLowerCase() === player.name.toLowerCase(),
+        ))
     ) {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Seat no longer available');
