@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ThirteenView } from '@party-games/thirteen';
+import { thirteen, type ThirteenView } from '@party-games/thirteen';
 import { makeCard } from '@party-games/ui-kit';
 import {
+  explainTableState,
   evaluatePass,
   evaluatePlaySelection,
   formatComboName,
@@ -146,4 +147,103 @@ describe('thirteen logic', () => {
     expect(formatInstantWinReason('six_pairs')).toBe('6 pairs');
     expect(formatInstantWinReason('thirteen_straight')).toBe('13-card straight (3 through 2)');
   });
+});
+
+describe('public table explanation', () => {
+  const names = new Map([
+    ['p1', 'Alice'],
+    ['p2', 'Bob'],
+    ['p3', 'Cara'],
+    ['p4', 'Dan'],
+  ]);
+  const play = { player: 'p1', cards: ['3S'], comboKind: 'single' as const, length: 1 };
+  it('explains opening and carried-over leads', () => {
+    expect(explainTableState(makeBaseView({ isFirstPlayOfGame: true }), names, 'p1')).toBe(
+      'You lead first. The opening play must include the 3 of spades.',
+    );
+    expect(explainTableState(makeBaseView(), names, null)).toBe('Alice leads this hand.');
+  });
+  it('explains cleared piles without inventing a reason', () => {
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], finishedOrder: ['p1'] }),
+        names,
+        'p1',
+      ),
+    ).toBe('Pile cleared. Bob leads next: you went out and everyone else passed.');
+    expect(explainTableState(makeBaseView({ earlierPlays: [play] }), names, 'p1')).toBe(
+      'Pile cleared. You lead next: everyone else passed on your single.',
+    );
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], finishedOrder: ['p1'] }),
+        names,
+        null,
+      ),
+    ).toBe('Pile cleared. Bob leads next: Alice went out and everyone else passed.');
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], knockedOut: ['p1'] }),
+        names,
+        null,
+      ),
+    ).toBe('Pile cleared. Bob leads next.');
+  });
+  it('shows only active passers on a live pile', () => {
+    expect(
+      explainTableState(makeBaseView({ lastPlay: play, passed: ['p2', 'p1'] }), names, 'p1'),
+    ).toBe('You and Bob passed.');
+    expect(
+      explainTableState(
+        makeBaseView({ lastPlay: play, passed: ['p2', 'p3', 'p4'], knockedOut: ['p4'] }),
+        names,
+        null,
+      ),
+    ).toBe('Bob and Cara passed.');
+    expect(explainTableState(makeBaseView({ lastPlay: play, passed: ['p1'] }), names, 'p1')).toBe(
+      'You passed.',
+    );
+  });
+});
+
+it('explains resolver-cleared piles when a leader stays in or goes out', () => {
+  const names = new Map([
+    ['p1', 'Alice'],
+    ['p2', 'Bob'],
+    ['p3', 'Cara'],
+    ['p4', 'Dan'],
+  ]);
+  let stayed = false;
+  let wentOut = false;
+  for (let game = 0; game < 100 && (!stayed || !wentOut); game++) {
+    let random = game + 1;
+    let state = thirteen.init(`explanation-${game}`, undefined, ['p1', 'p2', 'p3', 'p4']);
+    let step = 0;
+    while (!state.over && step < 500) {
+      const actor = state.currentTurn!;
+      const actions = thirteen.legalActions(state, actor);
+      random = (random * 1664525 + 1013904223) >>> 0;
+      const action = actions[random % actions.length]!;
+      const prev = thirteen.viewFor(state, 'p1');
+      state = thirteen.apply(state, action, actor, { seed: state.seed, step, at: step * 1000 });
+      step++;
+      const view = thirteen.viewFor(state, 'p1');
+      const last = view.earlierPlays.at(-1);
+      if (view.over || !prev.lastPlay || view.lastPlay || !last || !view.currentTurn) continue;
+      const text = explainTableState(view, names, null);
+      if (last.player === view.currentTurn) {
+        expect(text).toBe(
+          `Pile cleared. ${names.get(view.currentTurn)} leads next: everyone else passed on their ${formatComboName(last.comboKind, last.length).toLowerCase()}.`,
+        );
+        stayed = true;
+      } else if (view.finishedOrder.includes(last.player)) {
+        expect(text).toBe(
+          `Pile cleared. ${names.get(view.currentTurn)} leads next: ${names.get(last.player)} went out and everyone else passed.`,
+        );
+        wentOut = true;
+      }
+    }
+  }
+  expect(stayed).toBe(true);
+  expect(wentOut).toBe(true);
 });
