@@ -24,7 +24,6 @@ const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
 export function PlayerHandPanel({
   selfInactive,
   playerId,
-  currentTurnName,
   lastPlayPlayerName,
   view,
   selfPassed,
@@ -56,7 +55,6 @@ export function PlayerHandPanel({
 }: {
   selfInactive: boolean;
   playerId: string;
-  currentTurnName: string | null;
   lastPlayPlayerName: string | null;
   view: ThirteenView;
   selfPassed: boolean;
@@ -103,7 +101,9 @@ export function PlayerHandPanel({
                 ? 'Your turn — lead with the 3 of spades'
                 : isMyTurn
                   ? 'Your turn — lead any combo'
-                  : `Waiting for ${currentTurnName ?? 'the next player'}${selfPassed ? ' — you passed' : ''}`;
+                  : selfPassed
+                    ? 'You passed'
+                    : 'Wait for your turn';
   return (
     <div
       className={[

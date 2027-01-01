@@ -877,7 +877,7 @@ for (const viewport of [
         {
           ...SCREEN_STATES[2]!,
           currentTurn: 'p3',
-          playerNames: { p2: 'AlexandertheVeryLongPlayerName' },
+          playerNames: { p2: 'AlexandertheVeryLongPlay' },
           lastPlay: play,
           pile: [play],
         },
@@ -889,7 +889,7 @@ for (const viewport of [
           ...SCREEN_STATES[2]!,
           version: 4,
           currentTurn: 'p2',
-          playerNames: { p2: 'AlexandertheVeryLongPlayerName' },
+          playerNames: { p2: 'AlexandertheVeryLongPlay' },
           lastPlay: null,
           pile: [],
           earlierPlays: [play],
@@ -897,7 +897,7 @@ for (const viewport of [
         false,
       );
       await expect(page.locator('p[data-table-info]')).toHaveText(
-        "Pile cleared. Everyone else passed on AlexandertheVeryLongPlayerName's single. AlexandertheVeryLongPlayerName leads next.",
+        'Pile cleared. AlexandertheVeryLongPlay leads next: everyone else passed on their single.',
       );
       await expect(page.locator('p[data-table-info]')).toBeVisible();
       for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)

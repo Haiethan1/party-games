@@ -532,7 +532,6 @@ export function ThirteenScreen({
             <PlayerHandPanel
               selfInactive={selfInactive}
               playerId={playerId}
-              currentTurnName={currentTurnName}
               lastPlayPlayerName={lastPlayPlayerName}
               view={view}
               selfPassed={selfPassed}

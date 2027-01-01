@@ -278,6 +278,14 @@ describe('screen reader announcements', () => {
       'You played 1 card. You lead this hand.',
     );
   });
+  it('announces why the pile cleared and who leads next', () => {
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const prev = makeView({ currentTurn: 'p1', lastPlay });
+    const next = makeView({ currentTurn: 'p2', lastPlay: null, earlierPlays: [lastPlay] });
+    expect(announceThirteen(prev, next, NAMES, 'p4')).toBe(
+      'Alice passed. Pile cleared. Bob leads next: everyone else passed on their single.',
+    );
+  });
   it('announces all instant winners', () => {
     const over = makeView({
       over: true,

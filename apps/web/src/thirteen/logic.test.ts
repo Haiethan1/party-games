@@ -165,7 +165,7 @@ describe('public table explanation', () => {
   });
   it('explains cleared piles without inventing a reason', () => {
     expect(explainTableState(makeBaseView({ earlierPlays: [play] }), names, 'p1')).toBe(
-      'Pile cleared. Everyone else passed on your single. You lead next.',
+      'Pile cleared. You lead next: everyone else passed on your single.',
     );
     expect(
       explainTableState(
@@ -173,7 +173,7 @@ describe('public table explanation', () => {
         names,
         null,
       ),
-    ).toBe('Pile cleared. Alice went out and everyone else passed. Bob leads next.');
+    ).toBe('Pile cleared. Bob leads next: Alice went out and everyone else passed.');
     expect(
       explainTableState(
         makeBaseView({ currentTurn: 'p2', earlierPlays: [play], knockedOut: ['p1'] }),
@@ -223,12 +223,12 @@ it('explains resolver-cleared piles when a leader stays in or goes out', () => {
       const text = explainTableState(view, names, null);
       if (last.player === view.currentTurn) {
         expect(text).toBe(
-          `Pile cleared. Everyone else passed on ${names.get(last.player)}'s ${formatComboName(last.comboKind, last.length).toLowerCase()}. ${names.get(view.currentTurn)} leads next.`,
+          `Pile cleared. ${names.get(view.currentTurn)} leads next: everyone else passed on their ${formatComboName(last.comboKind, last.length).toLowerCase()}.`,
         );
         stayed = true;
       } else if (view.finishedOrder.includes(last.player)) {
         expect(text).toBe(
-          `Pile cleared. ${names.get(last.player)} went out and everyone else passed. ${names.get(view.currentTurn)} leads next.`,
+          `Pile cleared. ${names.get(view.currentTurn)} leads next: ${names.get(last.player)} went out and everyone else passed.`,
         );
         wentOut = true;
       }

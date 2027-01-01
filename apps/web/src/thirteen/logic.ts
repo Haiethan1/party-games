@@ -211,13 +211,15 @@ export function explainTableState(
     return `${lead(turn)} first. The opening play must include the 3 of spades.`;
   const last = view.earlierPlays.at(-1);
   if (!last) return `${lead(turn)} this hand.`;
+  // Leader first: a long reason may be clipped on a narrow table.
+  const cleared = `Pile cleared. ${lead(turn)} next`;
   if (last.player === turn) {
-    const possessive = turn === selfId ? 'your' : `${name(turn)}'s`;
-    return `Pile cleared. Everyone else passed on ${possessive} ${formatComboName(last.comboKind, last.length).toLowerCase()}. ${lead(turn)} next.`;
+    const combo = formatComboName(last.comboKind, last.length).toLowerCase();
+    return `${cleared}: everyone else passed on ${turn === selfId ? 'your' : 'their'} ${combo}.`;
   }
   if (view.finishedOrder.includes(last.player))
-    return `Pile cleared. ${name(last.player)} went out and everyone else passed. ${lead(turn)} next.`;
-  return `Pile cleared. ${lead(turn)} next.`;
+    return `${cleared}: ${name(last.player)} went out and everyone else passed.`;
+  return `${cleared}.`;
 }
 
 /** Human-readable label for an instant-win deal condition. */
