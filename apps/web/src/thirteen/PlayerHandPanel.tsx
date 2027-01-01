@@ -29,6 +29,8 @@ export function PlayerHandPanel({
   selfRank,
   selectedIds,
   setSelectedIds,
+  raisedIds,
+  setRaisedIds,
   hintsEnabled,
   setHintsEnabled,
   handCards,
@@ -56,6 +58,8 @@ export function PlayerHandPanel({
   selfRank: number | undefined;
   selectedIds: string[];
   setSelectedIds: Dispatch<SetStateAction<string[]>>;
+  raisedIds: string[];
+  setRaisedIds: Dispatch<SetStateAction<string[]>>;
   hintsEnabled: boolean;
   setHintsEnabled: Dispatch<SetStateAction<boolean>>;
   handCards: PlayingCard[];
@@ -130,6 +134,8 @@ export function PlayerHandPanel({
         <Hand
           cards={handCards}
           selectedIds={selectedIds}
+          raisedIds={raisedIds}
+          onRaisedChange={setRaisedIds}
           {...(hints ? { disabledIds: hints.disabledIds } : {})}
           onSelect={(ids) => {
             setNotice(null);

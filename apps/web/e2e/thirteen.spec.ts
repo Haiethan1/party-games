@@ -8,8 +8,11 @@ import {
   parseCardId,
   type Card,
   type Combo,
+  type ThirteenView,
 } from '@party-games/thirteen';
+import type { LobbyInfo } from '@party-games/platform';
 import { expect, test, type Page } from '@playwright/test';
+import type { GameViewPayload } from '../src/games/types.js';
 
 const SCREENSHOT_DIR = path.resolve(import.meta.dirname, 'screenshots');
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
@@ -139,6 +142,139 @@ async function findActivePage(pages: readonly Page[]): Promise<{
   }
   throw new Error('Timed out waiting for an active Thirteen turn or game-over state');
 }
+
+test('selected cards can be dragged between rows with touch at phone width', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const host = await context.newPage();
+  try {
+    const room: LobbyInfo = {
+      code: 'ABCD',
+      gameId: 'thirteen',
+      host: 'p1',
+      started: true,
+      version: 2,
+      players: ['Alice', 'Bob', 'Cara', 'Dan'].map((name, i) => ({
+        id: `p${i + 1}`,
+        name,
+        connected: true,
+        isBot: false,
+      })),
+    };
+    const view: ThirteenView = {
+      players: ['p1', 'p2', 'p3', 'p4'],
+      hand: ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH', '2S'],
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      currentTurn: 'p1',
+      trickLeader: null,
+      lastPlay: null,
+      passed: [],
+      finishedOrder: [],
+      knockedOut: [],
+      hasPlayed: { p1: false, p2: false, p3: false, p4: false },
+      isFirstPlayOfGame: true,
+      instantWins: {},
+      rankings: null,
+      transfers: [],
+      history: [],
+      pointDeltas: null,
+      over: false,
+    };
+    await host.routeWebSocket(/\/socket\.io\//, (socket) => {
+      socket.send(
+        '0' +
+          JSON.stringify({
+            sid: 'engine-id',
+            upgrades: [],
+            pingInterval: 25000,
+            pingTimeout: 20000,
+            maxPayload: 1000000,
+          }),
+      );
+      socket.onMessage((message) => {
+        if (typeof message !== 'string') return;
+        if (message === '40') {
+          socket.send('40' + JSON.stringify({ sid: 'socket-id' }));
+          return;
+        }
+        if (message === '2') {
+          socket.send('3');
+          return;
+        }
+        const match = /^42(\d+)(\[.*\])$/.exec(message);
+        if (!match) return;
+        const event: unknown = JSON.parse(match[2]!);
+        if (!Array.isArray(event) || event[0] !== 'room:reconnect') return;
+        const payload: GameViewPayload = { version: room.version, view };
+        socket.send('42' + JSON.stringify(['room:state', room]));
+        socket.send('42' + JSON.stringify(['game:view', payload]));
+        socket.send('43' + match[1] + JSON.stringify([{ ok: true, code: 'ABCD', playerId: 'p1' }]));
+      });
+    });
+    await host.addInitScript(() => {
+      localStorage.setItem(
+        'party-games:seat',
+        JSON.stringify([{ code: 'ABCD', name: 'Alice', seatToken: 'fixture-seat' }]),
+      );
+    });
+    await host.goto('/r/ABCD');
+    await expect(host.getByTestId('card-hand-track')).toBeVisible();
+    const cards = host.locator('[data-testid="card-hand-track"] button[data-card-id]');
+    await expect(cards).toHaveCount(13);
+    const before = await cards.evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute('data-card-id')),
+    );
+    await cards.nth(0).click();
+    await cards.nth(1).click();
+    const toggle = host.getByRole('button', { name: 'Raise cards' });
+    await expect(toggle).toBeVisible();
+    const positions = await host
+      .getByTestId('card-hand')
+      .locator('button')
+      .evaluateAll((elements) =>
+        elements
+          .filter((element) =>
+            ['Rank (13)', 'Suit', 'Raise cards', 'Move card left', 'Move card right'].includes(
+              element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '',
+            ),
+          )
+          .map((element) => element.getBoundingClientRect().top),
+      );
+    expect(positions).toHaveLength(5);
+    expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(2);
+    await host.evaluate(() => {
+      document.body.style.minHeight = '1800px';
+    });
+    await cards.nth(0).scrollIntoViewIfNeeded();
+    const box = await cards.nth(0).boundingBox();
+    expect(box).not.toBeNull();
+    const cdp = await host.context().newCDPSession(host);
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const delta of [15, 35, 60, 90]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y + delta }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect
+      .poll(() =>
+        cards.evaluateAll((elements) =>
+          elements.map((element) => element.getAttribute('data-card-id')),
+        ),
+      )
+      .toEqual([...before.slice(2, 8), before[0], before[1], ...before.slice(8)]);
+  } finally {
+    await context.close();
+  }
+});
 
 test('full 4-player Thirteen flow with lobby 4-player gate, random legal play loop, and mobile screenshots', async ({
   browser,

@@ -216,6 +216,101 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('raises selected and unselected cards by the same offset', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
+    const onRaisedChange = vi.fn();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Hand
+        cards={cards}
+        selectedIds={['3S']}
+        onChange={onChange}
+        onRaisedChange={onRaisedChange}
+      />,
+    );
+    const selected = screen.getByRole('button', { name: '3 of spades' }).parentElement;
+    const unselected = screen.getByRole('button', { name: '4 of clubs' }).parentElement;
+    expect(selected).toHaveStyle({ top: '0px' });
+    expect(unselected).toHaveStyle({ top: '0px' });
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    expect(onRaisedChange).toHaveBeenCalledWith(['3S']);
+    rerender(
+      <Hand
+        cards={cards}
+        selectedIds={['3S']}
+        raisedIds={['3S', '4C']}
+        onChange={onChange}
+        onRaisedChange={onRaisedChange}
+      />,
+    );
+    expect(selected).toHaveStyle({ top: '-6px' });
+    expect(unselected).toHaveStyle({ top: '-6px' });
+  });
+
+  it('only prevents touch scrolling on selected or raised cards when dragging is enabled', () => {
+    const cards = [makeCard('3', 'spades')];
+    const onChange = vi.fn();
+    const { rerender } = render(<Hand cards={cards} raisedIds={['3S']} onChange={onChange} />);
+    const wrapper = screen.getByRole('button', { name: '3 of spades' }).parentElement;
+    expect(wrapper).toHaveClass('touch-none');
+    rerender(<Hand cards={cards} raisedIds={['3S']} onChange={onChange} disabled />);
+    expect(wrapper).not.toHaveClass('touch-none');
+    rerender(<Hand cards={cards} selectedIds={['3S']} />);
+    expect(wrapper).not.toHaveClass('touch-none');
+    rerender(<Hand cards={cards} selectedIds={['3S']} onChange={onChange} />);
+    expect(wrapper).toHaveClass('touch-none');
+  });
+
+  it('reserves space for the raise button until a card is selected', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
+    const onRaisedChange = vi.fn();
+    const onChange = vi.fn();
+    const { container, rerender } = render(
+      <Hand cards={cards} onChange={onChange} onRaisedChange={onRaisedChange} />,
+    );
+    const button = container.querySelector('[aria-label="Raise cards"]');
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveClass('invisible');
+    expect(button).toBeDisabled();
+    rerender(
+      <Hand
+        cards={cards}
+        selectedIds={['3S']}
+        onChange={onChange}
+        onRaisedChange={onRaisedChange}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Raise cards' })).toBe(button);
+    expect(button).not.toHaveClass('invisible');
+    expect(button).toBeEnabled();
+    fireEvent.click(button!);
+    expect(onRaisedChange).toHaveBeenCalledWith(['3S']);
+  });
+
+  it('drags an unselected raised run together in hand order', () => {
+    const cards = [
+      makeCard('3', 'spades'),
+      makeCard('4', 'clubs'),
+      makeCard('5', 'hearts'),
+      makeCard('6', 'hearts'),
+    ];
+    const onChange = vi.fn();
+    render(<Hand cards={cards} raisedIds={['4C', '5H']} onChange={onChange} />);
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 0, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(screen.getByRole('button', { name: '4 of clubs' }), pointer('pointerdown', 45));
+    fireEvent(window, pointer('pointermove', 0));
+    fireEvent(window, pointer('pointerup', 0));
+    expect(onChange.mock.lastCall?.[0].map((card: PlayingCard) => card.id)).toEqual([
+      '4C',
+      '5H',
+      '3S',
+      '6H',
+    ]);
+  });
   it('keeps a short hand in its row when a sideways drag drifts down', () => {
     const cards = createDeck().slice(0, 7);
     const onChange = vi.fn();

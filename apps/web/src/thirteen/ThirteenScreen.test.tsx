@@ -77,6 +77,111 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('keeps raised cards and their order after clearing a playable selection without submitting', () => {
+    const onAction = vi.fn();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={onAction}
+        view={makeView()}
+      />,
+    );
+    const first = screen.getByRole('button', { name: '3 of spades' });
+    const second = screen.getByRole('button', { name: '3 of clubs' });
+    fireEvent.click(first);
+    fireEvent.click(second);
+    expect(screen.getByRole('button', { name: 'Play Pair' })).toBeEnabled();
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 0, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(first, pointer('pointerdown', 0));
+    fireEvent(window, pointer('pointermove', 100));
+    fireEvent(window, pointer('pointerup', 100));
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    const order = Array.from(screen.getByTestId('card-hand-track').querySelectorAll('button')).map(
+      (card) => card.dataset.cardId,
+    );
+    expect(order.slice(0, 4)).toEqual(['5D', '3S', '3C', '6D']);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear (2)' }));
+    expect(first).toHaveAttribute('data-raised', 'true');
+    expect(second).toHaveAttribute('aria-description', 'Raised');
+    expect(
+      Array.from(screen.getByTestId('card-hand-track').querySelectorAll('button')).map(
+        (card) => card.dataset.cardId,
+      ),
+    ).toEqual(order);
+    fireEvent.focus(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Lower cards' }));
+    expect(first).not.toHaveAttribute('data-raised');
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('keeps a staged pre-move while arranging cards', () => {
+    const onAction = vi.fn();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={onAction}
+        view={makeView({ currentTurn: 'p2' })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    const tray = screen.getByRole('region', { name: 'Staging tray' });
+    const before = tray.textContent;
+    const card = screen.getByRole('button', { name: '5 of diamonds' });
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 0, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(card, pointer('pointerdown', 90));
+    fireEvent(window, pointer('pointermove', 135));
+    fireEvent(window, pointer('pointerup', 135));
+    fireEvent.focus(card);
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move card right' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lower cards' }));
+    expect(tray.textContent).toBe(before);
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('prunes raised cards that leave the hand', () => {
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const { rerender } = render(<ThirteenScreen {...props} view={makeView()} />);
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    rerender(<ThirteenScreen {...props} view={makeView({ hand: ['3C', '5D'] })} />);
+    rerender(<ThirteenScreen {...props} view={makeView()} />);
+    expect(screen.getByRole('button', { name: '3 of spades' })).not.toHaveAttribute('data-raised');
+  });
+
+  it('can raise a hint-disabled card without selecting it', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn()}
+        view={makeView({
+          lastPlay: { player: 'p2', cards: ['2S'], comboKind: 'single', length: 1 },
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    const card = screen.getByRole('button', { name: '3 of spades' });
+    expect(card).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.focus(card);
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    expect(card).toHaveAttribute('data-raised', 'true');
+    expect(card).toHaveAttribute('aria-pressed', 'false');
+  });
   it('keeps hints off by default, stages off-turn cards, and deselects cards that become unavailable', () => {
     const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
     const lastPlay = { player: 'p2', cards: ['2S'], comboKind: 'single' as const, length: 1 };

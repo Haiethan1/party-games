@@ -22,6 +22,8 @@ export interface HandSortOption {
 export interface HandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'onSelect'> {
   cards: readonly PlayingCard[];
   selectedIds?: readonly string[];
+  raisedIds?: readonly string[];
+  onRaisedChange?: (raisedIds: string[]) => void;
   disabledIds?: readonly string[];
   defaultSelectedIds?: readonly string[];
   onSelect?: (selectedIds: string[]) => void;
@@ -57,6 +59,8 @@ function clamp(value: number, min: number, max: number): number {
 export function Hand({
   cards,
   selectedIds: controlledSelectedIds,
+  raisedIds = [],
+  onRaisedChange,
   disabledIds = [],
   defaultSelectedIds = [],
   onSelect,
@@ -83,6 +87,7 @@ export function Hand({
   const isControlledSelection = controlledSelectedIds !== undefined;
   const selectedIds = isControlledSelection ? controlledSelectedIds : internalSelected;
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const raisedSet = useMemo(() => new Set(raisedIds), [raisedIds]);
   const disabledSet = useMemo(() => new Set(disabledIds), [disabledIds]);
 
   useEffect(() => {
@@ -223,6 +228,12 @@ export function Hand({
       return;
     }
     didDragRef.current = false;
+    let start = index;
+    let end = index;
+    if (!selectedSet.has(card.id) && raisedSet.has(card.id)) {
+      while (start > 0 && raisedSet.has(cards[start - 1]!.id)) start--;
+      while (end + 1 < cards.length && raisedSet.has(cards[end + 1]!.id)) end++;
+    }
     const next: DragState = {
       cardId: card.id,
       pointerId: e.pointerId,
@@ -233,7 +244,7 @@ export function Hand({
       currentY: e.clientY,
       movingIds: selectedSet.has(card.id)
         ? cards.filter((item) => selectedSet.has(item.id)).map((item) => item.id)
-        : [card.id],
+        : cards.slice(start, end + 1).map((item) => item.id),
       active: false,
     };
     dragRef.current = next;
@@ -280,6 +291,7 @@ export function Hand({
     : activeCardId && cards.some((card) => card.id === activeCardId)
       ? [activeCardId]
       : [];
+  const allRaised = reorderIds.length > 0 && reorderIds.every((id) => raisedSet.has(id));
   const nextOrder = (ids: string[], delta: -1 | 1) => {
     if (!ids.length) return [...cards];
     const moving = new Set(ids);
@@ -318,7 +330,9 @@ export function Hand({
     return list;
   }, [comparator, sortLabel, sortOptions]);
 
-  const showControls = Boolean(onChange) && (resolvedSortOptions.length > 0 || count > 1);
+  const showControls =
+    Boolean(onChange) &&
+    (resolvedSortOptions.length > 0 || count > 1 || Boolean(onRaisedChange && count));
 
   return (
     <div
@@ -348,11 +362,42 @@ export function Hand({
           </div>
 
           <div
-            className={`flex items-center gap-1.5 ${count > 1 ? '' : 'invisible'}`}
+            className={`flex items-center gap-1.5 ${count > 1 || (onRaisedChange && reorderIds.length) ? '' : 'invisible'}`}
             role="group"
             aria-label="Reorder card"
-            aria-hidden={count <= 1}
+            aria-hidden={count <= 1 && !(onRaisedChange && reorderIds.length)}
           >
+            {onRaisedChange ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={allRaised ? 'Lower cards' : 'Raise cards'}
+                title={allRaised ? 'Lower cards' : 'Raise cards'}
+                disabled={disabled || reorderIds.length === 0}
+                onClick={() =>
+                  onRaisedChange(
+                    allRaised
+                      ? raisedIds.filter((id) => !reorderIds.includes(id))
+                      : [...new Set([...raisedIds, ...reorderIds])],
+                  )
+                }
+                className={`min-w-[44px] px-2.5 max-sm:px-2 ${reorderIds.length === 0 ? 'invisible' : ''}`}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d={allRaised ? 'M6 10l6 6 6-6' : 'M6 14l6-6 6 6'} />
+                </svg>
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -398,6 +443,7 @@ export function Hand({
           >
             {cards.map((card, index) => {
               const isSelected = selectedSet.has(card.id);
+              const isRaised = raisedSet.has(card.id);
               const isDraggingThis = Boolean(dragState?.active && dragState.cardId === card.id);
 
               const visualIndex = preview.findIndex((item) => item.id === card.id);
@@ -411,10 +457,13 @@ export function Hand({
               return (
                 <div
                   key={card.id}
+                  className={
+                    !disabled && onChange && (isSelected || isRaised) ? 'touch-none' : undefined
+                  }
                   style={{
                     position: 'absolute',
                     left: `${leftPx}px`,
-                    top: `${topPx}px`,
+                    top: `${topPx - (isRaised ? 6 : 0)}px`,
                     zIndex: isDraggingThis ? 50 : visualIndex + 1,
                     transition: isDraggingThis
                       ? 'none'
@@ -433,6 +482,8 @@ export function Hand({
                     size={cardWidth < 54 ? 'sm' : 'md'}
                     style={{ width: cardWidth, height: cardHeight }}
                     selected={isSelected}
+                    data-raised={isRaised ? 'true' : undefined}
+                    aria-description={isRaised ? 'Raised' : undefined}
                     disabled={disabled}
                     aria-disabled={(disabledSet.has(card.id) && !isSelected) || undefined}
                     className={
