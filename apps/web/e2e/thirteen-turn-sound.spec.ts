@@ -244,8 +244,7 @@ test('Thirteen plays distinct turn sounds for active vs other players and honors
     const otherPage = firstPage;
 
     await expect.poll(() => getFreqs(secondPage)).toEqual(expect.arrayContaining([660, 880]));
-    await expect.poll(() => getFreqs(otherPage)).toContain(330);
-    expect(await getFreqs(otherPage)).not.toContain(660);
+    await expect.poll(() => getFreqs(otherPage)).toEqual([440, 330, 392]);
 
     // Mute sound on the first player and verify a new turn transition records nothing new.
     await otherPage.getByRole('button', { name: 'Mute sound' }).click();

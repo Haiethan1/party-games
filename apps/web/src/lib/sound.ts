@@ -37,7 +37,7 @@ const notes: Record<Cue, number[]> = {
   chop: [220, 90],
   win: [523, 659, 784, 1047],
   turn: [660, 880],
-  otherTurn: [330],
+  otherTurn: [392],
 };
 export function playCues(cues: Cue[]): void {
   if (getMuted() || !context || context.state !== 'running') return;

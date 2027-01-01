@@ -77,7 +77,7 @@ describe('sound', () => {
     expect(peaks.filter((value) => value === 0.15)).toHaveLength(4);
     frequencies.length = 0;
     playCues(['otherTurn']);
-    expect(frequencies).toEqual([330]);
+    expect(frequencies).toEqual([392]);
     expect(frequencies).not.toContain(660);
     expect(frequencies).not.toContain(880);
   });
