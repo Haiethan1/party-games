@@ -1,9 +1,11 @@
+import { FullName } from '../FullName.js';
 import type { HTMLAttributes } from 'react';
 import { Badge } from '../Badge.js';
 import { CardsStackIcon } from '../icons.js';
 
 export interface SeatProps extends HTMLAttributes<HTMLDivElement> {
   name: string;
+  avatar?: string | undefined;
   cardCount: number;
   isActiveTurn?: boolean;
   isDealer?: boolean;
@@ -27,6 +29,7 @@ function formatOrdinalRank(rank: number): string {
 /** Table seat card showing player name, connection status, card count, active turn highlight, and dealer chip. */
 export function Seat({
   name,
+  avatar,
   cardCount,
   isActiveTurn = false,
   isDealer = false,
@@ -76,9 +79,15 @@ export function Seat({
                 : 'bg-(--pg-text-muted)/50',
             ].join(' ')}
           />
-          <span className="truncate font-display text-sm sm:text-base font-semibold text-(--pg-text)">
-            {name}
-          </span>
+          {avatar ? (
+            <span aria-hidden="true" className="shrink-0">
+              {avatar}
+            </span>
+          ) : null}
+          <FullName
+            name={name}
+            className="font-display text-sm sm:text-base font-semibold text-(--pg-text)"
+          />
           {isSelf ? (
             <span className="shrink-0 text-[11px] font-medium text-(--pg-primary-text)">(you)</span>
           ) : null}

@@ -1,9 +1,11 @@
 import type { HTMLAttributes } from 'react';
 import { Badge } from './Badge.js';
+import { FullName } from './FullName.js';
 import { CrownIcon } from './icons.js';
 
 export interface PlayerChipProps extends HTMLAttributes<HTMLDivElement> {
   name: string;
+  avatar?: string | undefined;
   isHost?: boolean;
   isBot?: boolean;
   connected?: boolean;
@@ -15,6 +17,7 @@ export interface PlayerChipProps extends HTMLAttributes<HTMLDivElement> {
 /** Compact player badge showing connection state, host crown, name, and optional score. */
 export function PlayerChip({
   name,
+  avatar,
   isHost = false,
   isBot = false,
   connected = true,
@@ -62,7 +65,12 @@ export function PlayerChip({
         </span>
       ) : null}
 
-      <span className="truncate font-medium max-w-[120px] sm:max-w-[160px]">{name}</span>
+      {avatar ? (
+        <span aria-hidden="true" className="shrink-0">
+          {avatar}
+        </span>
+      ) : null}
+      <FullName name={name} className="font-medium max-w-[120px] sm:max-w-[160px]" />
 
       {isBot ? <Badge variant="primary">Bot</Badge> : null}
 

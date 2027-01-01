@@ -3,6 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSeat, getClientId, loadSeat, loadSeats, saveSeat } from './storage.js';
 
 describe('seat storage', () => {
+  it('retains known avatars and drops unknown avatars without losing seats', () => {
+    window.localStorage.setItem(
+      'party-games:seat',
+      JSON.stringify([
+        { seatToken: 'one', code: 'ABCD', name: 'Alice', avatar: '🐱' },
+        { seatToken: 'two', code: 'EFGH', name: 'Bob', avatar: 'unknown' },
+      ]),
+    );
+    expect(loadSeat('ABCD')?.avatar).toBe('🐱');
+    expect(loadSeat('EFGH')).toEqual({ seatToken: 'two', code: 'EFGH', name: 'Bob' });
+  });
   beforeEach(() => {
     window.localStorage.clear();
   });

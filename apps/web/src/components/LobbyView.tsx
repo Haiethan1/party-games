@@ -226,6 +226,7 @@ export function LobbyView({
                   <ChatBubble playerId={player.id} />
                   <PlayerChip
                     name={player.name}
+                    avatar={player.avatar}
                     isHost={player.id === room.host}
                     isBot={player.isBot}
                     connected={player.connected}

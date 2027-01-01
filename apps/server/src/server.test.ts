@@ -152,6 +152,47 @@ describe('Socket.IO room server', () => {
     ).toThrow(expect.objectContaining({ code: 'invalid', message: 'First play must include 3S' }));
   });
 
+  it('carries preset avatars through create, join, queue, admission and step down', async () => {
+    const srv = await createServer({ port: 0 });
+    servers.push(srv);
+    const host = await connectClient(serverUrl(srv), []);
+    const guest = await connectClient(serverUrl(srv), []);
+    const watcher = await connectClient(serverUrl(srv), []);
+    sockets.push(host, guest, watcher);
+    const room = await emitAck<{ code: string }>(host, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+      avatar: '🐱',
+    });
+    expect(
+      await emitAck(guest, 'room:join', { code: room.code, name: 'Bo', avatar: '<img>' }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid-payload' } });
+    await emitAck(guest, 'room:join', { code: room.code, name: 'Bo', avatar: '🐶' });
+    await emitAck(host, 'room:start', {});
+    await emitAck(watcher, 'room:watch', { code: room.code });
+    await emitAck(watcher, 'queue:join', { name: 'Cy', avatar: '🦊' });
+    expect(srv.manager.lobbyInfo(room.code).queue).toMatchObject([{ name: 'Cy', avatar: '🦊' }]);
+
+    let seated: unknown;
+    let steppedDown: unknown;
+    watcher.on('room:seated', (seat: unknown, ack: () => void) => {
+      seated = seat;
+      ack();
+    });
+    host.on('room:steppedDown', (seat: unknown) => {
+      steppedDown = seat;
+    });
+    await emitAck(host, 'room:standDown', { down: true });
+    await emitAck(host, 'room:cancel', {});
+    await waitForCondition(() => seated !== undefined && steppedDown !== undefined);
+    expect(seated).toMatchObject({ name: 'Cy', avatar: '🦊' });
+    expect(steppedDown).toMatchObject({ name: 'Ann', avatar: '🐱' });
+    expect(srv.manager.lobbyInfo(room.code).players).toMatchObject([
+      { name: 'Bo', avatar: '🐶' },
+      { name: 'Cy', avatar: '🦊' },
+    ]);
+  });
+
   it('preserves bot and turn timers when a player stands down', async () => {
     type State = { n: number };
     const timed = {

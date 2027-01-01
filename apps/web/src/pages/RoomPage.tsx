@@ -1,5 +1,15 @@
+import type { Avatar } from '@party-games/platform/avatars';
+import { AvatarPicker } from '../components/AvatarPicker.js';
 import { ChatProvider } from '../components/Chat.js';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import {
@@ -20,6 +30,7 @@ import {
   clearSeat,
   getClientId,
   getWatchName,
+  getWatchAvatar,
   isWatching,
   loadSeat,
   loadSeats,
@@ -85,6 +96,9 @@ export function RoomPage() {
 
   const [resolvingSeat, setResolvingSeat] = useState(true);
   const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
+  const [avatar, setAvatar] = useState<Avatar | undefined>(() =>
+    isWatching(roomCode) ? getWatchAvatar(roomCode) : loadSeats()[0]?.avatar,
+  );
   const [joinName, setJoinName] = useState<string>(() => loadSeats()[0]?.name ?? '');
   const [connectError, setConnectError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -257,7 +271,8 @@ export function RoomPage() {
           if (password && !window.location.hash)
             window.history.replaceState(null, '', `#${password}`);
           clearSeat(roomCode);
-          setWatching(roomCode, true, name);
+          setWatching(roomCode, true, name, flagged.avatar);
+          setAvatar(flagged.avatar);
           playerIdRef.current = null;
           spectatingRef.current = true;
           setPlayerId(null);
@@ -456,6 +471,7 @@ export function RoomPage() {
         playerId: string;
         seatToken: string;
         name: string;
+        avatar?: Avatar;
       },
       ack: () => void,
     ) => {
@@ -471,17 +487,23 @@ export function RoomPage() {
       setQueueError(null);
       setStandDownError(null);
     };
-    const onSteppedDown = (seat: { code: string; playerId: string; name: string }) => {
+    const onSteppedDown = (seat: {
+      code: string;
+      playerId: string;
+      name: string;
+      avatar?: Avatar;
+    }) => {
       if (seat.code !== roomCode) return;
       const password = roomStateRef.current?.password;
       if (password && !window.location.hash) window.history.replaceState(null, '', `#${password}`);
       clearSeat(roomCode);
-      setWatching(roomCode, true, seat.name);
+      setWatching(roomCode, true, seat.name, seat.avatar);
       playerIdRef.current = null;
       spectatingRef.current = true;
       setPlayerId(null);
       setSpectating(true);
       setJoinName(seat.name);
+      setAvatar(seat.avatar);
       setStandDownError(null);
     };
     socket.on('room:steppedDown', onSteppedDown);
@@ -569,6 +591,7 @@ export function RoomPage() {
       {
         code: roomCode,
         name: trimmed,
+        ...(avatar ? { avatar } : {}),
         password: window.location.hash.slice(1),
         clientId: getClientId(),
       },
@@ -581,7 +604,12 @@ export function RoomPage() {
     }
 
     setSpectating(false);
-    saveSeat({ seatToken: ack.seatToken, code: ack.code, name: trimmed });
+    saveSeat({
+      seatToken: ack.seatToken,
+      code: ack.code,
+      name: trimmed,
+      ...(avatar ? { avatar } : {}),
+    });
     setPlayerId(ack.playerId);
     setNeedsJoinPrompt(false);
   };
@@ -601,7 +629,7 @@ export function RoomPage() {
       setJoinError(formatServerError(ack.error));
       return;
     }
-    setWatching(roomCode, true, name);
+    setWatching(roomCode, true, name, avatar);
     setSpectating(true);
     setNeedsJoinPrompt(false);
   };
@@ -612,7 +640,10 @@ export function RoomPage() {
     try {
       const ack = queueId
         ? await emitAck<Record<string, never>>(socket, 'queue:leave', {})
-        : await emitAck<{ id: string }>(socket, 'queue:join', { name: joinName.trim() });
+        : await emitAck<{ id: string }>(socket, 'queue:join', {
+            name: joinName.trim(),
+            ...(avatar ? { avatar } : {}),
+          });
       if (!ack.ok) {
         setQueueError(formatServerError(ack.error));
         return;
@@ -942,11 +973,15 @@ export function RoomPage() {
                 {queueId ? 'Leave queue' : 'Join queue'}
               </Button>
             </div>
+            {!queueId ? <AvatarPicker value={avatar} onChange={setAvatar} /> : null}
             {queueError ? <p role="alert">{queueError}</p> : null}
             {roomState.queue?.length ? (
               <ol aria-label="Waiting queue" className="list-decimal pl-5">
                 {roomState.queue.map((entry) => (
-                  <li key={entry.id}>{entry.name}</li>
+                  <li key={entry.id} className="[overflow-wrap:anywhere]">
+                    {entry.avatar ? <span aria-hidden="true">{entry.avatar} </span> : null}
+                    {entry.name}
+                  </li>
                 ))}
               </ol>
             ) : null}
@@ -956,8 +991,10 @@ export function RoomPage() {
             <span>Waiting for a seat:</span>
             <ol aria-label="Waiting queue" className="flex flex-wrap gap-x-2">
               {roomState.queue.map((entry, index) => (
-                <li key={entry.id}>
-                  {index + 1}. {entry.name}
+                <li key={entry.id} className="[overflow-wrap:anywhere]">
+                  {index + 1}.{' '}
+                  {entry.avatar ? <span aria-hidden="true">{entry.avatar} </span> : null}
+                  {entry.name}
                 </li>
               ))}
             </ol>
@@ -1015,6 +1052,7 @@ export function RoomPage() {
                   }
                 }}
               />
+              <AvatarPicker value={avatar} onChange={setAvatar} />
               <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
                 Join room
               </Button>
@@ -1044,7 +1082,10 @@ export function RoomPage() {
                   <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
                   <ul aria-label="Players">
                     {roomState.players.map((p) => (
-                      <li key={p.id}>{p.name}</li>
+                      <li key={p.id} className="[overflow-wrap:anywhere]">
+                        {p.avatar ? <span aria-hidden="true">{p.avatar} </span> : null}
+                        {p.name}
+                      </li>
                     ))}
                   </ul>
                 </Panel>
@@ -1083,8 +1124,15 @@ export function RoomPage() {
                 Waiting for the next game
               </h1>
               <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
-              <p className="text-sm text-(--pg-text)">
-                Waiting: {roomState.waiting?.map((p) => p.name).join(', ')}
+              <p className="text-sm text-(--pg-text) [overflow-wrap:anywhere]">
+                Waiting:{' '}
+                {roomState.waiting?.map((p, i) => (
+                  <Fragment key={p.id}>
+                    {i ? ', ' : ''}
+                    {p.avatar ? <span aria-hidden="true">{p.avatar} </span> : null}
+                    {p.name}
+                  </Fragment>
+                ))}
               </p>
               <Button variant="ghost" onClick={handleLeave}>
                 Leave

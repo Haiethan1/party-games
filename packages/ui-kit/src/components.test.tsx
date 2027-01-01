@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  FullName,
   Badge,
   Button,
   ConnectionBanner,
@@ -17,9 +18,48 @@ import {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('ui-kit components', () => {
+  it('renders a name that fits as plain text', () => {
+    render(<FullName name="Alice" />);
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+  it('settles when a button would measure differently from its text', () => {
+    // WebKit leaves a button's padding out of scrollWidth; swapping the measured node looped.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.closest('button') ? 0 : 100;
+    });
+    render(<FullName name="Charlie" />);
+    expect(screen.getByRole('button', { name: 'Charlie' })).toBeInTheDocument();
+  });
+  it('reveals a long name and dismisses it on Escape, blur, and outside tap', () => {
+    const name = 'ABCDEFGHIJKLMNOPQRSTUVWX';
+    // jsdom has no layout, so stand in for a name wider than its box.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+    render(
+      <>
+        <FullName name={name} />
+        <button>Outside</button>
+      </>,
+    );
+    const button = screen.getByRole('button', { name });
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent(name);
+    fireEvent.keyDown(button, { key: 'Escape' });
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(button);
+    fireEvent.blur(button);
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(button);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
   it('renders Button variants, handles disabled/loading, and activates via click and keyboard', () => {
     const onClick = vi.fn();
     const { rerender } = render(

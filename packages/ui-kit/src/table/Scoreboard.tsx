@@ -5,6 +5,7 @@ import { formatPointsDelta } from './logic.js';
 export interface ScoreboardEntry {
   id: string;
   name: string;
+  avatar?: string | undefined;
   score: number;
   delta?: number;
   isSelf?: boolean;
@@ -80,8 +81,15 @@ export function Scoreboard({
                 </span>
                 <span className="relative min-w-0">
                   {entry.nameOverlay}
-                  <span className="block truncate font-medium text-sm sm:text-base text-(--pg-text)">
-                    {entry.name}
+                  <span className="flex min-w-0 items-center gap-1">
+                    {entry.avatar ? (
+                      <span aria-hidden="true" className="shrink-0">
+                        {entry.avatar}
+                      </span>
+                    ) : null}
+                    <span className="min-w-0 font-medium text-sm sm:text-base text-(--pg-text) [overflow-wrap:anywhere]">
+                      {entry.name}
+                    </span>
                   </span>
                 </span>
                 {entry.isSelf ? (

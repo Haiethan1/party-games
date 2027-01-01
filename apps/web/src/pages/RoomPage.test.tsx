@@ -899,6 +899,29 @@ describe('RoomPage spectating', () => {
     expect(ack).toHaveBeenCalledOnce();
   });
 
+  it('shows avatars to a spectator waiting for the next game', async () => {
+    window.sessionStorage.setItem('party-games:watch:ABCD', '1');
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:watch' && typeof ack === 'function')
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD' });
+    });
+    await act(async () => {
+      renderRoomPage();
+    });
+    act(() =>
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [{ id: 'p1', name: 'Alice', avatar: '🐱', connected: true, isBot: false }],
+      }),
+    );
+    expect(screen.getByRole('list', { name: 'Players' })).toHaveTextContent('🐱 Alice');
+  });
+
   it('leaves the queue when the spectator page unmounts', async () => {
     window.sessionStorage.setItem('party-games:watch:ABCD', '1');
     mockSocket.connected = true;

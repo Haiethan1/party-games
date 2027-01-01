@@ -452,7 +452,12 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           clientId: player.clientId,
           name: player.name,
         });
-        target.emit('room:steppedDown', { code, playerId: player.playerId, name: player.name });
+        target.emit('room:steppedDown', {
+          code,
+          playerId: player.playerId,
+          name: player.name,
+          ...(player.avatar ? { avatar: player.avatar } : {}),
+        });
       }
     }
     for (const admitted of manager.takeAdmitted(code)) {
@@ -498,6 +503,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           playerId: admitted.playerId,
           seatToken: admitted.seatToken,
           name: admitted.name,
+          ...(admitted.avatar ? { avatar: admitted.avatar } : {}),
         },
         (err: Error | null) => {
           if (err) release();
@@ -684,6 +690,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           turnMsFrom(body['turnSeconds']),
           parseClientId(body['clientId']),
           clientIp(socket.handshake.headers, socket.handshake.address),
+          body['avatar'],
         );
         detachSocket(socket, true);
         stopWatching(socket);
@@ -723,6 +730,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           typeof body['password'] === 'string' ? body['password'] : undefined,
           clientIp(socket.handshake.headers, socket.handshake.address),
           parseClientId(body['clientId']),
+          body['avatar'],
         );
         const prev = bindings.get(socket.id);
         if (prev?.code !== normalizedCode || prev.playerId !== res.playerId) {
@@ -834,7 +842,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         const body = assertPlainObject(payload);
         if (typeof body['name'] !== 'string')
           throw new RoomError('invalid-payload', 'name must be a string');
-        const id = manager.enqueue(watched, body['name'], viewer.clientId);
+        const id = manager.enqueue(watched, body['name'], viewer.clientId, body['avatar']);
         queueEntries.set(socket.id, id);
         sendAck(ack, { ok: true, id });
         emitRoomUpdate(watched.code);

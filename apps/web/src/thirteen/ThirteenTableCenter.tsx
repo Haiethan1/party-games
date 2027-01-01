@@ -1,7 +1,7 @@
 import type { CSSProperties, RefObject } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
-import { Badge, Card, type PlayingCard } from '@party-games/ui-kit';
+import { Badge, Card, FullName, type PlayingCard } from '@party-games/ui-kit';
 import { formatComboName } from './logic.js';
 
 const LAST_PLAY_CARD_WIDTH = 50;
@@ -74,7 +74,10 @@ export function ThirteenTableCenter({
         <div className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm">
           {view.lastPlay ? (
             <>
-              <span className="truncate font-semibold text-(--pg-text)">{lastPlayPlayerName}</span>
+              <FullName
+                name={lastPlayPlayerName ?? ''}
+                className="font-semibold text-(--pg-text)"
+              />
               <span className="shrink-0 text-(--pg-success-text-pale)">played</span>
               <Badge variant="primary" className="shrink-0">
                 {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
@@ -160,11 +163,10 @@ export function ThirteenTableCenter({
             You finished #{selfRank}! Waiting for remaining players...
           </p>
         ) : latestTransfer ? (
-          <p className="max-w-full truncate rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)">
-            Breaker bonus: {playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +
-            {latestTransfer.amount} pts from{' '}
-            {playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}
-          </p>
+          <FullName
+            className="max-w-full rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)"
+            name={`Breaker bonus: ${playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +${latestTransfer.amount} pts from ${playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}`}
+          />
         ) : null}
       </div>
     </div>
