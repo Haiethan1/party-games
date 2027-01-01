@@ -358,6 +358,7 @@ export function ThirteenScreen({
         return;
       }
       const remaining = removeStage(stagingRef.current, 0);
+      // Our auto-submitted play will be on the pile at the next version.
       const next = remaining.stages.length
         ? { ...remaining, seenVersion: version, hadLastPlay: true }
         : remaining;

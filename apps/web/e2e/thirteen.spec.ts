@@ -459,6 +459,20 @@ test('queues and removes successive stages on a mobile table', async ({ browser 
     const tray = page.getByTestId('staging-tray');
     await expect(tray).toContainText('1. follow');
     await expect(tray).toContainText('2. lead');
+    await assertNoHorizontalOverflow(page);
+    await expect
+      .poll(() =>
+        page
+          .locator('.pg-effects-overlay .pg-effect')
+          .evaluateAll((effects) =>
+            effects.every(
+              (effect) =>
+                getComputedStyle(effect).opacity === '0' &&
+                effect.getAnimations().every((animation) => animation.playState === 'finished'),
+            ),
+          ),
+      )
+      .toBe(true);
     mkdirSync('test-results', { recursive: true });
     await page.screenshot({ path: 'test-results/thirteen-queued-mobile.png', fullPage: true });
     await page.getByRole('button', { name: 'Remove stage 1' }).click();

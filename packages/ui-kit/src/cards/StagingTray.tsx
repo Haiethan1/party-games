@@ -123,8 +123,9 @@ export function StagingTray({
                   <button
                     type="button"
                     aria-label={`Remove stage ${index + 1}`}
+                    disabled={disabled}
                     onClick={() => onRemoveStage?.(index)}
-                    className="min-h-[44px] min-w-[44px] text-(--pg-text)"
+                    className="min-h-[44px] min-w-[44px] text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
                   >
                     ×
                   </button>

@@ -575,28 +575,37 @@ describe('ThirteenScreen', () => {
   });
 
   it('stages, removes and clears without actions or hand motion', () => {
-    const onAction = vi.fn();
-    const onHandMotion = vi.fn();
-    render(
-      <ThirteenScreen
-        room={ROOM}
-        playerId="p1"
-        view={makeView({ currentTurn: 'p2' })}
-        version={1}
-        onAction={onAction}
-        onHandMotion={onHandMotion}
-      />,
-    );
-    onHandMotion.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
-    fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remove stage 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(onAction).not.toHaveBeenCalled();
-    expect(onHandMotion).not.toHaveBeenCalled();
-    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn();
+      const onHandMotion = vi.fn();
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2' })}
+          version={1}
+          onAction={onAction}
+          onHandMotion={onHandMotion}
+        />,
+      );
+      onHandMotion.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+      fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove stage 1' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent(
+        'Plays only if you lead the next pile; otherwise the queue stops',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      act(() => vi.advanceTimersByTime(250));
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onHandMotion).not.toHaveBeenCalled();
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('automatically plays a staged pre-move when the turn arrives', async () => {

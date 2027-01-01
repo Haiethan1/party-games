@@ -604,6 +604,24 @@ describe('Hand', () => {
 });
 
 describe('StagingTray', () => {
+  it('disables stage removal when the tray is disabled', () => {
+    const cards = [makeCard('A', 'spades')];
+    const onRemoveStage = vi.fn();
+    render(
+      <StagingTray
+        cards={cards}
+        stages={[{ cards, when: 'lead' }]}
+        stateVersion={1}
+        stagedAtVersion={1}
+        disabled
+        onRemoveStage={onRemoveStage}
+      />,
+    );
+    const remove = screen.getByRole('button', { name: 'Remove stage 1' });
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
+    expect(onRemoveStage).not.toHaveBeenCalled();
+  });
   it('submits when fresh, clears, and refuses submit with Re-check state when version advances', () => {
     const staged = [makeCard('A', 'spades'), makeCard('A', 'hearts')];
     const onSubmit = vi.fn();

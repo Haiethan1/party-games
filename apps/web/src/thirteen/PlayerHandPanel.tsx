@@ -255,9 +255,11 @@ export function PlayerHandPanel({
           stagedAtVersion={null}
           statusMessage={
             notice ??
-            (staging.cardIds.length
-              ? 'Waiting for your turn — plays automatically when your turn arrives'
-              : undefined)
+            (staging.stages[0]?.when === 'lead'
+              ? 'Plays only if you lead the next pile; otherwise the queue stops'
+              : staging.stages[0]?.when === 'follow'
+                ? 'Waiting for your turn — plays automatically when your turn arrives'
+                : undefined)
           }
           emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
           onClear={() => cancelPreMove('cleared by player')}

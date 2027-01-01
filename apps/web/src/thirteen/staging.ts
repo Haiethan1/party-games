@@ -58,6 +58,7 @@ export function stageSelection(
   };
 }
 
+/** Cancels on version gaps or changed context; follow stages cancel on trick resets, while lead stages wait for your next lead. */
 export function advance(
   staging: StagingState,
   view: ThirteenView,
