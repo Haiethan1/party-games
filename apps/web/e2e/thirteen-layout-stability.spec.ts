@@ -409,6 +409,44 @@ test('passed hand header remains stable and fits when all cards are selected', a
   expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+for (const width of [320, 390]) {
+  test(`shows the passed-player prompt without shifting controls at ${width}px`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width, height: 844 },
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    try {
+      const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const state = {
+        ...SCREEN_STATES[2]!,
+        currentTurn: 'p1',
+        playerNames: { p2: 'AlexandertheVeryLongPlay' },
+        lastPlay: play,
+        pile: [play],
+      };
+      const before = await renderThirteenState(page, state, true);
+      const after = await renderThirteenState(page, { ...state, passed: ['p1'] }, false);
+      await expect(page.getByTestId('pre-move-notice')).toBeEmpty();
+      const reason = page.getByTestId('play-disabled-reason');
+      await expect(reason).toHaveText(
+        'Your turn — play only 4 consecutive pairs (top breaker), or pass',
+      );
+      const dimensions = await reason.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
+      for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)
+        expect(after[key]).toBe(before[key]);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 for (const viewport of [
   { width: 360, height: 640 },
   { width: 390, height: 844 },

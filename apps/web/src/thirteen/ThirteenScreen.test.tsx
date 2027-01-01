@@ -81,6 +81,24 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('shows the full opening lead instruction in both prompts', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn()}
+        view={makeView({ isFirstPlayOfGame: true })}
+      />,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      /^Your turn — lead any combo with the 3 of spades$/,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveClass('line-clamp-2');
+    expect(screen.getByTestId('thirteen-last-play')).toHaveTextContent(
+      /^Lead any combo with the 3 of spades$/,
+    );
+  });
   it('discloses hand options and keeps clear available', () => {
     render(
       <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={makeView()} />,

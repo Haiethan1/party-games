@@ -164,6 +164,13 @@ describe('public table explanation', () => {
     expect(explainTableState(makeBaseView(), names, null)).toBe('Alice leads this hand.');
   });
   it('explains cleared piles without inventing a reason', () => {
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], finishedOrder: ['p1'] }),
+        names,
+        'p1',
+      ),
+    ).toBe('Pile cleared. Bob leads next: you went out and everyone else passed.');
     expect(explainTableState(makeBaseView({ earlierPlays: [play] }), names, 'p1')).toBe(
       'Pile cleared. You lead next: everyone else passed on your single.',
     );
@@ -183,6 +190,9 @@ describe('public table explanation', () => {
     ).toBe('Pile cleared. Bob leads next.');
   });
   it('shows only active passers on a live pile', () => {
+    expect(
+      explainTableState(makeBaseView({ lastPlay: play, passed: ['p2', 'p1'] }), names, 'p1'),
+    ).toBe('You and Bob passed.');
     expect(
       explainTableState(
         makeBaseView({ lastPlay: play, passed: ['p2', 'p3', 'p4'], knockedOut: ['p4'] }),

@@ -98,7 +98,7 @@ export function PlayerHandPanel({
             : isMyTurn && view.lastPlay
               ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
               : isMyTurn && view.isFirstPlayOfGame
-                ? 'Your turn — lead with the 3 of spades'
+                ? 'Your turn — lead any combo with the 3 of spades'
                 : isMyTurn
                   ? 'Your turn — lead any combo'
                   : selfPassed
@@ -257,7 +257,7 @@ export function PlayerHandPanel({
               {(!notice || (isMyTurn && !selfInactive)) && (
                 <p
                   data-testid="play-disabled-reason"
-                  className={`break-words text-xs leading-tight ${isMyTurn && !selfInactive ? 'line-clamp-1 font-semibold text-(--pg-accent-text-warm)' : 'line-clamp-2 text-(--pg-success-text-pale)/90'}`}
+                  className={`break-words text-xs leading-tight ${isMyTurn && notice ? 'line-clamp-1' : 'line-clamp-2'} ${isMyTurn && !selfInactive ? 'font-semibold text-(--pg-accent-text-warm)' : 'text-(--pg-success-text-pale)/90'}`}
                 >
                   {prompt}
                 </p>

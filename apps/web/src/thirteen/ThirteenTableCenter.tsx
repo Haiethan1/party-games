@@ -127,8 +127,8 @@ export function ThirteenTableCenter({
               data-testid="thirteen-last-play"
               className={`relative mx-auto flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 px-4 py-2 ${view.earlierPlays.length ? '' : 'bg-(--pg-success-inset)/55'}`}
             >
-              <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
-                {view.isFirstPlayOfGame ? 'Lead with 3 of spades' : 'Lead any combo'}
+              <p className="font-display text-center text-sm sm:text-base font-semibold text-(--pg-text)">
+                {view.isFirstPlayOfGame ? 'Lead any combo with the 3 of spades' : 'Lead any combo'}
               </p>
             </div>
           )}

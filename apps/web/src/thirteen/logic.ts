@@ -197,6 +197,7 @@ export function explainTableState(
   if (view.lastPlay) {
     const passers = view.passed
       .filter((id) => !view.finishedOrder.includes(id) && !view.knockedOut.includes(id))
+      .sort((a, b) => (a === selfId ? -1 : b === selfId ? 1 : 0))
       .map(name);
     if (!passers.length) return '';
     const list =
@@ -218,7 +219,7 @@ export function explainTableState(
     return `${cleared}: everyone else passed on ${turn === selfId ? 'your' : 'their'} ${combo}.`;
   }
   if (view.finishedOrder.includes(last.player))
-    return `${cleared}: ${name(last.player)} went out and everyone else passed.`;
+    return `${cleared}: ${last.player === selfId ? 'you' : name(last.player)} went out and everyone else passed.`;
   return `${cleared}.`;
 }
 
