@@ -913,21 +913,23 @@ export function RoomPage() {
           aria-hidden="true"
           className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
         >
-          {effectsOverlay.cues.map((cue) => (
-            <span key={cue} className={`pg-effect pg-effect-${cue}`}>
-              {cue === 'chop'
-                ? '🪓'
-                : cue === 'deal'
-                  ? '🎴🎴🎴'
-                  : cue === 'win'
-                    ? '✦ 🎉 ✦'
-                    : cue === 'turn'
-                      ? '✦'
-                      : cue === 'play'
-                        ? '✧'
-                        : '💨'}
-            </span>
-          ))}
+          {effectsOverlay.cues
+            .filter((cue) => cue !== 'otherTurn')
+            .map((cue) => (
+              <span key={cue} className={`pg-effect pg-effect-${cue}`}>
+                {cue === 'chop'
+                  ? '🪓'
+                  : cue === 'deal'
+                    ? '🎴🎴🎴'
+                    : cue === 'win'
+                      ? '✦ 🎉 ✦'
+                      : cue === 'turn'
+                        ? '✦'
+                        : cue === 'play'
+                          ? '✧'
+                          : '💨'}
+              </span>
+            ))}
         </div>
         <ConnectionBanner visible={showDisconnectBanner} />
         <ConnectionBanner

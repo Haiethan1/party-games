@@ -75,5 +75,10 @@ describe('sound', () => {
     expect(frequencies).toEqual([220, 90, 660, 880]);
     expect(oscillators.map((node) => node.type)).toEqual(['sawtooth', 'sawtooth', 'sine', 'sine']);
     expect(peaks.filter((value) => value === 0.15)).toHaveLength(4);
+    frequencies.length = 0;
+    playCues(['otherTurn']);
+    expect(frequencies).toEqual([330]);
+    expect(frequencies).not.toContain(660);
+    expect(frequencies).not.toContain(880);
   });
 });

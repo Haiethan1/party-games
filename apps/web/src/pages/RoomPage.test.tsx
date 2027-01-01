@@ -1104,3 +1104,129 @@ describe('Thirteen instant win sound', () => {
     playCues.mockRestore();
   });
 });
+
+describe('Thirteen turn sound and effects', () => {
+  const room = {
+    code: 'ABCD',
+    gameId: 'thirteen',
+    host: 'p1',
+    started: false,
+    version: 1,
+    players: [
+      { id: 'p1', name: 'Alice', connected: true, isBot: false },
+      { id: 'p2', name: 'Bob', connected: true, isBot: false },
+      { id: 'p3', name: 'Cara', connected: true, isBot: false },
+      { id: 'p4', name: 'Dan', connected: true, isBot: false },
+    ],
+  };
+
+  function midGameView(currentTurn: string) {
+    return {
+      players: ['p1', 'p2', 'p3', 'p4'],
+      hand: ['3S'],
+      handCounts: { p1: 1, p2: 1, p3: 1, p4: 1 },
+      currentTurn,
+      trickLeader: currentTurn,
+      lastPlay: null,
+      passed: [],
+      finishedOrder: [],
+      knockedOut: [],
+      hasPlayed: { p1: true, p2: true, p3: true, p4: true },
+      isFirstPlayOfGame: false,
+      instantWins: {},
+      rankings: null,
+      transfers: [],
+      history: [],
+      pile: [],
+      earlierPlays: [],
+      pointDeltas: null,
+      over: false,
+    };
+  }
+
+  function setupSeatedPlayer(playerId: string) {
+    saveSeat({ seatToken: 'tok-p1', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:reconnect' && typeof ack === 'function') {
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId });
+      }
+    });
+  }
+
+  it('plays once when the same view is sent twice and stays silent after disconnect/reconnect', async () => {
+    const playCues = vi.spyOn(sound, 'playCues').mockImplementation(() => {});
+    setupSeatedPlayer('p1');
+    await act(async () => {
+      renderRoomPage();
+    });
+
+    const p2View = midGameView('p2');
+    act(() => {
+      mockSocket.trigger('room:state', room);
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 2, view: p2View });
+      mockSocket.trigger('game:view', { version: 2, view: p2View });
+    });
+    expect(playCues).toHaveBeenCalledTimes(1);
+    expect(playCues).toHaveBeenCalledWith(['otherTurn']);
+
+    // Simulate socket disconnect/connect followed by the same view.
+    playCues.mockClear();
+    await act(async () => {
+      mockSocket.connected = false;
+      mockSocket.trigger('disconnect');
+      mockSocket.connected = true;
+      mockSocket.trigger('connect');
+    });
+    act(() => {
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 2, view: p2View });
+    });
+    expect(playCues).not.toHaveBeenCalled();
+    playCues.mockRestore();
+  });
+
+  it('stays silent when unmounted and remounted mid-game on your own turn', async () => {
+    const playCues = vi.spyOn(sound, 'playCues').mockImplementation(() => {});
+    setupSeatedPlayer('p1');
+    let first!: ReturnType<typeof renderRoomPage>;
+    await act(async () => {
+      first = renderRoomPage();
+    });
+    const p1View = midGameView('p1');
+    act(() => {
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 2, view: p1View });
+    });
+    first.unmount();
+
+    playCues.mockClear();
+    await act(async () => {
+      renderRoomPage();
+    });
+    act(() => {
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 2, view: p1View });
+    });
+    expect(playCues).not.toHaveBeenCalled();
+    playCues.mockRestore();
+  });
+
+  it('renders no .pg-effect element for otherTurn', async () => {
+    const playCues = vi.spyOn(sound, 'playCues').mockImplementation(() => {});
+    setupSeatedPlayer('p1');
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = renderRoomPage());
+    });
+    act(() => {
+      mockSocket.trigger('room:state', room);
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 2, view: midGameView('p2') });
+    });
+    expect(playCues).toHaveBeenCalledWith(['otherTurn']);
+    expect(container.querySelector('.pg-effect')).toBeNull();
+    playCues.mockRestore();
+  });
+});
