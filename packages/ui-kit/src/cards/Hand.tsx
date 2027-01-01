@@ -367,13 +367,13 @@ export function Hand({
             aria-label="Reorder card"
             aria-hidden={count <= 1 && !(onRaisedChange && reorderIds.length)}
           >
-            {onRaisedChange && reorderIds.length > 0 ? (
+            {onRaisedChange ? (
               <Button
                 size="sm"
                 variant="secondary"
                 aria-label={allRaised ? 'Lower cards' : 'Raise cards'}
                 title={allRaised ? 'Lower cards' : 'Raise cards'}
-                disabled={disabled}
+                disabled={disabled || reorderIds.length === 0}
                 onClick={() =>
                   onRaisedChange(
                     allRaised
@@ -381,7 +381,7 @@ export function Hand({
                       : [...new Set([...raisedIds, ...reorderIds])],
                   )
                 }
-                className="min-w-[44px] px-2.5 max-sm:px-2"
+                className={`min-w-[44px] px-2.5 max-sm:px-2 ${reorderIds.length === 0 ? 'invisible' : ''}`}
               >
                 <svg
                   aria-hidden="true"
@@ -457,7 +457,9 @@ export function Hand({
               return (
                 <div
                   key={card.id}
-                  className={isSelected || isRaised ? 'touch-none' : undefined}
+                  className={
+                    !disabled && onChange && (isSelected || isRaised) ? 'touch-none' : undefined
+                  }
                   style={{
                     position: 'absolute',
                     left: `${leftPx}px`,

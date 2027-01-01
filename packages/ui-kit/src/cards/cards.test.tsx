@@ -216,6 +216,46 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('only prevents touch scrolling on selected or raised cards when dragging is enabled', () => {
+    const cards = [makeCard('3', 'spades')];
+    const onChange = vi.fn();
+    const { rerender } = render(<Hand cards={cards} raisedIds={['3S']} onChange={onChange} />);
+    const wrapper = screen.getByRole('button', { name: '3 of spades' }).parentElement;
+    expect(wrapper).toHaveClass('touch-none');
+    rerender(<Hand cards={cards} raisedIds={['3S']} onChange={onChange} disabled />);
+    expect(wrapper).not.toHaveClass('touch-none');
+    rerender(<Hand cards={cards} selectedIds={['3S']} />);
+    expect(wrapper).not.toHaveClass('touch-none');
+    rerender(<Hand cards={cards} selectedIds={['3S']} onChange={onChange} />);
+    expect(wrapper).toHaveClass('touch-none');
+  });
+
+  it('reserves space for the raise button until a card is selected', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
+    const onRaisedChange = vi.fn();
+    const onChange = vi.fn();
+    const { container, rerender } = render(
+      <Hand cards={cards} onChange={onChange} onRaisedChange={onRaisedChange} />,
+    );
+    const button = container.querySelector('[aria-label="Raise cards"]');
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveClass('invisible');
+    expect(button).toBeDisabled();
+    rerender(
+      <Hand
+        cards={cards}
+        selectedIds={['3S']}
+        onChange={onChange}
+        onRaisedChange={onRaisedChange}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Raise cards' })).toBe(button);
+    expect(button).not.toHaveClass('invisible');
+    expect(button).toBeEnabled();
+    fireEvent.click(button!);
+    expect(onRaisedChange).toHaveBeenCalledWith(['3S']);
+  });
+
   it('drags an unselected raised run together in hand order', () => {
     const cards = [
       makeCard('3', 'spades'),
