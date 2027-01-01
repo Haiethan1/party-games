@@ -6,9 +6,8 @@
       try {
         var theme = JSON.parse(localStorage.getItem('party-games:settings') || '{}').theme;
       } catch {}
-      document.documentElement.dataset.theme = ['dark', 'light', 'warm', 'warm-dark'].includes(theme)
-        ? theme
-        : 'warm-dark';
+      var known = ['dark', 'light', 'warm', 'warm-dark'].includes(theme);
+      document.documentElement.dataset.theme = known ? theme : 'warm-dark';
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
