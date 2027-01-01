@@ -955,11 +955,11 @@ export function RoomPage() {
         />
         {isThirteenActive && !spectating ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <AppHeader compact gameUtilitiesMenu />
+            <AppHeader compact gameUtilitiesMenu="left" />
             {renderCancelBar(roomState, true)}
           </div>
         ) : (
-          <AppHeader compact gameUtilitiesMenu={isThirteenActive} />
+          <AppHeader compact gameUtilitiesMenu={isThirteenActive ? 'right' : undefined} />
         )}
         {inRoom && !(isThirteenActive && !spectating) ? (
           <SpectatorRoster names={roomState.spectators} />

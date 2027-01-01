@@ -9,7 +9,7 @@ import { getMuted, setMuted } from '../lib/sound.js';
 export interface AppHeaderProps {
   /** Compact single-row bar for room and in-game screens; defaults to the hero header. */
   compact?: boolean;
-  gameUtilitiesMenu?: boolean;
+  gameUtilitiesMenu?: 'left' | 'right' | undefined;
   /** Optional subtitle shown below the hero title. */
   subtitle?: string;
 }
@@ -18,11 +18,7 @@ const LINK_FOCUS_CLASSES =
   'rounded-[12px] transition-colors hover:text-(--pg-primary-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)';
 
 /** Shared site header linking the "Party Games" title back to the home page. */
-export function AppHeader({
-  compact = false,
-  subtitle,
-  gameUtilitiesMenu = false,
-}: AppHeaderProps) {
+export function AppHeader({ compact = false, subtitle, gameUtilitiesMenu }: AppHeaderProps) {
   const compactUtilities = useMediaQuery('(max-width: 639px), (max-height: 760px)');
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const picker = (
@@ -81,7 +77,9 @@ export function AppHeader({
               <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-2 text-sm text-(--pg-text) focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)">
                 Menu
               </summary>
-              <div className="absolute left-0 z-50 flex items-center gap-2 rounded-lg border border-(--pg-border) bg-(--pg-surface-1) p-2">
+              <div
+                className={`absolute ${gameUtilitiesMenu === 'right' ? 'right-0' : 'left-0'} z-50 flex items-center gap-2 rounded-lg border border-(--pg-border) bg-(--pg-surface-1) p-2`}
+              >
                 {picker}
                 {muteButton}
               </div>
