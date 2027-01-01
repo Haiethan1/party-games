@@ -20,15 +20,36 @@ export function ThirteenHeader({
   currentTurnName: string | null;
 }) {
   return (
-    <div className="flex min-h-[44px] items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
+    <div className="relative flex min-h-[44px] min-w-0 items-center justify-between gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <Badge variant="primary">13</Badge>
         <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
           {room.code}
         </span>
         <span className="text-xs text-(--pg-text-muted) tabular-nums">v{version}</span>
       </div>
-      <div className="flex min-h-[44px] items-center gap-2">
+      <div className="flex min-h-[44px] min-w-0 items-center gap-2">
+        {room.players.some((player) => player.score !== undefined) ? (
+          <details className="shrink-0">
+            <summary className="flex min-h-[44px] min-w-[44px] cursor-pointer list-none items-center justify-center rounded-md border border-(--pg-overlay)/20 px-2 text-xs font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">
+              Points
+            </summary>
+            <div
+              data-testid="thirteen-points"
+              className="absolute top-full right-0 z-50 w-60 max-w-full rounded-lg border border-(--pg-overlay)/20 bg-(--pg-surface-2) p-2 text-xs text-(--pg-text) shadow-lg"
+            >
+              <div className="font-semibold">Points</div>
+              <ul>
+                {view.players.map((id) => (
+                  <li key={id} className="flex min-w-0 items-center justify-between gap-3 py-0.5">
+                    <span className="truncate">{playerMap.get(id)?.name ?? id}</span>
+                    <span className="shrink-0 tabular-nums">{playerMap.get(id)?.score ?? '—'}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
+        ) : null}
         {room.turnMs ? (
           <div className="flex h-[44px] w-[44px] shrink-0 items-center justify-center">
             {room.turnLeftMs !== undefined &&
@@ -46,9 +67,15 @@ export function ThirteenHeader({
         <Badge
           variant={isMyTurn ? 'accent' : 'default'}
           data-testid="thirteen-turn-indicator"
-          className={isMyTurn ? 'pg-animate-score-bump' : undefined}
+          className={`min-w-0 max-w-full ${isMyTurn ? 'pg-animate-score-bump' : ''}`}
         >
-          {isMyTurn ? 'Your turn' : currentTurnName ? `${currentTurnName}'s turn` : 'Round ending'}
+          <span className="truncate">
+            {isMyTurn
+              ? 'Your turn'
+              : currentTurnName
+                ? `${currentTurnName}'s turn`
+                : 'Round ending'}
+          </span>
         </Badge>
       </div>
     </div>
