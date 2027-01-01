@@ -464,7 +464,27 @@ describe('ThirteenScreen', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Pass — no legal play' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
-    expect(screen.queryByRole('button', { name: /^Play$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play$/ })).toBeDisabled();
+  });
+
+  it('keeps both Pass and disabled Play when hints recommend passing', async () => {
+    const onAction = vi.fn().mockResolvedValue({ ok: true });
+    localStorage.setItem('party-games-thirteen-beginner-hints', 'true');
+    const view = makeView({
+      hand: ['3S'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    render(
+      <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={onAction} view={view} />,
+    );
+    const passBtn = screen.getByRole('button', { name: 'Pass — no legal play' });
+    const playBtn = screen.getByRole('button', { name: /^Play$/ });
+    expect(passBtn).toBeInTheDocument();
+    expect(passBtn).toBeEnabled();
+    expect(playBtn).toBeInTheDocument();
+    expect(playBtn).toBeDisabled();
+    fireEvent.click(passBtn);
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
   });
   it('animates the turn badge only on the player’s turn', () => {
     const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };

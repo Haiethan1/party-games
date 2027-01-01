@@ -151,43 +151,63 @@ export function PlayerHandPanel({
 
         {/* Action Controls */}
         <div className="flex flex-col gap-1">
-          <div className="grid grid-cols-3 gap-2">
-            {hints?.recommendPass ? (
-              <Button
-                variant="primary"
-                size="md"
-                disabled={submitting}
-                loading={submitting}
-                onClick={handlePass}
-                className="col-span-3 max-sm:px-2 max-sm:text-xs"
-              >
-                Pass — no legal play
-              </Button>
-            ) : (
-              <>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  disabled={!passEval.canPass || submitting}
-                  onClick={handlePass}
-                  className="max-sm:px-2 max-sm:text-xs"
+          <div className="grid grid-cols-3 gap-3 sm:gap-4">
+            <Button
+              variant="ghost"
+              size="md"
+              disabled={(hints?.recommendPass ? false : !passEval.canPass) || submitting}
+              loading={Boolean(hints?.recommendPass && submitting)}
+              onClick={handlePass}
+              className={[
+                'min-w-0 bg-transparent! shadow-none! font-medium! leading-tight text-(--pg-text)! hover:bg-(--pg-overlay)/10! max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs',
+                hints?.recommendPass
+                  ? 'border-[3px]! border-solid! border-(--pg-accent)! py-1! text-sm! leading-[1.1]! max-sm:px-1! max-sm:text-xs!'
+                  : 'border-2! border-dashed! border-(--pg-overlay)/55!',
+              ].join(' ')}
+            >
+              {hints?.recommendPass && submitting ? null : (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className={hints?.recommendPass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
                 >
-                  Pass
-                </Button>
-                <Button
-                  variant="primary"
-                  size="md"
-                  disabled={!playEval.canPlay || submitting}
-                  loading={submitting}
-                  onClick={handlePlay}
-                  className="col-span-2 max-sm:px-2 max-sm:text-xs"
+                  <path d="M3 3l5 5-5 5" />
+                  <path d="M12 3v10" />
+                </svg>
+              )}
+              {hints?.recommendPass ? 'Pass — no legal play' : 'Pass'}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={Boolean(hints?.recommendPass) || !playEval.canPlay || submitting}
+              loading={Boolean(!hints?.recommendPass && submitting)}
+              onClick={handlePlay}
+              className="col-span-2 min-w-0 border-2! border-solid! border-(--pg-overlay)/20! font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
+            >
+              {!hints?.recommendPass && submitting ? null : (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  className="shrink-0"
                 >
-                  {playEval.combo
-                    ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
-                    : 'Play'}
-                </Button>
-              </>
-            )}
+                  <path d="M4 3.5v9l8-4.5z" />
+                </svg>
+              )}
+              {playEval.combo
+                ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`
+                : 'Play'}
+            </Button>
           </div>
 
           <div className="flex h-[44px] items-center justify-between gap-2">
