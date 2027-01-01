@@ -250,14 +250,14 @@ export function PlayerHandPanel({
               <p
                 role="status"
                 data-testid="pre-move-notice"
-                className="line-clamp-2 text-xs leading-tight text-(--pg-accent-text-warm)"
+                className={`${isMyTurn && !selfInactive ? 'line-clamp-1' : 'line-clamp-2'} text-xs leading-tight text-(--pg-accent-text-warm)`}
               >
                 {notice}
               </p>
-              {!notice && (
+              {(!notice || (isMyTurn && !selfInactive)) && (
                 <p
                   data-testid="play-disabled-reason"
-                  className={`line-clamp-2 break-words text-xs leading-tight ${isMyTurn && !selfInactive ? 'font-semibold text-(--pg-accent-text-warm)' : 'text-(--pg-success-text-pale)/90'}`}
+                  className={`break-words text-xs leading-tight ${isMyTurn && !selfInactive ? 'line-clamp-1 font-semibold text-(--pg-accent-text-warm)' : 'line-clamp-2 text-(--pg-success-text-pale)/90'}`}
                 >
                   {prompt}
                 </p>

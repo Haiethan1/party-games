@@ -1065,6 +1065,11 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Does not beat current play');
     expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Does not beat current play');
+    expect(screen.getByTestId('pre-move-notice')).toBeVisible();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      /^Your turn — beat Dan's single, or pass$/,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toBeVisible();
     expect(log).toHaveBeenCalledWith('[pre-move cancelled] Does not beat current play');
     fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5));
