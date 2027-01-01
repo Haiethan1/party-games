@@ -74,8 +74,6 @@ for (const viewport of [
     await page.getByRole('button', { name: 'Hide side panel' }).click();
     await expect(page.getByRole('button', { name: 'Show side panel' })).toBeFocused();
     expect(await positions()).toEqual(before);
-    // Undocked, the chat overlay covers the header button until it is closed.
-    await page.getByRole('button', { name: 'Close chat' }).click();
     await page.getByRole('button', { name: 'Show side panel' }).click();
     await expect(page.getByRole('button', { name: 'Hide side panel' })).toBeFocused();
     expect(await positions()).toEqual(before);
@@ -101,3 +99,26 @@ test('staging in the side panel keeps the hand and actions in place', async ({ p
   await expect(page.getByTestId('staging-tray')).toHaveCount(1);
   expect(await positions()).toEqual(before);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1366, height: 650 },
+]) {
+  test(`menu controls fit at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await prepare(page, 'thirteen');
+    await page.getByText('Menu', { exact: true }).click();
+    for (const control of [
+      page.getByLabel('Theme'),
+      page.getByRole('button', { name: 'Mute sound' }),
+    ]) {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+    }
+  });
+}

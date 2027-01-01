@@ -31,6 +31,17 @@ export function ThirteenHeader({
           {room.code}
         </span>
       </div>
+      {/* Centered: clear of the chat preview (left) and the undocked chat panel (right). */}
+      {isWide ? (
+        <button
+          type="button"
+          aria-expanded={docked}
+          onClick={togglePanel}
+          className="min-h-11 rounded-md border border-(--pg-overlay)/20 px-2 text-xs text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+        >
+          {docked ? 'Hide side panel' : 'Show side panel'}
+        </button>
+      ) : null}
       <div className="flex min-h-[44px] min-w-0 items-center gap-2">
         {!docked && room.players.some((player) => player.score !== undefined) ? (
           <details className="shrink-0">
@@ -43,16 +54,6 @@ export function ThirteenHeader({
               className="absolute top-full right-0 z-50 w-60 max-w-full rounded-lg border border-(--pg-overlay)/20 bg-(--pg-surface-2) p-2 text-xs text-(--pg-text) shadow-lg"
             />
           </details>
-        ) : null}
-        {isWide ? (
-          <button
-            type="button"
-            aria-expanded={docked}
-            onClick={togglePanel}
-            className="min-h-11 rounded-md border border-(--pg-overlay)/20 px-2 text-xs text-(--pg-text)"
-          >
-            {docked ? 'Hide side panel' : 'Show side panel'}
-          </button>
         ) : null}
         {room.turnMs ? (
           <div className="flex h-[44px] w-[44px] shrink-0 items-center justify-center">

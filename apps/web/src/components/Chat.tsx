@@ -1,7 +1,9 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -49,6 +51,31 @@ export function ChatProvider({
   });
   const [open, setOpen] = useState(false);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [host] = useState(() => document.createElement('div'));
+  const inlineRef = useRef<HTMLDivElement>(null);
+  const moveHost = useCallback(
+    (target: HTMLDivElement | null) => {
+      if (!target || host.parentElement === target) return;
+      const focused = document.activeElement;
+      const restore = focused instanceof HTMLElement && host.contains(focused) ? focused : null;
+      const scroller = host.querySelector<HTMLOListElement>('ol');
+      const scrollTop = scroller?.scrollTop;
+      target.appendChild(host);
+      restore?.focus({ preventScroll: true });
+      if (scroller && scrollTop !== undefined) scroller.scrollTop = scrollTop;
+    },
+    [host],
+  );
+  const registerDock = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) moveHost(inlineRef.current);
+      setDock(node);
+    },
+    [moveHost],
+  );
+  useLayoutEffect(() => {
+    moveHost(open && dock ? dock : inlineRef.current);
+  }, [dock, open, moveHost]);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [unread, setUnread] = useState(0);
@@ -247,7 +274,7 @@ export function ChatProvider({
     </section>
   ) : null;
   return (
-    <ChatDockContext.Provider value={setDock}>
+    <ChatDockContext.Provider value={registerDock}>
       <ChatAvailableContext.Provider value={enabled}>
         <ChatContext.Provider
           value={
@@ -281,7 +308,8 @@ export function ChatProvider({
               >{`${names.find((p) => p.id === announcement.playerId)?.name ?? 'Player'}: ${announcement.text}`}</span>
             )}
           </div>
-          {enabled && (dock && panel ? createPortal(panel, dock) : panel)}
+          <div ref={inlineRef} />
+          {enabled && createPortal(panel, host)}
         </ChatContext.Provider>
       </ChatAvailableContext.Provider>
     </ChatDockContext.Provider>

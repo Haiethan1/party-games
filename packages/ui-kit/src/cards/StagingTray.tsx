@@ -69,14 +69,12 @@ export function StagingTray({
           <h3 className="shrink-0 text-sm font-semibold text-(--pg-text)">Staging tray</h3>
         ) : null}
         <Badge variant="default">Empty</Badge>
-        {statusMessage ? (
-          <p
-            role="status"
-            className="line-clamp-3 min-w-0 text-xs leading-tight text-(--pg-text-muted)"
-          >
-            {statusMessage}
-          </p>
-        ) : null}
+        <p
+          role={statusMessage ? 'status' : undefined}
+          className="line-clamp-3 min-w-0 text-xs leading-tight text-(--pg-text-muted)"
+        >
+          {statusMessage ?? 'Stage a pre-move from your hand'}
+        </p>
       </section>
     );
   }

@@ -81,7 +81,7 @@ export function AppHeader({
               <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-2 text-sm text-(--pg-text) focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)">
                 Menu
               </summary>
-              <div className="absolute right-0 z-50 flex items-center rounded-lg border border-(--pg-border) bg-(--pg-surface-1) p-2">
+              <div className="absolute left-0 z-50 flex items-center gap-2 rounded-lg border border-(--pg-border) bg-(--pg-surface-1) p-2">
                 {picker}
                 {muteButton}
               </div>

@@ -85,7 +85,8 @@ export function ThirteenScreen({
   const isShort = useMediaQuery('(max-height: 760px)');
   const isWide = useMediaQuery('(min-width: 1280px)');
   const [panelOpen, setPanelOpen] = useState(true);
-  const docked = isWide && panelOpen;
+  const hasSidePanel = !spectating || room.players.some((player) => player.score !== undefined);
+  const docked = isWide && panelOpen && hasSidePanel;
   const setChatDock = useContext(ChatDockContext);
   const tableRef = useRef<HTMLDivElement>(null);
   const pointerStartedOnFelt = useRef(false);
@@ -501,9 +502,6 @@ export function ThirteenScreen({
               ? 'Waiting for your turn — plays automatically when your turn arrives'
               : undefined)
         }
-        {...(!docked
-          ? { emptyMessage: 'Select cards and stage a pre-move to play automatically on your turn' }
-          : {})}
         onClear={() => cancelPreMove('cleared by player')}
       />
     ) : null;
@@ -525,7 +523,7 @@ export function ThirteenScreen({
         turnDeadline={turnDeadline}
         isMyTurn={isMyTurn}
         currentTurnName={currentTurnName}
-        isWide={isWide}
+        isWide={isWide && hasSidePanel}
         docked={docked}
         togglePanel={() => setPanelOpen((open) => !open)}
       />
@@ -623,8 +621,8 @@ export function ThirteenScreen({
                 className="rounded-lg bg-(--pg-surface-2) p-3 text-xs text-(--pg-text)"
               />
             ) : null}
+            <div ref={setChatDock} className="empty:hidden" />
             {tray}
-            <div ref={setChatDock} />
           </aside>
         ) : null}
       </div>

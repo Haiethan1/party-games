@@ -81,6 +81,21 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('does not reserve a side panel for a spectator without scores', () => {
+    setDesktopMatchMedia(true);
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId=""
+        spectating
+        version={1}
+        onAction={vi.fn()}
+        view={makeView()}
+      />,
+    );
+    expect(screen.queryByRole('complementary', { name: 'Side panel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /side panel/i })).not.toBeInTheDocument();
+  });
   it('discloses hand options and keeps clear available', () => {
     render(
       <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={makeView()} />,

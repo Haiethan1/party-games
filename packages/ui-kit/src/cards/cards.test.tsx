@@ -604,6 +604,10 @@ describe('Hand', () => {
 });
 
 describe('StagingTray', () => {
+  it('shows a hint in the compact empty tray', () => {
+    render(<StagingTray compactEmpty cards={[]} stateVersion={1} stagedAtVersion={null} />);
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Stage a pre-move from your hand');
+  });
   it('renders a compact empty tray with its cancellation message only when opted in', () => {
     const { rerender } = render(
       <StagingTray

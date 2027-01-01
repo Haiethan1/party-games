@@ -571,3 +571,32 @@ it('moves chat into and out of a dock while keeping the draft and Escape focus r
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.getByRole('button', { name: 'Open chat' })).toHaveFocus();
 });
+
+it('preserves report state and focus when the dock changes without stealing outside focus', () => {
+  const socket = { on: vi.fn(), off: vi.fn() } as unknown as Socket;
+  let register: (node: HTMLDivElement | null) => void = () => {};
+  function Dock() {
+    register = useContext(ChatDockContext);
+    return <div data-testid="dock" />;
+  }
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+      <Dock />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  const note = screen.getByRole('textbox', { name: 'Problem note' });
+  fireEvent.change(note, { target: { value: 'Draft report' } });
+  note.focus();
+  act(() => register(screen.getByTestId('dock') as HTMLDivElement));
+  expect(screen.getByRole('textbox', { name: 'Problem note' })).toBe(note);
+  expect(note).toHaveValue('Draft report');
+  expect(note).toHaveFocus();
+  const button = screen.getByRole('button', { name: 'Open chat' });
+  button.focus();
+  act(() => register(null));
+  expect(button).toHaveFocus();
+  expect(screen.getByRole('textbox', { name: 'Problem note' })).toBe(note);
+});
