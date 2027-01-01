@@ -679,3 +679,22 @@ describe('LobbyView settings panel', () => {
     expect(screen.getByText(/30s/)).toBeInTheDocument();
   });
 });
+
+it('keeps settings and start after the roster in the lobby reading order', () => {
+  render(
+    <LobbyView
+      room={makeLobby()}
+      playerId="p1"
+      onStart={vi.fn()}
+      starting={false}
+      startError={null}
+      onCopied={vi.fn()}
+      onLeave={vi.fn()}
+    />,
+  );
+  const roster = screen.getByRole('heading', { name: 'Players' });
+  const settings = screen.getByRole('heading', { name: 'Settings' });
+  const start = screen.getByRole('button', { name: 'Start game' });
+  expect(roster.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(settings.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

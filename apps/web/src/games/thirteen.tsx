@@ -87,7 +87,7 @@ export const thirteen: Game<ThirteenView> = {
   maxPlayers: 4,
   supportsBots: true,
   hub: {
-    tagline: '4 players · Card game',
+    tagline: '2–4 players · bots fill empty seats',
     description: 'Classic shedding card game with combos, breakers, and points pools.',
     initialOptions: { hardMode: false, turnSeconds: '30' },
     Options,
