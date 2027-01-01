@@ -19,6 +19,8 @@ export interface HandSortOption {
   comparator: CardComparator;
 }
 
+export type HandMove = { type: 'sort' } | { type: 'move'; from: number[]; to: number };
+
 export interface HandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'onSelect'> {
   cards: readonly PlayingCard[];
   selectedIds?: readonly string[];
@@ -27,7 +29,7 @@ export interface HandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onChang
   disabledIds?: readonly string[];
   defaultSelectedIds?: readonly string[];
   onSelect?: (selectedIds: string[]) => void;
-  onChange?: (cards: PlayingCard[]) => void;
+  onChange?: (cards: PlayingCard[], move: HandMove) => void;
   /** Optional single sort comparator rendered as a sort button. */
   comparator?: CardComparator;
   sortLabel?: string;
@@ -134,8 +136,8 @@ export function Hand({
   );
 
   const commitOrder = useCallback(
-    (nextCards: PlayingCard[]) => {
-      onChange?.(nextCards);
+    (nextCards: PlayingCard[], move: HandMove) => {
+      onChange?.(nextCards, move);
     },
     [onChange],
   );
@@ -197,7 +199,13 @@ export function Hand({
       if (current.active && e.type !== 'pointercancel') {
         const next = latest.current.reordered(current, e.clientX, e.clientY, latest.current.cards);
         if (next.some((card, index) => card.id !== latest.current.cards[index]?.id))
-          commitOrder(next);
+          commitOrder(next, {
+            type: 'move',
+            from: latest.current.cards.flatMap((card, i) =>
+              current.movingIds.includes(card.id) ? [i] : [],
+            ),
+            to: next.findIndex((card) => current.movingIds.includes(card.id)),
+          });
       }
       dragRef.current = null;
       setDragState(null);
@@ -305,7 +313,12 @@ export function Hand({
   const moveBy = (ids: string[], delta: -1 | 1) => {
     if (!ids.length) return;
     const next = nextOrder(ids, delta);
-    if (next.some((card, index) => card.id !== cards[index]?.id)) commitOrder(next);
+    if (next.some((card, index) => card.id !== cards[index]?.id))
+      commitOrder(next, {
+        type: 'move',
+        from: cards.flatMap((card, i) => (ids.includes(card.id) ? [i] : [])),
+        to: next.findIndex((card) => ids.includes(card.id)),
+      });
   };
   const changesOrder = (delta: -1 | 1) =>
     nextOrder(reorderIds, delta).some((card, index) => card.id !== cards[index]?.id);
@@ -353,7 +366,11 @@ export function Hand({
                 variant="secondary"
                 className="max-sm:px-2 max-sm:text-xs"
                 disabled={disabled || count < 2}
-                onClick={() => commitOrder(sortHand(cards, option.comparator))}
+                onClick={() => {
+                  const next = sortHand(cards, option.comparator);
+                  if (next.some((card, index) => card.id !== cards[index]?.id))
+                    commitOrder(next, { type: 'sort' });
+                }}
               >
                 <SortIcon size={16} />
                 <span>{option.label}</span>

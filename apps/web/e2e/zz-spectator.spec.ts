@@ -41,9 +41,21 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     expect(
       await spectator.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);
+    // Alice rearranges; the onlooker sees it on card backs only.
+    const theirs = spectator.getByRole('region', { name: "Alice's cards" });
+    const raised = theirs.getByRole('img', { name: 'Face-down card, raised' });
+    await page.getByTestId('card-hand-track').getByRole('button').first().click();
+    await page.getByRole('button', { name: 'Raise cards' }).click();
+    await expect(raised).toHaveCount(1);
+    await page.getByRole('button', { name: 'Move card right' }).click();
+    await expect(theirs.locator('[data-motion="move"]')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Rank (13)' }).click();
+    await expect(theirs.locator('[data-motion="sort"]').first()).toBeVisible();
+
     await spectator.reload();
     await expect(spectator.getByText('Spectating')).toBeVisible();
     await expect(spectator.getByTestId('thirteen-table')).toBeVisible();
+    await expect(raised).toHaveCount(1);
     await spectator.getByRole('button', { name: 'Leave' }).click();
     await expect(spectator).toHaveURL('/');
   } finally {

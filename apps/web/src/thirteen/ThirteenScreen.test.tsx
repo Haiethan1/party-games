@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import type { Socket } from 'socket.io-client';
 import { setReportSocket } from '../lib/report.js';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { HistoryEntry, ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -77,6 +77,118 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('sends the initial hand only once after reconciliation', () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.fn();
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          view={makeView()}
+          onHandMotion={send}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(1000));
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('does not send a raise and lower that cancel within the throttle window', () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.fn();
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          view={makeView()}
+          onHandMotion={send}
+        />,
+      );
+      send.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lower cards' }));
+      act(() => vi.advanceTimersByTime(1000));
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('coalesces anonymous hand changes while selection and staging send nothing', () => {
+    vi.useFakeTimers();
+    const send = vi.fn();
+    try {
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          view={makeView({ currentTurn: 'p2' })}
+          onHandMotion={send}
+        />,
+      );
+      expect(send).toHaveBeenCalledWith({ count: 6, raised: [] });
+      send.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+      act(() => vi.advanceTimersByTime(250));
+      expect(send).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+      act(() => vi.advanceTimersByTime(250));
+      expect(send).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+      expect(send).toHaveBeenCalledTimes(1);
+      send.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Move card right' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lower cards' }));
+      expect(send).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(250));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0]![0]).toEqual({
+        count: 6,
+        raised: [],
+        move: { type: 'move', from: [1], to: 2 },
+      });
+      expect(JSON.stringify(send.mock.calls)).not.toMatch(/3S|3C|5D/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('shows spectator motion only when the count matches', () => {
+    const motion = { p1: { count: 6, raised: [0], seq: 1 } };
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId=""
+        spectating
+        version={1}
+        onAction={vi.fn()}
+        view={makeView()}
+        handMotions={motion}
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'Face-down card, raised' })).toBeInTheDocument();
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId=""
+        spectating
+        version={1}
+        onAction={vi.fn()}
+        view={makeView()}
+        handMotions={{ p1: { ...motion.p1, count: 5 } }}
+      />,
+    );
+    expect(screen.queryByRole('img', { name: 'Face-down card, raised' })).toBeNull();
+  });
   it('keeps raised cards and their order after clearing a playable selection without submitting', () => {
     const onAction = vi.fn();
     render(
