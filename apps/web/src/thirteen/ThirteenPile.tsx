@@ -5,9 +5,22 @@ import { toPlayingCards } from './logic.js';
 
 type Props = { view: ThirteenView; playerMap: Map<string, LobbyInfo['players'][number]> };
 
-export function OlderPlays({ view, activeWidth }: { view: ThirteenView; activeWidth: number }) {
+export function OlderPlays({
+  view,
+  activeWidth,
+  reserve,
+  endingPlay,
+}: {
+  view: ThirteenView;
+  activeWidth: number;
+  reserve: number;
+  endingPlay: ThirteenView['lastPlay'];
+}) {
   const older = [
-    ...view.earlierPlays.slice(-3).map((play) => ({ play, current: false })),
+    ...view.earlierPlays
+      .slice(0, endingPlay ? -1 : undefined)
+      .slice(-3)
+      .map((play) => ({ play, current: false })),
     ...view.pile.slice(-4, -1).map((play) => ({ play, current: true })),
   ].slice(-3);
   return (
@@ -22,7 +35,7 @@ export function OlderPlays({ view, activeWidth }: { view: ThirteenView; activeWi
           data-trick={current ? 'current' : 'earlier'}
           className={`absolute top-1/2 flex -translate-y-1/2 ${current ? 'opacity-70' : 'opacity-35 grayscale'}`}
           style={{
-            right: `min(calc(50% + ${view.lastPlay ? activeWidth / 2 - 24 : 75}px + ${(older.length - 1 - i) * 16}px), calc(100% - 16px))`,
+            right: `min(calc(50% + ${view.lastPlay ? activeWidth / 2 - reserve / 2 : 75}px + ${(older.length - 1 - i) * 16}px), calc(100% - 16px))`,
             rotate: `${(i - older.length) * 3}deg`,
             zIndex: i,
           }}
@@ -58,19 +71,21 @@ export function PileInspector({ view, playerMap }: Props) {
             ['This pile', view.pile],
             ['Earlier plays', view.earlierPlays],
           ] as const
-        ).map(([title, plays]) => (
-          <section key={title}>
-            <h3 className="font-semibold">{title}</h3>
-            <ul>
-              {plays.map((play, i) => (
-                <li className="break-words py-0.5" key={i}>
-                  {playerMap.get(play.player)?.name ?? play.player}:{' '}
-                  {toPlayingCards(play.cards).map(formatCardLabel).join(', ')}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        )
+          .filter(([, plays]) => plays.length > 0)
+          .map(([title, plays]) => (
+            <section key={title}>
+              <h3 className="font-semibold">{title}</h3>
+              <ul>
+                {plays.map((play, i) => (
+                  <li className="break-words py-0.5" key={i}>
+                    {playerMap.get(play.player)?.name ?? play.player}:{' '}
+                    {toPlayingCards(play.cards).map(formatCardLabel).join(', ')}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
       </div>
     </details>
   );

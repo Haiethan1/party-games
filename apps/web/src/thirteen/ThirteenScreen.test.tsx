@@ -105,6 +105,11 @@ describe('ThirteenScreen', () => {
     expect(
       screen.getByTestId('thirteen-last-play').querySelectorAll('[data-card-id]'),
     ).toHaveLength(0);
+    const older = screen.getByTestId('thirteen-older-plays');
+    expect(older.querySelector('[data-card-id="4S"]')).toBeInTheDocument();
+    expect(older.querySelector('[data-card-id="5S"]')).not.toBeInTheDocument();
+    fireEvent.animationEnd(screen.getByTestId('thirteen-ending-throw').firstElementChild!);
+    expect(older.querySelector('[data-card-id="5S"]')).toBeInTheDocument();
     rendered.unmount();
     const next = render(<ThirteenScreen {...props} view={before} />);
     next.rerender(
@@ -115,6 +120,19 @@ describe('ThirteenScreen', () => {
       />,
     );
     expect(screen.queryByTestId('thirteen-ending-throw')).not.toBeInTheDocument();
+  });
+
+  it('omits empty inspector sections', () => {
+    const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
+    const { rerender } = render(
+      <ThirteenScreen {...props} view={makeView({ earlierPlays: [play] })} />,
+    );
+    expect(screen.getByText('Earlier plays')).toBeInTheDocument();
+    expect(screen.queryByText('This pile')).not.toBeInTheDocument();
+    rerender(<ThirteenScreen {...props} view={makeView({ lastPlay: play, pile: [play, play] })} />);
+    expect(screen.getByText('This pile')).toBeInTheDocument();
+    expect(screen.queryByText('Earlier plays')).not.toBeInTheDocument();
   });
 
   it('shows older plays and separates current and earlier tricks in the inspector', () => {

@@ -741,3 +741,69 @@ test('keeps plays visible across a reset and honors throw origins and reduced mo
     .evaluate((el) => getComputedStyle(el).animationDuration);
   expect(parseFloat(duration)).toBeLessThan(0.01);
 });
+
+test('fits a long active play and trick-ending throw at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const initial = { ...SCREEN_STATES[1]!, isFirstPlayOfGame: false, currentTurn: 'p1' };
+  const older = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+  const cards = ['3H', '4H', '5H', '6D', '7H', '8H', '9H', '10D', 'JH', 'QH', 'KH', 'AD'];
+  const run = { player: 'p1', cards, comboKind: 'run' as const, length: cards.length };
+  await renderThirteenState(page, { ...initial, lastPlay: run, pile: [older, run] }, true);
+
+  const assertCardsFit = async (testId: string, checkExposure: boolean) => {
+    const row = page.getByTestId(testId);
+    await expect(row.locator('[data-card-id]')).toHaveCount(12);
+    const geometry = await row.evaluate((el) => {
+      const table = document
+        .querySelector('[data-testid="thirteen-table"]')!
+        .getBoundingClientRect();
+      const cards = Array.from(el.querySelectorAll('[data-card-id]'), (card) => {
+        const rect = card.getBoundingClientRect();
+        return { left: rect.left, right: rect.right };
+      });
+      return { left: table.left, right: table.right, cards };
+    });
+    for (const [index, card] of geometry.cards.entries()) {
+      expect(card.left).toBeGreaterThanOrEqual(geometry.left - 0.5);
+      expect(card.right).toBeLessThanOrEqual(geometry.right + 0.5);
+      if (checkExposure && index > 0) {
+        expect(card.left - geometry.cards[index - 1]!.left).toBeGreaterThanOrEqual(20);
+      }
+    }
+  };
+
+  await page
+    .getByTestId('thirteen-last-play')
+    .locator('[data-card-id]')
+    .evaluateAll((nodes) => {
+      for (const node of nodes) for (const animation of node.getAnimations()) animation.finish();
+    });
+  await assertCardsFit('thirteen-last-play', true);
+
+  await page.addStyleTag({
+    content: '[data-testid="thirteen-ending-throw"] * { animation-play-state: paused !important; }',
+  });
+  await renderThirteenState(
+    page,
+    {
+      ...initial,
+      version: 2,
+      lastPlay: null,
+      pile: [],
+      earlierPlays: [older, run],
+      finished: true,
+    },
+    false,
+  );
+  const throwCards = page.getByTestId('thirteen-ending-throw').locator('[data-card-id]');
+  await expect(throwCards).toHaveCount(12);
+  await throwCards.evaluateAll((nodes) => {
+    for (const node of nodes)
+      for (const animation of node.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 259;
+      }
+  });
+  await assertCardsFit('thirteen-ending-throw', false);
+});

@@ -7,6 +7,15 @@ import { formatComboName, toPlayingCards } from './logic.js';
 
 const LAST_PLAY_CARD_WIDTH = 50;
 
+function playStep(count: number, width: number): number {
+  if (count <= 1) return LAST_PLAY_CARD_WIDTH;
+  const desired = count <= 5 ? 56 : count <= 7 ? 36 : 26;
+  return Math.min(
+    desired,
+    Math.floor((Math.max(LAST_PLAY_CARD_WIDTH, width) - LAST_PLAY_CARD_WIDTH) / (count - 1)),
+  );
+}
+
 export function ThirteenTableCenter({
   endingPlay,
   clearEndingPlay,
@@ -61,17 +70,10 @@ export function ThirteenTableCenter({
 
   const lastPlayCount = lastPlayCards.length;
   const hasOlderPlays = view.earlierPlays.length > 0 || view.pile.length > 1;
-  const usableLastPlayWidth = Math.max(
-    LAST_PLAY_CARD_WIDTH,
-    (tableWidth ?? 292) - (hasOlderPlays ? 48 : 0),
-  );
-  const desiredLastPlayStep = lastPlayCount <= 5 ? 56 : lastPlayCount <= 7 ? 36 : 26;
-  const maxLastPlayStep =
-    lastPlayCount <= 1
-      ? LAST_PLAY_CARD_WIDTH
-      : Math.floor((usableLastPlayWidth - LAST_PLAY_CARD_WIDTH) / (lastPlayCount - 1));
-  const lastPlayStep =
-    lastPlayCount <= 1 ? LAST_PLAY_CARD_WIDTH : Math.min(desiredLastPlayStep, maxLastPlayStep);
+  const reserve = hasOlderPlays ? (lastPlayCount >= 8 ? 16 : 48) : 0;
+  const usableLastPlayWidth = (tableWidth ?? 292) - reserve;
+  const lastPlayStep = playStep(lastPlayCount, usableLastPlayWidth);
+  const endingPlayStep = playStep(endingPlay?.cards.length ?? 0, tableWidth ?? 292);
 
   return (
     <div
@@ -105,6 +107,8 @@ export function ThirteenTableCenter({
         <div ref={playRef} className="relative h-[80px] w-full min-w-0">
           <OlderPlays
             view={view}
+            reserve={reserve}
+            endingPlay={endingPlay}
             activeWidth={
               view.lastPlay
                 ? LAST_PLAY_CARD_WIDTH + Math.max(0, lastPlayCount - 1) * lastPlayStep
@@ -115,7 +119,7 @@ export function ThirteenTableCenter({
             <div
               data-testid="thirteen-last-play"
               className="relative flex h-[80px] w-full min-w-0 items-center justify-center py-1"
-              style={{ paddingLeft: hasOlderPlays ? 48 : 0 }}
+              style={{ paddingLeft: reserve }}
             >
               {lastPlayCards.map((card, index) => (
                 <Card
@@ -152,13 +156,17 @@ export function ThirteenTableCenter({
               className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[80px] items-center justify-center"
               onAnimationEnd={clearEndingPlay}
             >
-              {toPlayingCards(endingPlay.cards).map((card) => (
+              {toPlayingCards(endingPlay.cards).map((card, index) => (
                 <Card
                   key={card.id}
                   card={card}
                   size="sm"
                   interactive={false}
                   className="pg-animate-play-to-center"
+                  style={{
+                    zIndex: index + 1,
+                    marginLeft: index ? endingPlayStep - LAST_PLAY_CARD_WIDTH : undefined,
+                  }}
                 />
               ))}
             </div>
