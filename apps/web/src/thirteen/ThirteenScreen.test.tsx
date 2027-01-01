@@ -1639,7 +1639,7 @@ describe('ThirteenScreen', () => {
     expect(specSeats[3]).toHaveTextContent('Open seat');
     expect(specNextDeal).not.toHaveTextContent('(you)');
     expect(specNextDeal).toHaveTextContent('Dan gives up their seat');
-    expect(screen.getByText(/Waiting for the host/i)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for the next deal/i)).toBeInTheDocument();
   });
 });
 

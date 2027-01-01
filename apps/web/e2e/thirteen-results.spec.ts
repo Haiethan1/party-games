@@ -205,7 +205,7 @@ test('results screen shows matching Next deal list for host, guest, and queued s
     }
 
     await expect(guest.getByText('Waiting for the host...')).toBeVisible();
-    await expect(spectator.getByText('Waiting for the host...')).toBeVisible();
+    await expect(spectator.getByText('Waiting for the next deal...')).toBeVisible();
 
     // Normalize per-viewer "(you)" marker when comparing the ordered seat lists.
     const stripYou = (rows: string[]) =>

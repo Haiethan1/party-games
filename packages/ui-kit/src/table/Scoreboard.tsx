@@ -47,7 +47,7 @@ export function Scoreboard({
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-display text-lg font-semibold text-(--pg-text)">{title}</h2>
         {hasColumnLabels ? (
-          <div className="flex shrink-0 items-center gap-2 pr-[13px] text-right text-xs font-medium text-(--pg-text-muted)">
+          <div className="flex shrink-0 items-center gap-2 pr-[13px] text-right text-xs font-medium text-(--pg-text-muted) max-[389px]:hidden">
             {deltaLabel ? <span className="min-w-[60px] text-center">{deltaLabel}</span> : null}
             <span className="min-w-[64px]">{scoreLabel ?? 'Points'}</span>
           </div>
@@ -74,6 +74,9 @@ export function Scoreboard({
               key={entry.id}
               className={[
                 'flex items-center justify-between gap-3 rounded-[14px] border px-3 py-2.5',
+                hasColumnLabels
+                  ? 'max-[389px]:flex-col max-[389px]:items-stretch max-[389px]:gap-2'
+                  : '',
                 entry.isSelf
                   ? 'border-(--pg-primary)/55 bg-(--pg-score-panel)/90'
                   : 'border-(--pg-overlay)/10 bg-(--pg-inset)/80',
@@ -113,31 +116,69 @@ export function Scoreboard({
                 ) : null}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div
+                className={[
+                  'flex shrink-0 items-center gap-2',
+                  hasColumnLabels ? 'max-[389px]:justify-end max-[389px]:gap-4' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
                 {hasDelta ? (
-                  <span
-                    className={[
-                      'inline-flex items-center justify-center rounded-full border px-2 py-0.5',
-                      hasColumnLabels && deltaLabel ? 'min-w-[60px]' : 'min-w-[38px]',
-                      'font-display text-xs font-semibold tabular-nums',
-                      deltaClass,
-                    ].join(' ')}
-                  >
-                    {deltaLabel ? <span className="sr-only">{deltaLabel}: </span> : null}
-                    {deltaText}
-                  </span>
+                  hasColumnLabels && deltaLabel ? (
+                    <span className="contents max-[389px]:flex max-[389px]:flex-col max-[389px]:items-center max-[389px]:gap-0.5">
+                      <span
+                        aria-hidden="true"
+                        className="hidden max-[389px]:inline text-[11px] font-medium leading-tight text-(--pg-text-muted)"
+                      >
+                        {deltaLabel}
+                      </span>
+                      <span
+                        className={[
+                          'inline-flex items-center justify-center rounded-full border px-2 py-0.5',
+                          'min-w-[60px]',
+                          'font-display text-xs font-semibold tabular-nums',
+                          deltaClass,
+                        ].join(' ')}
+                      >
+                        <span className="sr-only">{deltaLabel}: </span>
+                        {deltaText}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className={[
+                        'inline-flex items-center justify-center rounded-full border px-2 py-0.5',
+                        hasColumnLabels && deltaLabel ? 'min-w-[60px]' : 'min-w-[38px]',
+                        'font-display text-xs font-semibold tabular-nums',
+                        deltaClass,
+                      ].join(' ')}
+                    >
+                      {deltaLabel ? <span className="sr-only">{deltaLabel}: </span> : null}
+                      {deltaText}
+                    </span>
+                  )
                 ) : hasColumnLabels && deltaLabel ? (
                   <span className="min-w-[60px]" aria-hidden="true" />
                 ) : null}
-                <span
-                  className={[
-                    'text-right font-display text-base font-bold text-(--pg-accent-text) tabular-nums',
-                    hasColumnLabels ? 'min-w-[64px]' : 'min-w-[44px]',
-                  ].join(' ')}
-                >
-                  {scoreLabel ? <span className="sr-only">{scoreLabel}: </span> : null}
-                  {intScore}
-                </span>
+                {hasColumnLabels ? (
+                  <span className="contents max-[389px]:flex max-[389px]:flex-col max-[389px]:items-center max-[389px]:gap-0.5">
+                    <span
+                      aria-hidden="true"
+                      className="hidden max-[389px]:inline text-[11px] font-medium leading-tight text-(--pg-text-muted)"
+                    >
+                      {scoreLabel ?? 'Points'}
+                    </span>
+                    <span className="min-w-[64px] text-right max-[389px]:text-center font-display text-base font-bold text-(--pg-accent-text) tabular-nums">
+                      {scoreLabel ? <span className="sr-only">{scoreLabel}: </span> : null}
+                      {intScore}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="min-w-[44px] text-right font-display text-base font-bold text-(--pg-accent-text) tabular-nums">
+                    {intScore}
+                  </span>
+                )}
               </div>
             </li>
           );

@@ -274,7 +274,7 @@ export function ThirteenGameOver({
 
       {spectating ? (
         <Panel variant="inset" className="text-center text-sm text-(--pg-text-muted)">
-          Waiting for the host...
+          Waiting for the next deal...
         </Panel>
       ) : (
         <GameOverActions
