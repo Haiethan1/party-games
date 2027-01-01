@@ -1695,6 +1695,46 @@ describe('spectators', () => {
     };
   };
 
+  it('shows queue changes and sends admission credentials only to the admitted socket', async () => {
+    const connect = await start();
+    const host = await connect();
+    const guest = await connect();
+    const watcher = await connect();
+    const other = await connect();
+    const created = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    await emitAck(guest.socket, 'room:join', { code: created.code, name: 'Bo' });
+    await emitAck(host.socket, 'room:start', {});
+    await emitAck(watcher.socket, 'room:watch', { code: created.code });
+    await emitAck(other.socket, 'room:watch', { code: created.code });
+    const states: LobbyInfo[] = [];
+    host.socket.on('room:state', (state: LobbyInfo) => states.push(state));
+    await emitAck(watcher.socket, 'queue:join', { name: 'Cy' });
+    await waitForCondition(() =>
+      states.some((state) => state.queue?.some((p) => p.name === 'Cy') === true),
+    );
+    await emitAck(watcher.socket, 'queue:leave', {});
+    await waitForCondition(() => states.length > 1 && !states.at(-1)?.queue);
+    await emitAck(watcher.socket, 'queue:join', { name: 'Cy' });
+    await emitAck(other.socket, 'queue:join', { name: 'Di' });
+    await waitForCondition(() => states.at(-1)?.queue?.length === 2);
+    other.socket.disconnect();
+    await waitForCondition(() => states.at(-1)?.queue?.length === 1);
+    const seated: { seatToken: string }[] = [];
+    watcher.socket.on('room:seated', (seat: { seatToken: string }) => seated.push(seat));
+    await emitAck(guest.socket, 'room:leave', {});
+    await emitAck(host.socket, 'room:cancel', {});
+    await waitForCondition(() => seated.length === 1);
+    expect(JSON.stringify(host.captured)).not.toContain(seated[0]!.seatToken);
+    expect(JSON.stringify(other.captured)).not.toContain(seated[0]!.seatToken);
+    expect(JSON.stringify(states)).not.toContain('seatToken');
+    expect(await emitAck(watcher.socket, 'room:start', {})).toMatchObject({
+      error: { code: 'not-host' },
+    });
+  });
+
   it('sees only public state and cannot act', async () => {
     const connect = await start();
     const host = await connect();

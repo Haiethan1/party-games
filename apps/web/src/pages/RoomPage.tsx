@@ -48,6 +48,8 @@ export function RoomPage() {
 
   const [announcement, setAnnouncement] = useState('');
   const [spectating, setSpectating] = useState(false);
+  const [queueId, setQueueId] = useState<string | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
   const [gameView, setGameView] = useState<GameViewPayload | null>(null);
@@ -258,6 +260,8 @@ export function RoomPage() {
     prevViewRef.current = null;
     sawLobbyRef.current = false;
     setAnnouncement('');
+    setQueueId(null);
+    setQueueError(null);
     setRoomState(null);
     setGameView(null);
     setHandMotions({});
@@ -296,6 +300,7 @@ export function RoomPage() {
         setSeatError(null);
         setSettingsError(null);
       }
+      setQueueId((id) => (id && !info.queue?.some((entry) => entry.id === id) ? null : id));
       setRoomState(info);
     };
 
@@ -367,6 +372,7 @@ export function RoomPage() {
     };
 
     const onDisconnect = () => {
+      setQueueId(null);
       clearReconnectRetryTimer();
       reconnectSeqRef.current += 1;
       setReconnectingSeat(false);
@@ -398,6 +404,23 @@ export function RoomPage() {
       });
     };
 
+    const onSeated = (seat: {
+      code: string;
+      playerId: string;
+      seatToken: string;
+      name: string;
+    }) => {
+      if (seat.code !== roomCode) return;
+      setWatching(roomCode, false);
+      saveSeat(seat);
+      playerIdRef.current = seat.playerId;
+      spectatingRef.current = false;
+      setPlayerId(seat.playerId);
+      setSpectating(false);
+      setQueueId(null);
+      setQueueError(null);
+    };
+    socket.on('room:seated', onSeated);
     socket.on('room:left', onRoomLeft);
     socket.on('room:state', onRoomState);
     socket.on('game:view', onGameView);
@@ -417,6 +440,7 @@ export function RoomPage() {
       clearConnectTimer();
       clearReconnectRetryTimer();
       reconnectSeqRef.current += 1;
+      socket.off('room:seated', onSeated);
       socket.off('room:left', onRoomLeft);
       socket.off('room:state', onRoomState);
       socket.off('game:view', onGameView);
@@ -511,6 +535,19 @@ export function RoomPage() {
     setWatching(roomCode, true);
     setSpectating(true);
     setNeedsJoinPrompt(false);
+  };
+
+  const handleQueue = async () => {
+    setQueueError(null);
+    const ack = queueId
+      ? await emitAck<Record<string, never>>(socket, 'queue:leave', {})
+      : await emitAck<{ id: string }>(socket, 'queue:join', { name: joinName.trim() });
+    if (!ack.ok) {
+      setQueueError(formatServerError(ack.error));
+      return;
+    }
+    if ('id' in ack && spectatingRef.current) setQueueId(ack.id as string);
+    else setQueueId(null);
   };
 
   const handleStartGame = async () => {
@@ -773,6 +810,43 @@ export function RoomPage() {
           <AppHeader compact />
         )}
 
+        {inRoom && spectating ? (
+          <Panel className="flex flex-col gap-2">
+            <span>Waiting for a seat</span>
+            <div className="flex flex-wrap items-end gap-2">
+              {!queueId ? (
+                <TextField
+                  label="Queue name"
+                  maxLength={MAX_NAME_LENGTH}
+                  value={joinName}
+                  onChange={(e) => setJoinName(e.target.value)}
+                />
+              ) : null}
+              <Button onClick={() => void handleQueue()}>
+                {queueId ? 'Leave queue' : 'Join queue'}
+              </Button>
+            </div>
+            {queueError ? <p role="alert">{queueError}</p> : null}
+            {roomState.queue?.length ? (
+              <ol aria-label="Waiting queue" className="list-decimal pl-5">
+                {roomState.queue.map((entry) => (
+                  <li key={entry.id}>{entry.name}</li>
+                ))}
+              </ol>
+            ) : null}
+          </Panel>
+        ) : inRoom && roomState.queue?.length ? (
+          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span>Waiting for a seat:</span>
+            <ol aria-label="Waiting queue" className="flex flex-wrap gap-x-2">
+              {roomState.queue.map((entry, index) => (
+                <li key={entry.id}>
+                  {index + 1}. {entry.name}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
         {resolvingSeat && !inRoom ? (
           <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
             <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
