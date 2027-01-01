@@ -113,9 +113,9 @@ export function ThirteenGameOver({
   return (
     <div
       data-testid="thirteen-game-over"
-      className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-start lg:gap-6 pg-animate-fade-in"
+      className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 pg-animate-fade-in"
     >
-      <div className="flex flex-col gap-4">
+      <div className="lg:col-start-1 lg:row-start-1">
         <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full border border-(--pg-border) bg-(--pg-surface-2) text-(--pg-text)">
             <TrophyIcon size={24} />
@@ -153,20 +153,9 @@ export function ThirteenGameOver({
             </p>
           ) : null}
         </Panel>
-
-        {!spectating && (
-          <GameOverActions
-            room={room}
-            playerId={playerId}
-            onPlayAgain={onPlayAgain}
-            playingAgain={playingAgain}
-            playAgainError={playAgainError}
-            onBackToHub={onBackToHub}
-          />
-        )}
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 lg:col-start-2 lg:row-start-1 lg:row-span-2">
         <Scoreboard title="Rankings and point stacks" entries={entries} sortByScore={false} />
 
         {view.history.length > 0 ? (
@@ -197,6 +186,20 @@ export function ThirteenGameOver({
           </Panel>
         ) : null}
       </div>
+
+      {/* After the results in the DOM, so phones read and tab through the rankings first. */}
+      {!spectating && (
+        <div className="lg:col-start-1 lg:row-start-2">
+          <GameOverActions
+            room={room}
+            playerId={playerId}
+            onPlayAgain={onPlayAgain}
+            playingAgain={playingAgain}
+            playAgainError={playAgainError}
+            onBackToHub={onBackToHub}
+          />
+        </div>
+      )}
     </div>
   );
 }

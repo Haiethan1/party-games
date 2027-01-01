@@ -43,8 +43,8 @@ export function GameOverScreen({
         : 'Match complete';
 
   return (
-    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-start lg:gap-6 pg-animate-fade-in">
-      <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 pg-animate-fade-in">
+      <div className="lg:col-start-1 lg:row-start-1">
         <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full border border-(--pg-border) bg-(--pg-surface-2) text-(--pg-text)">
             <TrophyIcon size={24} />
@@ -57,20 +57,9 @@ export function GameOverScreen({
             Completed {view.rounds} rounds in room {room.code}
           </p>
         </Panel>
-
-        {!spectating && (
-          <GameOverActions
-            room={room}
-            playerId={playerId}
-            onPlayAgain={onPlayAgain}
-            playingAgain={playingAgain}
-            playAgainError={playAgainError}
-            onBackToHub={onBackToHub}
-          />
-        )}
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 lg:col-start-2 lg:row-start-1 lg:row-span-2">
         <Panel className="flex flex-col gap-3">
           <h2 className="font-display text-lg font-semibold text-(--pg-text)">Final Standings</h2>
           <ol className="flex flex-col divide-y divide-(--pg-border)" data-testid="final-standings">
@@ -131,6 +120,20 @@ export function GameOverScreen({
           />
         ) : null}
       </div>
+
+      {/* After the results in the DOM, so phones read and tab through the rankings first. */}
+      {!spectating && (
+        <div className="lg:col-start-1 lg:row-start-2">
+          <GameOverActions
+            room={room}
+            playerId={playerId}
+            onPlayAgain={onPlayAgain}
+            playingAgain={playingAgain}
+            playAgainError={playAgainError}
+            onBackToHub={onBackToHub}
+          />
+        </div>
+      )}
     </div>
   );
 }
