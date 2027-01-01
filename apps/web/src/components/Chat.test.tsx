@@ -142,6 +142,56 @@ it('shows a preset rate-limit error in the open panel', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Too many requests');
 });
 
+it('keeps a typed send error when a pending preset succeeds', async () => {
+  const callbacks: Array<
+    (response: { ok: true } | { ok: false; error: { code: string; message: string } }) => void
+  > = [];
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, callback) => callbacks.push(callback)),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), {
+    target: { value: 'Hello' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 👍' }));
+  expect(callbacks).toHaveLength(2);
+  await act(async () =>
+    callbacks[0]?.({ ok: false, error: { code: 'rate-limited', message: 'limited' } }),
+  );
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many requests');
+  await act(async () => callbacks[1]?.({ ok: true }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many requests');
+});
+
+it('labels one unread message and opens chat when its preview is clicked', () => {
+  let receive: (message: { playerId: string; text: string }) => void = () => {};
+  const socket = {
+    on: vi.fn((_event, handler) => {
+      receive = handler;
+    }),
+    off: vi.fn(),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled playerId="p1">
+      <ChatButton />
+    </ChatProvider>,
+  );
+  act(() => receive({ playerId: 'p2', text: 'Hello' }));
+  expect(screen.getByRole('button', { name: 'Open chat, 1 unread message' })).toBeInTheDocument();
+  const preview = screen.getByTestId('chat-preview');
+  expect(preview).not.toHaveClass('pointer-events-none');
+  fireEvent.click(preview);
+  expect(screen.getByRole('region', { name: 'Room chat' })).toBeInTheDocument();
+});
+
 it('counts unread messages and expires the latest preview without clearing the badge', () => {
   vi.useFakeTimers();
   let receive: (message: { playerId: string; text: string }) => void = () => {};

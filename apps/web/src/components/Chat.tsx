@@ -134,6 +134,7 @@ export function ChatProvider({
   const send = async (value: string, preset = false) => {
     const sendRoom = roomSession.current;
     if (!value.trim() || (!preset && sending.current === sendRoom)) return;
+    setError('');
     const sendSession = session.current;
     if (!preset) sending.current = sendRoom;
     const ack = await emitAck(socket, 'chat:send', { text: value }).finally(() => {
@@ -144,9 +145,6 @@ export function ChatProvider({
     if (ack.ok && !preset) setText((currentText) => (currentText === value ? '' : currentText));
     if (session.current !== sendSession) return;
     if (!ack.ok) setError(formatServerError(ack.error));
-    else {
-      setError('');
-    }
   };
   const names = [...(room?.players ?? []), ...(room?.waiting ?? [])];
   const previewMessage =
@@ -293,7 +291,7 @@ export function ChatButton() {
       type="button"
       aria-label={
         chat.unread
-          ? `Open chat, ${chat.unread > 9 ? '9+' : chat.unread} unread messages`
+          ? `Open chat, ${chat.unread > 9 ? '9+' : chat.unread} unread ${chat.unread === 1 ? 'message' : 'messages'}`
           : 'Open chat'
       }
       ref={chat.buttonRef}
@@ -305,7 +303,7 @@ export function ChatButton() {
         <span
           data-testid="chat-preview"
           aria-hidden="true"
-          className="pointer-events-none absolute right-full top-1/2 mr-1 w-max max-w-[min(12rem,calc(100vw-5rem))] -translate-y-1/2 truncate rounded border border-(--pg-accent) bg-(--pg-surface-1) px-2 py-1 text-xs text-(--pg-text) shadow"
+          className="absolute right-full top-1/2 mr-1 w-max max-w-[min(12rem,calc(100vw-5rem))] -translate-y-1/2 truncate rounded border border-(--pg-accent) bg-(--pg-surface-1) px-2 py-1 text-xs text-(--pg-text) shadow"
         >
           <span>{chat.preview.name}: </span>
           <span>{chat.preview.text}</span>
