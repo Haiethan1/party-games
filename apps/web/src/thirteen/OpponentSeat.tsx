@@ -114,7 +114,7 @@ export function OpponentSeat({
       {spectating ? (
         <span className="text-xs text-(--pg-text)">
           {cardsLabel(cardCount)}
-          {passed ? ' · Passed' : ''}
+          {isActiveTurn ? ' · Turn' : passed ? ' · Passed' : ''}
           {knockedOut ? ' · Knocked out' : ''}
           {rank !== undefined ? ` · Finished ${formatOrdinalRank(rank)}` : ''}
         </span>
@@ -146,9 +146,9 @@ export function OpponentSeat({
             <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-text) shadow">
               {cardsLabel(cardCount)}
             </span>
-            {passed ? (
+            {isActiveTurn || passed ? (
               <span className="whitespace-nowrap rounded-full bg-(--pg-inset) px-2 py-0.5 text-xs font-semibold text-(--pg-text) shadow">
-                Passed
+                {isActiveTurn ? 'Turn' : 'Passed'}
               </span>
             ) : null}
           </div>

@@ -3,7 +3,7 @@ import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
 import { Badge, Card, FullName, type PlayingCard } from '@party-games/ui-kit';
 import { OlderPlays, PileInspector } from './ThirteenPile.js';
-import { formatComboName, toPlayingCards } from './logic.js';
+import { explainTableState, formatComboName, toPlayingCards } from './logic.js';
 
 const LAST_PLAY_CARD_WIDTH = 50;
 
@@ -22,8 +22,7 @@ export function ThirteenTableCenter({
   tableRef,
   playRef,
   view,
-  isMyTurn,
-  currentTurnName,
+  selfId,
   lastPlayPlayerName,
   lastPlayCards,
   lastPlayKey,
@@ -39,8 +38,7 @@ export function ThirteenTableCenter({
   tableRef: RefObject<HTMLDivElement | null>;
   playRef: RefObject<HTMLDivElement | null>;
   view: ThirteenView;
-  isMyTurn: boolean;
-  currentTurnName: string | null;
+  selfId: string | null;
   lastPlayPlayerName: string | null;
   lastPlayCards: PlayingCard[];
   lastPlayKey: string;
@@ -51,22 +49,11 @@ export function ThirteenTableCenter({
   latestTransfer: ThirteenView['transfers'][number] | undefined;
   playerMap: Map<string, LobbyInfo['players'][number]>;
 }) {
-  let turnPrompt: string;
-  if (isMyTurn) {
-    if (view.lastPlay) {
-      const comboLabel = formatComboName(
-        view.lastPlay.comboKind,
-        view.lastPlay.length,
-      ).toLowerCase();
-      turnPrompt = `Your turn — beat ${lastPlayPlayerName}'s ${comboLabel}`;
-    } else if (view.isFirstPlayOfGame) {
-      turnPrompt = 'Your turn — lead any combo including 3 of spades';
-    } else {
-      turnPrompt = 'Your turn — lead any combo';
-    }
-  } else {
-    turnPrompt = currentTurnName ? `${currentTurnName}'s turn` : 'Round ending';
-  }
+  const explanation = explainTableState(
+    view,
+    new Map([...playerMap].map(([id, player]) => [id, player.name])),
+    selfId,
+  );
 
   const lastPlayCount = lastPlayCards.length;
   const hasOlderPlays = view.earlierPlays.length > 0 || view.pile.length > 1;
@@ -97,10 +84,6 @@ export function ThirteenTableCenter({
                 {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
               </Badge>
             </>
-          ) : view.isFirstPlayOfGame ? (
-            <p className="truncate text-xs text-(--pg-accent-text)">
-              Opening play must include 3 of spades
-            </p>
           ) : null}
         </div>
 
@@ -145,7 +128,7 @@ export function ThirteenTableCenter({
               className={`relative mx-auto flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 px-4 py-2 ${view.earlierPlays.length ? '' : 'bg-(--pg-success-inset)/55'}`}
             >
               <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
-                Lead any combo
+                {view.isFirstPlayOfGame ? 'Lead with 3 of spades' : 'Lead any combo'}
               </p>
             </div>
           )}
@@ -176,14 +159,9 @@ export function ThirteenTableCenter({
 
       <p
         data-table-info
-        className={[
-          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
-          isMyTurn
-            ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
-            : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
-        ].join(' ')}
+        className={`flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 px-3 py-1 text-center text-xs font-medium leading-tight text-(--pg-success-text-pale) sm:text-sm ${explanation ? '' : 'invisible'}`}
       >
-        {turnPrompt}
+        <span className="line-clamp-2 break-words">{explanation}</span>
       </p>
 
       <div className="relative z-50 flex h-[44px] w-full items-center">

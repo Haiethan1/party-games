@@ -860,3 +860,51 @@ test('fits a long active play and trick-ending throw at 320px', async ({ page })
   });
   await assertCardsFit('thirteen-ending-throw', false);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`explains a cleared pile without shifting controls at ${viewport.width} with reduced motion`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    try {
+      const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const before = await renderThirteenState(
+        page,
+        {
+          ...SCREEN_STATES[2]!,
+          currentTurn: 'p3',
+          playerNames: { p2: 'AlexandertheVeryLongPlayerName' },
+          lastPlay: play,
+          pile: [play],
+        },
+        true,
+      );
+      const after = await renderThirteenState(
+        page,
+        {
+          ...SCREEN_STATES[2]!,
+          version: 4,
+          currentTurn: 'p2',
+          playerNames: { p2: 'AlexandertheVeryLongPlayerName' },
+          lastPlay: null,
+          pile: [],
+          earlierPlays: [play],
+        },
+        false,
+      );
+      await expect(page.locator('p[data-table-info]')).toHaveText(
+        "Pile cleared. Everyone else passed on AlexandertheVeryLongPlayerName's single. AlexandertheVeryLongPlayerName leads next.",
+      );
+      await expect(page.locator('p[data-table-info]')).toBeVisible();
+      for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)
+        expect(after[key]).toBe(before[key]);
+      expect(after.docOverflowX).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+}

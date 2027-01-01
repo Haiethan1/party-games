@@ -247,8 +247,8 @@ describe('thirteen events', () => {
 describe('screen reader announcements', () => {
   it('announces new hands, self and spectator turns, and ignores unchanged views', () => {
     const deal = makeView({ handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 } });
-    expect(announceThirteen(null, deal, NAMES, 'p1')).toBe('New hand. Your turn.');
-    expect(announceThirteen(null, deal, NAMES, null)).toBe("New hand. Alice's turn.");
+    expect(announceThirteen(null, deal, NAMES, 'p1')).toBe('New hand. You lead this hand.');
+    expect(announceThirteen(null, deal, NAMES, null)).toBe('New hand. Alice leads this hand.');
     expect(announceThirteen(deal, deal, NAMES, 'p1')).toBeUndefined();
   });
   it('announces a play, finish, turn and passes', () => {
@@ -274,7 +274,9 @@ describe('screen reader announcements', () => {
       handCounts: { p1: 0, p2: 2, p3: 2, p4: 2 },
     });
     const next = makeView({ ...prev, lastPlay: null, handCounts: { p1: 0, p2: 2, p3: 2, p4: 1 } });
-    expect(announceThirteen(prev, next, NAMES, 'p4')).toBe('You played 1 card. Your turn.');
+    expect(announceThirteen(prev, next, NAMES, 'p4')).toBe(
+      'You played 1 card. You lead this hand.',
+    );
   });
   it('announces all instant winners', () => {
     const over = makeView({
