@@ -9,6 +9,7 @@ import {
   DEFAULT_IDLE_MS,
   RoomError,
   RoomManager,
+  normalizeName,
   TokenBucket,
   type GameLog,
   type SubmitResult,
@@ -342,7 +343,30 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   >();
   const chatBuckets = new Map<string, { bucket: TokenBucket; usedAt: number }>();
   // Kept apart from `bindings`, so every seat action rejects an onlooker as not-in-room.
-  const spectators = new Map<string, SpectatedRoom>();
+  const spectators = new Map<string, { room: SpectatedRoom; key: string; name?: string }>();
+  const spectatorNumbers = new WeakMap<SpectatedRoom, Map<string, number>>();
+
+  const withSpectators = (room: SpectatedRoom, info: ReturnType<typeof manager.lobbyInfo>) => {
+    const viewers = new Map<string, string>();
+    let numbers = spectatorNumbers.get(room);
+    if (!numbers) {
+      numbers = new Map();
+      spectatorNumbers.set(room, numbers);
+    }
+    for (const viewer of spectators.values()) {
+      if (viewer.room !== room) continue;
+      if (!viewer.name && !numbers.has(viewer.key)) numbers.set(viewer.key, numbers.size + 1);
+      if (!viewers.has(viewer.key) || viewer.name) {
+        viewers.set(viewer.key, viewer.name ?? `Spectator ${numbers.get(viewer.key)}`);
+      }
+    }
+    return viewers.size ? { ...info, spectators: [...viewers.values()] } : info;
+  };
+
+  const broadcastSpectators = (room: SpectatedRoom): void => {
+    const seen = manager.spectate(room);
+    if (seen) io.to(`room:${room.code}`).emit('room:state', withSpectators(room, seen.info));
+  };
   const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Last raised slots of each seat, by room code, for those who arrive later. Never logged. */
   const handStates = new Map<string, Map<string, HandMotion>>();
@@ -381,7 +405,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     const watched = spectators.get(socket.id);
     if (!watched) return false;
     spectators.delete(socket.id);
-    void socket.leave(`room:${watched.code}`);
+    void socket.leave(`room:${watched.room.code}`);
+    if (!closed) broadcastSpectators(watched.room);
     return true;
   };
 
@@ -392,7 +417,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       socket.emit('room:left', { code: watched.code, reason: 'closed' });
       return;
     }
-    socket.emit('room:state', seen.info);
+    socket.emit('room:state', withSpectators(watched, seen.info));
     if (seen.game) socket.emit('game:view', seen.game);
   };
 
@@ -400,13 +425,15 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   const dropClosedSpectators = (): void => {
     for (const [socketId, watched] of spectators) {
       const socket = io.sockets.sockets.get(socketId);
-      if (socket && !manager.spectate(watched)) updateSpectator(socket, watched);
+      if (socket && !manager.spectate(watched.room)) updateSpectator(socket, watched.room);
     }
   };
 
   const emitRoomUpdate = (code: string): void => {
     saveRoom(code);
-    const info = manager.lobbyInfo(code);
+    const baseInfo = manager.lobbyInfo(code);
+    const room = manager.watch(code, baseInfo.password);
+    const info = withSpectators(room, baseInfo);
     const roomChannel = `room:${code}`;
     const socketIds = io.sockets.adapter.rooms.get(roomChannel);
     if (!socketIds) {
@@ -415,7 +442,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     for (const socketId of socketIds) {
       const target = io.sockets.sockets.get(socketId);
       const watched = spectators.get(socketId);
-      if (target && watched?.code === code) updateSpectator(target, watched);
+      if (target && watched?.room.code === code) updateSpectator(target, watched.room);
       const binding = bindings.get(socketId);
       if (!target || !binding || binding.code !== code) {
         continue;
@@ -680,21 +707,33 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['code'] !== 'string') {
           throw new RoomError('invalid-payload', 'code must be a string');
         }
+        const clientId = parseClientId(body['clientId']);
         const watched = manager.watch(
           body['code'].trim().toUpperCase(),
           typeof body['password'] === 'string' ? body['password'] : undefined,
           clientIp(socket.handshake.headers, socket.handshake.address),
-          parseClientId(body['clientId']),
+          clientId,
         );
-        const others = [...spectators].filter(([id, w]) => w === watched && id !== socket.id);
+        const others = [...spectators].filter(([id, w]) => w.room === watched && id !== socket.id);
         if (others.length >= MAX_SPECTATORS_PER_ROOM) {
           throw new RoomError('room-full', `Room '${watched.code}' has too many spectators`);
         }
         detachSocket(socket, true);
         stopWatching(socket);
-        spectators.set(socket.id, watched);
+        let name: string | undefined;
+        try {
+          name = normalizeName(body['name'] as string);
+        } catch {
+          // An absent or invalid watch name is anonymous.
+        }
+        spectators.set(socket.id, {
+          room: watched,
+          key: clientId ?? socket.id,
+          ...(name ? { name } : {}),
+        });
         void socket.join(`room:${watched.code}`);
         updateSpectator(socket, watched);
+        broadcastSpectators(watched);
         sendHandStates(socket, watched.code);
         logger.info('room.watched', { code: watched.code });
         sendAck(ack, { ok: true, code: watched.code });
@@ -1124,7 +1163,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     });
 
     socket.on('disconnect', () => {
-      spectators.delete(socket.id);
+      stopWatching(socket);
       // Shutting down drops everyone one by one, which must not change the saved rooms.
       if (!closed) detachSocket(socket, true);
     });

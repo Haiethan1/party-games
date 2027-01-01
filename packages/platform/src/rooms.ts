@@ -119,6 +119,7 @@ export interface LobbyInfo {
   turnLeftMs?: number;
   players: LobbyPlayerInfo[];
   waiting?: LobbyPlayerInfo[];
+  spectators?: string[];
 }
 
 export interface CreateRoomResult {
@@ -262,7 +263,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function normalizeName(raw: string): string {
+export function normalizeName(raw: string): string {
   if (typeof raw !== 'string') {
     throw new RoomError('invalid-name', 'Player name must be a string');
   }
