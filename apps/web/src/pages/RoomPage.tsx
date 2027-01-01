@@ -816,8 +816,23 @@ export function RoomPage() {
           </span>
         ) : null}
         {compact ? renderStandDown(room, true) : null}
-        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
-          {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
+          className="shrink-0 whitespace-nowrap"
+          onClick={() => handleCancelGame(gone.length > 0)}
+        >
+          {gone.length > 0 ? (
+            'Skip the wait'
+          ) : (
+            <>
+              <span className="max-[420px]:hidden">Quit to lobby</span>
+              <span className="hidden max-[420px]:inline" aria-hidden="true">
+                Quit
+              </span>
+            </>
+          )}
         </Button>
         {compact && room.spectators?.length ? <SpectatorRoster names={room.spectators} /> : null}
       </div>
@@ -886,6 +901,7 @@ export function RoomPage() {
   useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
 
   const inRoom = roomState !== null && (playerId !== null || spectating);
+  const isLobby = inRoom && !spectating && !isWaiting && !roomState.started;
   const isThirteenActive = inRoom && isWideActive && roomState.gameId === 'thirteen';
 
   return (
@@ -901,7 +917,7 @@ export function RoomPage() {
           isThirteenActive
             ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
             : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-          isWideActive ? 'max-w-5xl' : 'max-w-xl',
+          isWideActive ? 'max-w-5xl' : isLobby ? 'max-w-xl lg:max-w-5xl' : 'max-w-xl',
         ].join(' ')}
       >
         <ToastViewport toasts={toasts} onDismiss={dismissToast} />
@@ -946,7 +962,7 @@ export function RoomPage() {
           retrying={reconnectingSeat}
         />
         {isThirteenActive && !spectating ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <AppHeader compact />
             {renderCancelBar(roomState, true)}
           </div>

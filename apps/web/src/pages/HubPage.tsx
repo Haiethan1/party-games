@@ -139,7 +139,7 @@ export function HubPage() {
   const busy = creating || joining;
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-3.5 py-6 sm:px-6 sm:py-10">
+    <main className="mx-auto flex w-full max-w-2xl lg:max-w-5xl flex-col gap-5 px-3.5 py-5 sm:px-6 sm:py-6 lg:py-5">
       {/* Header */}
       <AppHeader subtitle="Pick a table, share a 4-letter room code, and play together from any phone or laptop." />
 
@@ -152,176 +152,178 @@ export function HubPage() {
         </p>
       ) : null}
 
-      {/* Game Cards */}
-      <section aria-labelledby="games-heading" className="flex flex-col gap-3">
-        <h2 id="games-heading" className="font-display text-lg font-semibold text-(--pg-text)">
-          Choose a game
-        </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {games.map((game) => (
-            <button
-              key={game.id}
-              type="button"
-              data-testid={`game-card-${game.id}`}
-              aria-pressed={selectedGame === game.id}
-              onClick={() => setSelectedGame(game.id)}
-              className={[
-                'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
-                selectedGame === game.id
-                  ? 'border-2 border-(--pg-primary)/85 bg-gradient-to-b from-(--pg-game-panel-top) to-(--pg-surface-1) shadow-(--pg-shadow-game-panel)'
-                  : 'border border-(--pg-overlay)/15 bg-(--pg-game-panel-inset)/85 hover:border-(--pg-overlay)/30',
-              ].join(' ')}
-            >
-              <div className="flex w-full items-start justify-between gap-2">
-                <div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
+        {/* Game Cards */}
+        <section aria-labelledby="games-heading" className="flex min-w-0 flex-col gap-3">
+          <h2 id="games-heading" className="font-display text-lg font-semibold text-(--pg-text)">
+            Choose a game
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+            {games.map((game) => (
+              <button
+                key={game.id}
+                type="button"
+                data-testid={`game-card-${game.id}`}
+                aria-pressed={selectedGame === game.id}
+                onClick={() => setSelectedGame(game.id)}
+                className={[
+                  'flex flex-col justify-between gap-2 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
+                  selectedGame === game.id
+                    ? 'border-2 border-(--pg-primary) bg-(--pg-surface-1)'
+                    : 'border border-(--pg-overlay)/15 bg-(--pg-game-panel-inset)/85 hover:border-(--pg-overlay)/30',
+                ].join(' ')}
+              >
+                <div className="w-full">
                   <h3 className="font-display text-xl font-bold text-(--pg-text)">{game.label}</h3>
-                  <p className="mt-1 text-xs font-medium text-(--pg-primary-text)">
+                  <p className="mt-0.5 text-xs font-medium text-(--pg-primary-text)">
                     {game.hub.tagline}
                   </p>
                 </div>
-                <Badge variant="success">Playable</Badge>
+                <p className="text-sm leading-relaxed text-(--pg-text-muted)">
+                  {game.hub.description}
+                </p>
+              </button>
+            ))}
+
+            <div
+              aria-disabled="true"
+              className="sm:col-span-2 lg:col-span-1 flex items-center justify-between gap-3 rounded-[18px] border border-(--pg-overlay)/10 bg-(--pg-game-panel-inset)/70 px-4 py-3 opacity-70"
+            >
+              <div>
+                <h3 className="font-display text-base font-bold text-(--pg-text)">More games</h3>
+                <p className="text-xs text-(--pg-text-muted)">New table games are on the way.</p>
               </div>
-              <p className="text-sm leading-relaxed text-(--pg-text-muted)">
-                {game.hub.description}
-              </p>
-            </button>
+              <Badge variant="default">Coming soon</Badge>
+            </div>
+          </div>
+        </section>
+
+        {/* Player Name + Room Controls */}
+        <Panel variant="elevated" className="flex min-w-0 flex-col gap-4">
+          <TextField
+            label="Your name"
+            placeholder="e.g. Alex"
+            maxLength={MAX_NAME_LENGTH}
+            value={name}
+            error={nameError}
+            disabled={busy}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (nameError) {
+                setNameError(undefined);
+              }
+              if (formError) {
+                setFormError(null);
+              }
+            }}
+          />
+
+          <AvatarPicker value={avatar} onChange={setAvatar} />
+
+          {seats.map((seat) => (
+            <Link
+              key={seat.code}
+              to={`/r/${seat.code}`}
+              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-primary) bg-(--pg-primary)/15 px-4 py-2.5 text-base font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+            >
+              Back to room {seat.code}
+            </Link>
           ))}
 
-          <div
-            aria-disabled="true"
-            className="sm:col-span-2 flex items-center justify-between gap-3 rounded-[18px] border border-(--pg-overlay)/10 bg-(--pg-game-panel-inset)/70 px-4 py-3 opacity-70"
-          >
-            <div>
-              <h3 className="font-display text-base font-bold text-(--pg-text)">More games</h3>
-              <p className="text-xs text-(--pg-text-muted)">New table games are on the way.</p>
-            </div>
-            <Badge variant="default">Coming soon</Badge>
-          </div>
-        </div>
-      </section>
-
-      {/* Player Name + Room Controls */}
-      <Panel variant="elevated" className="flex flex-col gap-4">
-        <TextField
-          label="Your name"
-          placeholder="e.g. Alex"
-          maxLength={MAX_NAME_LENGTH}
-          value={name}
-          error={nameError}
-          disabled={busy}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (nameError) {
-              setNameError(undefined);
-            }
-            if (formError) {
-              setFormError(null);
-            }
-          }}
-        />
-
-        <AvatarPicker value={avatar} onChange={setAvatar} />
-
-        {seats.map((seat) => (
-          <Link
-            key={seat.code}
-            to={`/r/${seat.code}`}
-            className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-primary) bg-(--pg-primary)/15 px-4 py-2.5 text-base font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
-          >
-            Back to room {seat.code}
-          </Link>
-        ))}
-
-        {formError ? (
-          <p
-            role="alert"
-            className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2.5 text-sm font-medium text-(--pg-danger-text)"
-          >
-            {formError}
-          </p>
-        ) : null}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
-          {/* Create Room */}
-          <div className="flex flex-col gap-2 rounded-[16px] border border-(--pg-overlay)/10 bg-(--pg-inset)/70 p-4">
-            <h2 className="font-display text-lg font-semibold text-(--pg-text)">
-              Start a new room
-            </h2>
-            <p className="text-xs text-(--pg-text-muted)">
-              Host {selected.label} and invite your friends.
+          {formError ? (
+            <p
+              role="alert"
+              className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2.5 text-sm font-medium text-(--pg-danger-text)"
+            >
+              {formError}
             </p>
-            {Options ? (
-              <Options
-                values={options}
-                set={(key, value) =>
-                  setOptionsByGame((current) => ({
-                    ...current,
-                    [selected.id]: {
-                      ...(current[selected.id] ?? selected.hub.initialOptions),
-                      [key]: value,
-                    },
-                  }))
-                }
-                busy={busy}
-              />
-            ) : null}
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-(--pg-text-secondary)">
-              <input
-                type="checkbox"
-                className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                disabled={busy}
-                checked={isPrivate}
-                onChange={(e) => setIsPrivate(e.target.checked)}
-              />
-              Private room (join by invite link only)
-            </label>
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={creating}
-              disabled={busy}
-              onClick={() => void handleCreateRoom()}
-              className="mt-2"
-            >
-              Create room
-            </Button>
-          </div>
+          ) : null}
 
-          {/* Join with Code */}
-          <form
-            onSubmit={(e) => void handleJoinRoom(e)}
-            className="flex flex-col gap-3 rounded-[16px] border border-(--pg-overlay)/10 bg-(--pg-inset)/70 p-4"
-          >
-            <h2 className="font-display text-lg font-semibold text-(--pg-text)">Join with code</h2>
-            <CodeInput
-              value={code}
-              error={codeError}
-              disabled={busy}
-              onChange={(next) => {
-                setCode(next);
-                if (codeError) {
-                  setCodeError(undefined);
-                }
-                if (formError) {
-                  setFormError(null);
-                }
-              }}
-            />
-            <Button
-              type="submit"
-              variant="secondary"
-              size="lg"
-              fullWidth
-              loading={joining}
-              disabled={busy}
+          <div className="grid grid-cols-1 gap-5 border-t border-(--pg-border) pt-4 sm:grid-cols-2 sm:items-stretch sm:gap-6">
+            {/* Create Room */}
+            <div className="flex min-w-0 flex-col gap-2">
+              <h2 className="font-display text-lg font-semibold text-(--pg-text)">
+                Start a new room
+              </h2>
+              <p className="text-xs text-(--pg-text-muted)">
+                Host {selected.label} and invite your friends.
+              </p>
+              {Options ? (
+                <Options
+                  values={options}
+                  set={(key, value) =>
+                    setOptionsByGame((current) => ({
+                      ...current,
+                      [selected.id]: {
+                        ...(current[selected.id] ?? selected.hub.initialOptions),
+                        [key]: value,
+                      },
+                    }))
+                  }
+                  busy={busy}
+                />
+              ) : null}
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-(--pg-text-secondary)">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+                  disabled={busy}
+                  checked={isPrivate}
+                  onChange={(e) => setIsPrivate(e.target.checked)}
+                />
+                Private room (join by invite link only)
+              </label>
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={creating}
+                disabled={busy}
+                onClick={() => void handleCreateRoom()}
+                className="mt-auto pt-2"
+              >
+                Create room
+              </Button>
+            </div>
+
+            {/* Join with Code */}
+            <form
+              onSubmit={(e) => void handleJoinRoom(e)}
+              className="flex min-w-0 flex-col gap-3 border-t border-(--pg-border) pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6"
             >
-              Join room
-            </Button>
-          </form>
-        </div>
-      </Panel>
+              <h2 className="font-display text-lg font-semibold text-(--pg-text)">
+                Join with code
+              </h2>
+              <CodeInput
+                value={code}
+                error={codeError}
+                disabled={busy}
+                onChange={(next) => {
+                  setCode(next);
+                  if (codeError) {
+                    setCodeError(undefined);
+                  }
+                  if (formError) {
+                    setFormError(null);
+                  }
+                }}
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                size="lg"
+                fullWidth
+                loading={joining}
+                disabled={busy}
+                className="mt-auto"
+              >
+                Join room
+              </Button>
+            </form>
+          </div>
+        </Panel>
+      </div>
     </main>
   );
 }

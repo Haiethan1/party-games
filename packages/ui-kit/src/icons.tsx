@@ -187,3 +187,34 @@ export function PoolTokensIcon({ size = 20, ...props }: IconProps) {
     </svg>
   );
 }
+
+/** Sound on / speaker icon. */
+export function VolumeIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="M11 5 6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5Z" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </svg>
+  );
+}
+
+/** Sound muted / speaker-off icon. */
+export function VolumeMuteIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="M11 5 6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5Z" />
+      <path d="m22 9-6 6" />
+      <path d="m16 9 6 6" />
+    </svg>
+  );
+}
+
+/** Chat speech bubble icon. */
+export function MessageCircleIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...iconBaseProps(size, props)}>
+      <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+    </svg>
+  );
+}

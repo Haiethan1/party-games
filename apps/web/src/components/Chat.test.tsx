@@ -251,7 +251,8 @@ it('counts unread messages and expires the latest preview without clearing the b
     </ChatProvider>,
   );
   const button = screen.getByRole('button', { name: 'Open chat' });
-  expect(button.textContent).toBe('💬');
+  expect(button.querySelector('svg')).toBeInTheDocument();
+  expect(button.textContent).toBe('');
   act(() => receive({ playerId: 'p1', text: 'Mine' }));
   expect(screen.queryByTestId('chat-preview')).not.toBeInTheDocument();
   expect(screen.queryByTestId('chat-unread')).not.toBeInTheDocument();
@@ -269,7 +270,8 @@ it('counts unread messages and expires the latest preview without clearing the b
   expect(screen.getByTestId('chat-unread')).toHaveTextContent('9+');
   fireEvent.click(button);
   expect(screen.queryByTestId('chat-unread')).not.toBeInTheDocument();
-  expect(button.textContent).toBe('💬');
+  expect(button.querySelector('svg')).toBeInTheDocument();
+  expect(button.textContent).toBe('');
   expect(button).toHaveAccessibleName('Open chat');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Mute chat' }));
   fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
