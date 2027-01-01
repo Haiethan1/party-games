@@ -16,7 +16,8 @@ type Message = { playerId: string; text: string; id: number; expired: boolean };
 const ChatContext = createContext<{
   messages: Message[];
   openChat: () => void;
-  unread: boolean;
+  unread: number;
+  preview: { name: string; text: string } | null;
   buttonRef: RefObject<HTMLButtonElement | null>;
 } | null>(null);
 export const ChatAvailableContext = createContext(false);
@@ -46,7 +47,8 @@ export function ChatProvider({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
-  const [unread, setUnread] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [previewId, setPreviewId] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState<{
     playerId: string;
     text: string;
@@ -73,7 +75,8 @@ export function ChatProvider({
   useEffect(() => {
     setMessages([]);
     setOpen(false);
-    setUnread(false);
+    setUnread(0);
+    setPreviewId(null);
     setAnnouncement(null);
     setText('');
     setError('');
@@ -84,7 +87,10 @@ export function ChatProvider({
       const id = ++nextId;
       if (!current.current.muted && message.playerId !== current.current.playerId) {
         setAnnouncement({ ...message, id });
-        if (!current.current.open) setUnread(true);
+        if (!current.current.open) {
+          setUnread((count) => count + 1);
+          setPreviewId(id);
+        }
       }
       setMessages((previous) => [...previous.slice(-19), { ...message, id, expired: false }]);
       const timer = window.setTimeout(() => {
@@ -127,11 +133,11 @@ export function ChatProvider({
   }, [open]);
   const send = async (value: string, preset = false) => {
     const sendRoom = roomSession.current;
-    if (!value.trim() || sending.current === sendRoom) return;
+    if (!value.trim() || (!preset && sending.current === sendRoom)) return;
     const sendSession = session.current;
-    sending.current = sendRoom;
+    if (!preset) sending.current = sendRoom;
     const ack = await emitAck(socket, 'chat:send', { text: value }).finally(() => {
-      if (sending.current === sendRoom) sending.current = null;
+      if (!preset && sending.current === sendRoom) sending.current = null;
     });
     // Sent text is cleared even if the panel was closed meanwhile, so it is not sent twice.
     if (roomSession.current !== sendRoom) return;
@@ -140,10 +146,11 @@ export function ChatProvider({
     if (!ack.ok) setError(formatServerError(ack.error));
     else {
       setError('');
-      if (preset) closeChat();
     }
   };
   const names = [...(room?.players ?? []), ...(room?.waiting ?? [])];
+  const previewMessage =
+    !open && !muted && messages.find((message) => message.id === previewId && !message.expired);
   return (
     <ChatAvailableContext.Provider value={enabled}>
       <ChatContext.Provider
@@ -152,11 +159,18 @@ export function ChatProvider({
             ? {
                 messages: muted ? [] : messages,
                 unread,
+                preview: previewMessage
+                  ? {
+                      name: names.find((p) => p.id === previewMessage.playerId)?.name ?? 'Player',
+                      text: previewMessage.text,
+                    }
+                  : null,
                 buttonRef,
                 openChat: () => {
                   session.current++;
                   setError('');
-                  setUnread(false);
+                  setUnread(0);
+                  setPreviewId(null);
                   setOpen(true);
                 },
               }
@@ -190,7 +204,8 @@ export function ChatProvider({
                       onChange={(e) => {
                         setMuted(e.target.checked);
                         if (e.target.checked) {
-                          setUnread(false);
+                          setUnread(0);
+                          setPreviewId(null);
                           setAnnouncement(null);
                         }
                         try {
@@ -276,18 +291,34 @@ export function ChatButton() {
   return (
     <button
       type="button"
-      aria-label={chat.unread ? 'Open chat, unread messages' : 'Open chat'}
+      aria-label={
+        chat.unread
+          ? `Open chat, ${chat.unread > 9 ? '9+' : chat.unread} unread messages`
+          : 'Open chat'
+      }
       ref={chat.buttonRef}
       onClick={chat.openChat}
       className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
     >
       <span aria-hidden="true">💬</span>
-      {chat.unread && (
+      {chat.preview && (
+        <span
+          data-testid="chat-preview"
+          aria-hidden="true"
+          className="pointer-events-none absolute right-full top-1/2 mr-1 w-max max-w-[min(12rem,calc(100vw-5rem))] -translate-y-1/2 truncate rounded border border-(--pg-accent) bg-(--pg-surface-1) px-2 py-1 text-xs text-(--pg-text) shadow"
+        >
+          <span>{chat.preview.name}: </span>
+          <span>{chat.preview.text}</span>
+        </span>
+      )}
+      {chat.unread > 0 && (
         <span
           data-testid="chat-unread"
           aria-hidden="true"
-          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-(--pg-accent-text)"
-        />
+          className="absolute right-0 top-0 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-(--pg-accent) px-1 text-xs font-bold text-(--pg-on-accent)"
+        >
+          {chat.unread > 9 ? '9+' : chat.unread}
+        </span>
       )}
     </button>
   );
