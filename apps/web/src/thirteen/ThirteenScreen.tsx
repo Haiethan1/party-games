@@ -26,6 +26,7 @@ import {
   clearStaging,
   advance,
   stageSelection,
+  removeStage,
   type StagingState,
 } from './staging.js';
 
@@ -76,6 +77,7 @@ export function ThirteenScreen({
   const [notice, setNotice] = useState<string | null>(null);
   const stagingRef = useRef(staging);
   stagingRef.current = staging;
+  const autoSubmitting = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
@@ -251,6 +253,7 @@ export function ThirteenScreen({
     if (submitting) {
       return;
     }
+    autoSubmitting.current = auto;
     setSubmitting(true);
     setErrorReason(null);
     setNotice(null);
@@ -259,7 +262,7 @@ export function ThirteenScreen({
       if (!res.ok) {
         const reason = res.errorMessage ?? 'Action rejected';
         setErrorReason(reason);
-        if (auto) cancelPreMove(`could not be played: ${reason}`, false);
+        if (auto) cancelPreMove(`could not be played: ${reason}`);
         return;
       }
       if (action.type === 'play') {
@@ -269,8 +272,9 @@ export function ThirteenScreen({
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Action failed';
       setErrorReason(reason);
-      if (auto) cancelPreMove(`could not be played: ${reason}`, false);
+      if (auto) cancelPreMove(`could not be played: ${reason}`);
     } finally {
+      autoSubmitting.current = false;
       setSubmitting(false);
     }
   };
@@ -289,12 +293,27 @@ export function ThirteenScreen({
     void submitAction({ type: 'pass' }, false);
   };
 
-  const handleStageSelected = () => {
+  const handleStageSelected = (when: 'follow' | 'lead') => {
     if (selectedIds.length === 0 || selfInactive) {
       return;
     }
+    if (selectedIds.some((id) => stagingRef.current.cardIds.includes(id))) {
+      setNotice('Already queued');
+      return;
+    }
     setNotice(null);
-    setStaging(stageSelection(selectedIds, view.hand, version, view.lastPlay !== null));
+    const next = stageSelection(
+      selectedIds,
+      view.hand,
+      version,
+      view.lastPlay !== null,
+      stagingRef.current,
+      when,
+      playerId,
+      view.players,
+    );
+    stagingRef.current = next;
+    setStaging(next);
     setSelectedIds([]);
   };
 
@@ -307,6 +326,9 @@ export function ThirteenScreen({
         'you finished': 'finished',
         'the game is over': 'game-over',
         'the trick reset': 'trick-reset',
+        'your seat changed': 'seat-changed',
+        'another player leads': 'lead-lost',
+        'the pile is still active': 'pile-active',
         'another action is still submitting': 'action-pending',
       };
       report(
@@ -323,6 +345,7 @@ export function ThirteenScreen({
   };
 
   useEffect(() => {
+    if (submitting && autoSubmitting.current) return;
     const result = advance(stagingRef.current, view, playerId, version);
     if (result.type === 'cancel') cancelPreMove(result.reason);
     if (result.type === 'keep' && result.state !== stagingRef.current) {
@@ -334,11 +357,15 @@ export function ThirteenScreen({
         cancelPreMove('another action is still submitting');
         return;
       }
-      stagingRef.current = clearStaging();
-      setStaging(clearStaging());
+      const remaining = removeStage(stagingRef.current, 0);
+      const next = remaining.stages.length
+        ? { ...remaining, seenVersion: version, hadLastPlay: true }
+        : remaining;
+      stagingRef.current = next;
+      setStaging(next);
       void submitAction(result.action, true);
     }
-  }, [version, view, playerId]);
+  }, [version, view, playerId, submitting]);
 
   if (!isValidFourPlayerState) {
     return (
@@ -483,6 +510,11 @@ export function ThirteenScreen({
               stagedCards={stagedCards}
               version={version}
               staging={staging}
+              onRemoveStage={(index) => {
+                const next = removeStage(stagingRef.current, index);
+                stagingRef.current = next;
+                setStaging(next);
+              }}
               cancelPreMove={cancelPreMove}
             />
           )

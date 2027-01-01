@@ -422,3 +422,50 @@ test('full 4-player Thirteen flow with lobby 4-player gate, random legal play lo
     await Promise.all(contexts.map((ctx) => ctx.close()));
   }
 });
+
+test('queues and removes successive stages on a mobile table', async ({ browser }) => {
+  const contexts = await Promise.all(
+    Array.from({ length: 4 }, () => browser.newContext({ viewport: MOBILE_VIEWPORT })),
+  );
+  const pages = await Promise.all(contexts.map((context) => context.newPage()));
+  const [host, ...guests] = pages as [Page, Page, Page, Page];
+  try {
+    await host.goto('/');
+    await host.getByTestId('game-card-thirteen').click();
+    await host.getByLabel('Your name').fill('Alice');
+    await host.getByRole('button', { name: 'Create room' }).click();
+    const code = ((await host.getByTestId('lobby-room-code').textContent()) ?? '').trim();
+    for (let i = 0; i < guests.length; i++) {
+      await joinThirteenRoom(guests[i]!, `Player ${i + 2}`, code);
+    }
+    await host.getByRole('button', { name: 'Start game' }).click();
+    await Promise.all(
+      pages.map((page) => expect(page.getByTestId('thirteen-screen')).toBeVisible()),
+    );
+    let offTurn: Page | undefined;
+    for (const page of pages) {
+      if ((await page.getByTestId('thirteen-screen').getAttribute('data-is-my-turn')) === 'false') {
+        offTurn = page;
+        break;
+      }
+    }
+    expect(offTurn).toBeDefined();
+    const page = offTurn!;
+    const cards = page.locator('[data-testid="card-hand-track"] button[data-card-id]');
+    await cards.nth(0).click({ position: { x: 8, y: 24 } });
+    await page.getByRole('button', { name: 'Stage pre-move', exact: true }).click();
+    await cards.nth(1).click({ position: { x: 8, y: 24 } });
+    await page.getByRole('button', { name: 'Stage lead', exact: true }).click();
+    const tray = page.getByTestId('staging-tray');
+    await expect(tray).toContainText('1. follow');
+    await expect(tray).toContainText('2. lead');
+    mkdirSync('test-results', { recursive: true });
+    await page.screenshot({ path: 'test-results/thirteen-queued-mobile.png', fullPage: true });
+    await page.getByRole('button', { name: 'Remove stage 1' }).click();
+    await expect(tray).toContainText('1. lead');
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(tray).toContainText('Empty');
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
