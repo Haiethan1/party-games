@@ -81,6 +81,24 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('shows the full opening lead instruction in both prompts', () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn()}
+        view={makeView({ isFirstPlayOfGame: true })}
+      />,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      /^Your turn — lead any combo with the 3 of spades$/,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveClass('line-clamp-2');
+    expect(screen.getByTestId('thirteen-last-play')).toHaveTextContent(
+      /^Lead any combo with the 3 of spades$/,
+    );
+  });
   it('discloses hand options and keeps clear available', () => {
     render(
       <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={makeView()} />,
@@ -152,7 +170,7 @@ describe('ThirteenScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
     fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
     const alert = await screen.findByTestId('thirteen-action-error');
-    for (const target of [screen.getByText('Your turn — lead any combo'), alert]) {
+    for (const target of [screen.getByText('You lead this hand.'), alert]) {
       fireEvent.pointerDown(target);
       fireEvent.click(target);
       expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
@@ -690,7 +708,9 @@ describe('ThirteenScreen', () => {
 
     expect(screen.getByTestId('thirteen-last-play')).toHaveTextContent('Lead any combo');
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
-    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent('Select cards to play');
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      'Your turn — lead any combo',
+    );
     expect(screen.getByRole('button', { name: 'Pass' })).toBeDisabled();
 
     // Select an invalid 2-card combo (3S + 5D) -> Play stays disabled with reason
@@ -1063,6 +1083,11 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Does not beat current play');
     expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Does not beat current play');
+    expect(screen.getByTestId('pre-move-notice')).toBeVisible();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      /^Your turn — beat Dan's single, or pass$/,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toBeVisible();
     expect(log).toHaveBeenCalledWith('[pre-move cancelled] Does not beat current play');
     fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5));
@@ -1618,7 +1643,7 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('5 cards'));
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('current turn'));
     expect(seats[0]).toHaveAttribute('aria-label', expect.stringContaining('passed'));
-    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cardsPassed');
+    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cardsTurn');
 
     expect(seats[1]).toHaveAttribute('role', 'group');
     expect(seats[1]).toHaveAttribute('data-knocked-out', 'true');
@@ -1647,7 +1672,7 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
         onAction={vi.fn()}
       />,
     );
-    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cards');
+    expect(seats[0]!.textContent?.trim()).toBe('Bob5 cardsTurn');
   });
 
   it('switches left/right OpponentHand orientation on desktop matchMedia without duplicating DOM card backs', () => {
@@ -1861,4 +1886,25 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       globalThis.ResizeObserver = OriginalResizeObserver;
     }
   });
+});
+
+it('anchors a single contextual prompt to the active hand, including the passed exception', () => {
+  const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+  const { container } = render(
+    <ThirteenScreen
+      room={ROOM}
+      playerId="p1"
+      version={1}
+      onAction={vi.fn()}
+      view={makeView({ lastPlay: play, passed: ['p1'] })}
+    />,
+  );
+  expect(container.querySelector('[data-table-info]')).toHaveTextContent('You passed.');
+  expect(container.querySelector('[data-table-info]')).not.toHaveTextContent('Your turn');
+  expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+    'Your turn — play only 4 consecutive pairs (top breaker), or pass',
+  );
+  expect(container.querySelector('[data-hand-origin][aria-current="step"]')).toContainElement(
+    screen.getByTestId('play-disabled-reason'),
+  );
 });

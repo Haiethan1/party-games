@@ -185,6 +185,44 @@ export function formatComboName(kind: ComboKind, length: number): string {
   }
 }
 
+/** Public explanation derived entirely from the current view. */
+export function explainTableState(
+  view: ThirteenView,
+  names: ReadonlyMap<string, string>,
+  selfId: string | null,
+): string {
+  if (view.over) return '';
+  const name = (id: string) => (id === selfId ? 'You' : (names.get(id) ?? id));
+  const lead = (id: string) => (id === selfId ? 'You lead' : `${name(id)} leads`);
+  if (view.lastPlay) {
+    const passers = view.passed
+      .filter((id) => !view.finishedOrder.includes(id) && !view.knockedOut.includes(id))
+      .sort((a, b) => (a === selfId ? -1 : b === selfId ? 1 : 0))
+      .map(name);
+    if (!passers.length) return '';
+    const list =
+      passers.length === 1
+        ? passers[0]
+        : `${passers.slice(0, -1).join(', ')} and ${passers.at(-1)}`;
+    return `${list} passed.`;
+  }
+  const turn = view.currentTurn;
+  if (!turn) return '';
+  if (view.isFirstPlayOfGame)
+    return `${lead(turn)} first. The opening play must include the 3 of spades.`;
+  const last = view.earlierPlays.at(-1);
+  if (!last) return `${lead(turn)} this hand.`;
+  // Leader first: a long reason may be clipped on a narrow table.
+  const cleared = `Pile cleared. ${lead(turn)} next`;
+  if (last.player === turn) {
+    const combo = formatComboName(last.comboKind, last.length).toLowerCase();
+    return `${cleared}: everyone else passed on ${turn === selfId ? 'your' : 'their'} ${combo}.`;
+  }
+  if (view.finishedOrder.includes(last.player))
+    return `${cleared}: ${last.player === selfId ? 'you' : name(last.player)} went out and everyone else passed.`;
+  return `${cleared}.`;
+}
+
 /** Human-readable label for an instant-win deal condition. */
 export function formatInstantWinReason(reason: InstantWinReason | null): string {
   switch (reason) {
