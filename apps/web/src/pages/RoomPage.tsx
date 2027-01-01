@@ -92,6 +92,7 @@ export function RoomPage() {
   resolvingSeatRef.current = resolvingSeat;
 
   const prevViewRef = useRef<GameView | null>(null);
+  const sawLobbyRef = useRef(false);
 
   const bumpTimerRef = useRef<number | null>(null);
   const connectTimerRef = useRef<number | null>(null);
@@ -250,6 +251,7 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     prevViewRef.current = null;
+    sawLobbyRef.current = false;
     setAnnouncement('');
     setRoomState(null);
     setGameView(null);
@@ -274,6 +276,7 @@ export function RoomPage() {
         return;
       }
       if (!info.started) {
+        sawLobbyRef.current = true;
         setGameView(null);
         prevViewRef.current = null;
         setAnnouncement('');
@@ -296,7 +299,9 @@ export function RoomPage() {
         payload.view,
         names,
         spectatingRef.current ? null : playerIdRef.current,
+        sawLobbyRef.current,
       );
+      sawLobbyRef.current = false;
       if (effects.announcement !== undefined) setAnnouncement(effects.announcement);
       if (effects.cues?.length) {
         playCues(effects.cues);

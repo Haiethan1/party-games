@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 import { RoomPage } from './RoomPage.js';
+import * as sound from '../lib/sound.js';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -701,5 +702,56 @@ describe('RoomPage spectating', () => {
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+  });
+});
+
+describe('Thirteen instant win sound', () => {
+  it('plays once after a lobby and stays silent on a fresh finished-game mount', async () => {
+    const playCues = vi.spyOn(sound, 'playCues').mockImplementation(() => {});
+    const room = {
+      code: 'ABCD',
+      gameId: 'thirteen',
+      host: 'p1',
+      started: false,
+      version: 1,
+      players: [],
+    };
+    const view = {
+      players: ['p1', 'p2', 'p3', 'p4'],
+      hand: [],
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      currentTurn: null,
+      trickLeader: 'p1',
+      lastPlay: null,
+      passed: [],
+      finishedOrder: [],
+      knockedOut: [],
+      hasPlayed: {},
+      isFirstPlayOfGame: true,
+      instantWins: { p1: 'dragon' },
+      rankings: ['p1', 'p2', 'p3', 'p4'],
+      transfers: [],
+      history: [],
+      pointDeltas: null,
+      over: true,
+    };
+    const first = renderRoomPage();
+    act(() => {
+      mockSocket.trigger('room:state', room);
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 1, view });
+      mockSocket.trigger('game:view', { version: 1, view });
+    });
+    expect(playCues).toHaveBeenCalledTimes(1);
+    expect(playCues).toHaveBeenCalledWith(['win']);
+    first.unmount();
+    playCues.mockClear();
+    renderRoomPage();
+    act(() => {
+      mockSocket.trigger('room:state', { ...room, started: true });
+      mockSocket.trigger('game:view', { version: 1, view });
+    });
+    expect(playCues).not.toHaveBeenCalled();
+    playCues.mockRestore();
   });
 });
