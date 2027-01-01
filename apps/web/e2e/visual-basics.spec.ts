@@ -152,17 +152,20 @@ for (const vp of VIEWPORTS) {
     }
   });
 
-  test(`challenge24 in-game layout basics at ${vp.name}`, async ({ page }) => {
+  test(`challenge24 in-game layout basics at ${vp.name}`, async ({ page, browser }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto('/');
     await page.getByTestId('game-card-challenge24').click();
     await page.getByLabel('Your name').fill('Alice');
     await page.getByRole('button', { name: 'Create room' }).click();
-    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+    const code = (await page.getByTestId('lobby-room-code').textContent())!.trim();
 
-    const addBot = page.getByRole('button', { name: 'Add bot' });
-    await expect(addBot).toBeEnabled();
-    await addBot.click();
+    const guestContext = await browser.newContext();
+    const guest = await guestContext.newPage();
+    await guest.goto('/');
+    await guest.getByLabel('Your name').fill('Bob');
+    await guest.getByLabel('Room code character 1').pressSequentially(code);
+    await guest.getByRole('button', { name: 'Join room' }).click();
     await expect(page.locator('[data-testid="lobby-players"] > li')).toHaveCount(2);
 
     await page.getByRole('button', { name: 'Start game' }).click();
@@ -173,5 +176,6 @@ for (const vp of VIEWPORTS) {
     const submitBtn = page.getByRole('button', { name: 'Submit' });
     await submitBtn.scrollIntoViewIfNeeded();
     await expect(submitBtn).toBeVisible();
+    await guestContext.close();
   });
 }

@@ -30,7 +30,7 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
           saveTheme(next);
           applyTheme(next);
         }}
-        className="min-h-[44px] max-w-[96px] sm:max-w-[116px] rounded-[10px] border border-[var(--pg-border-strong)] bg-surface px-2 text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+        className="min-h-[44px] max-w-[110px] rounded-[10px] border border-[var(--pg-border-strong)] bg-surface px-2 text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
       >
         {themes.map((value) => (
           <option key={value} value={value}>
@@ -44,21 +44,21 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
   const chatAvailable = useContext(ChatAvailableContext);
   if (compact) {
     return (
-      <header className="flex min-w-0 flex-1 shrink-0 items-center justify-between gap-2">
+      <header className="flex shrink-0 items-center justify-between gap-2">
         <Link
           to="/"
           className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 px-1.5 -ml-1.5 font-display text-lg font-bold tracking-tight text-(--pg-text) ${LINK_FOCUS_CLASSES}`}
         >
           <SparklesIcon size={18} className="shrink-0 text-(--pg-primary-text)" />
-          <span className={chatAvailable ? 'max-[420px]:sr-only' : 'max-[359px]:sr-only'}>
+          <span className={chatAvailable ? 'max-[399px]:sr-only' : 'max-[359px]:sr-only'}>
             Party Games
           </span>
         </Link>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-2">
           {picker}
           <button
             type="button"
-            className="flex h-11 w-10 sm:w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
             aria-label="Mute sound"
             aria-pressed={muted}
             onClick={() => {

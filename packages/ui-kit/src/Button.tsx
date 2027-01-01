@@ -13,7 +13,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-(--pg-primary) text-(--pg-on-primary) border border-transparent shadow-(--pg-shadow-primary-button) hover:bg-(--pg-primary-hover-bottom) active:translate-y-px',
+    'bg-gradient-to-b from-(--pg-primary) to-(--pg-primary-gradient-bottom) text-(--pg-on-primary) border border-(--pg-overlay)/15 shadow-(--pg-shadow-primary-button) hover:from-(--pg-primary-hover-top) hover:to-(--pg-primary-hover-bottom) active:translate-y-px',
   secondary:
     'bg-(--pg-surface-2) text-(--pg-text) border border-(--pg-border) hover:bg-(--pg-surface-3) hover:border-(--pg-border-strong) active:translate-y-px',
   ghost:

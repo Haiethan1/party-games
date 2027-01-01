@@ -206,7 +206,7 @@ export function PlayerHandPanel({
               disabled={Boolean(hints?.recommendPass) || !playEval.canPlay || submitting}
               loading={Boolean(!hints?.recommendPass && submitting)}
               onClick={handlePlay}
-              className="col-span-2 min-w-0 font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs disabled:opacity-100! disabled:bg-(--pg-surface-2)! disabled:text-(--pg-text-secondary)! disabled:border-(--pg-border)!"
+              className="col-span-2 min-w-0 border-2! border-solid! border-(--pg-overlay)/20! font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
             >
               {!hints?.recommendPass && submitting ? null : (
                 <svg

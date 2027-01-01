@@ -65,7 +65,7 @@ export function StagingTray({
           ? 'border border-(--pg-danger)/60 bg-(--pg-danger)/10'
           : hasCards
             ? 'border border-(--pg-border-strong) bg-(--pg-surface-1)'
-            : 'bg-(--pg-inset)/65',
+            : 'border border-transparent bg-(--pg-inset)/65',
         className,
       ]
         .filter(Boolean)

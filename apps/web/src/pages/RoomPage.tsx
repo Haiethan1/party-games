@@ -816,23 +816,8 @@ export function RoomPage() {
           </span>
         ) : null}
         {compact ? renderStandDown(room, true) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
-          className="shrink-0 whitespace-nowrap"
-          onClick={() => handleCancelGame(gone.length > 0)}
-        >
-          {gone.length > 0 ? (
-            'Skip the wait'
-          ) : (
-            <>
-              <span className="max-[420px]:hidden">Quit to lobby</span>
-              <span className="hidden max-[420px]:inline" aria-hidden="true">
-                Quit
-              </span>
-            </>
-          )}
+        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
+          {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
         </Button>
         {compact && room.spectators?.length ? <SpectatorRoster names={room.spectators} /> : null}
       </div>
@@ -963,7 +948,7 @@ export function RoomPage() {
           retrying={reconnectingSeat}
         />
         {isThirteenActive && !spectating ? (
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <AppHeader compact />
             {renderCancelBar(roomState, true)}
           </div>

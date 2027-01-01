@@ -57,7 +57,7 @@ export function OpponentSeat({
     position === 'top' ? 'w-full md:w-auto md:max-w-[460px]' : 'w-full md:w-auto';
   const nameplateWidthClass =
     position === 'top'
-      ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[260px]'
+      ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px]'
       : 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px] lg:max-w-[180px]';
 
   const nameplateStateClass = isActiveTurn
@@ -89,7 +89,13 @@ export function OpponentSeat({
       aria-label={statusParts.join(', ')}
       className={['flex min-w-0 p-1', seatWidthClass, seatLayoutClass].join(' ')}
     >
-      <span className={['relative flex flex-col', nameplateWidthClass].join(' ')}>
+      <span
+        className={[
+          'relative flex flex-col',
+          nameplateWidthClass,
+          position === 'top' ? 'md:shrink-0' : '',
+        ].join(' ')}
+      >
         <ChatBubble playerId={oppId} />
         <span
           data-testid="opponent-name"

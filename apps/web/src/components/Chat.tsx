@@ -297,7 +297,7 @@ export function ChatButton() {
       }
       ref={chat.buttonRef}
       onClick={chat.openChat}
-      className="relative flex h-11 w-10 sm:w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
     >
       <MessageCircleIcon size={18} />
       {chat.preview && (
