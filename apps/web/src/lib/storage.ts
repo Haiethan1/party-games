@@ -119,11 +119,26 @@ export function isWatching(code: string): boolean {
   }
 }
 
-export function setWatching(code: string, watching: boolean): void {
+export function getWatchName(code: string): string | null {
+  try {
+    return window.sessionStorage.getItem(`party-games:watch-name:${normalizeCode(code)}`);
+  } catch {
+    return null;
+  }
+}
+
+export function setWatching(code: string, watching: boolean, name?: string): void {
   try {
     const key = `party-games:watch:${normalizeCode(code)}`;
-    if (watching) window.sessionStorage.setItem(key, '1');
-    else window.sessionStorage.removeItem(key);
+    const nameKey = `party-games:watch-name:${normalizeCode(code)}`;
+    if (watching) {
+      window.sessionStorage.setItem(key, '1');
+      if (name) window.sessionStorage.setItem(nameKey, name);
+      else window.sessionStorage.removeItem(nameKey);
+    } else {
+      window.sessionStorage.removeItem(key);
+      window.sessionStorage.removeItem(nameKey);
+    }
   } catch {
     // Storage may be unavailable in private mode.
   }
