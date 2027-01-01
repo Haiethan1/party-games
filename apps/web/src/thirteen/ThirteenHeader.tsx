@@ -9,6 +9,9 @@ export function ThirteenHeader({
   turnDeadline,
   isMyTurn,
   currentTurnName,
+  isWide,
+  docked,
+  togglePanel,
 }: {
   room: LobbyInfo;
   view: ThirteenView;
@@ -16,6 +19,9 @@ export function ThirteenHeader({
   turnDeadline: number;
   isMyTurn: boolean;
   currentTurnName: string | null;
+  isWide: boolean;
+  docked: boolean;
+  togglePanel: () => void;
 }) {
   return (
     <div className="relative flex min-h-[44px] min-w-0 items-center justify-between gap-2">
@@ -26,33 +32,27 @@ export function ThirteenHeader({
         </span>
       </div>
       <div className="flex min-h-[44px] min-w-0 items-center gap-2">
-        {room.players.some((player) => player.score !== undefined) ? (
+        {!docked && room.players.some((player) => player.score !== undefined) ? (
           <details className="shrink-0">
             <summary className="flex min-h-[44px] min-w-[44px] cursor-pointer list-none items-center justify-center rounded-md border border-(--pg-overlay)/20 px-2 text-xs font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">
               Points
             </summary>
-            <div
-              data-testid="thirteen-points"
+            <ThirteenPoints
+              view={view}
+              playerMap={playerMap}
               className="absolute top-full right-0 z-50 w-60 max-w-full rounded-lg border border-(--pg-overlay)/20 bg-(--pg-surface-2) p-2 text-xs text-(--pg-text) shadow-lg"
-            >
-              <div className="font-semibold">Points</div>
-              <ul>
-                {view.players.map((id) => (
-                  <li key={id} className="flex min-w-0 items-center justify-between gap-3 py-0.5">
-                    <span className="flex min-w-0 items-center gap-1">
-                      {playerMap.get(id)?.avatar ? (
-                        <span aria-hidden="true" className="shrink-0">
-                          {playerMap.get(id)?.avatar}
-                        </span>
-                      ) : null}
-                      <FullName name={playerMap.get(id)?.name ?? id} />
-                    </span>
-                    <span className="shrink-0 tabular-nums">{playerMap.get(id)?.score ?? '—'}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            />
           </details>
+        ) : null}
+        {isWide ? (
+          <button
+            type="button"
+            aria-expanded={docked}
+            onClick={togglePanel}
+            className="min-h-11 rounded-md border border-(--pg-overlay)/20 px-2 text-xs text-(--pg-text)"
+          >
+            {docked ? 'Hide side panel' : 'Show side panel'}
+          </button>
         ) : null}
         {room.turnMs ? (
           <div className="flex h-[44px] w-[44px] shrink-0 items-center justify-center">
@@ -82,6 +82,37 @@ export function ThirteenHeader({
           )}
         </Badge>
       </div>
+    </div>
+  );
+}
+
+export function ThirteenPoints({
+  view,
+  playerMap,
+  className,
+}: {
+  view: ThirteenView;
+  playerMap: Map<string, LobbyInfo['players'][number]>;
+  className: string;
+}) {
+  return (
+    <div data-testid="thirteen-points" className={className}>
+      <div className="font-semibold">Points</div>
+      <ul>
+        {view.players.map((id) => (
+          <li key={id} className="flex min-w-0 items-center justify-between gap-3 py-0.5">
+            <span className="flex min-w-0 items-center gap-1">
+              {playerMap.get(id)?.avatar ? (
+                <span aria-hidden="true" className="shrink-0">
+                  {playerMap.get(id)?.avatar}
+                </span>
+              ) : null}
+              <FullName name={playerMap.get(id)?.name ?? id} />
+            </span>
+            <span className="shrink-0 tabular-nums">{playerMap.get(id)?.score ?? '—'}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

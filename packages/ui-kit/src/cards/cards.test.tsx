@@ -604,6 +604,24 @@ describe('Hand', () => {
 });
 
 describe('StagingTray', () => {
+  it('renders a compact empty tray with its cancellation message only when opted in', () => {
+    const { rerender } = render(
+      <StagingTray
+        compactEmpty
+        cards={[]}
+        stateVersion={1}
+        stagedAtVersion={null}
+        statusMessage="Pre-move cancelled: missed a table update"
+      />,
+    );
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent(
+      'Pre-move cancelled: missed a table update',
+    );
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    rerender(<StagingTray cards={[]} stateVersion={1} stagedAtVersion={null} />);
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
   it('disables stage removal when the tray is disabled', () => {
     const cards = [makeCard('A', 'spades')];
     const onRemoveStage = vi.fn();

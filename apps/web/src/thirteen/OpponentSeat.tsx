@@ -14,6 +14,7 @@ export function OpponentSeat({
   playerMap,
   view,
   isDesktop,
+  isShort,
   spectating,
   motion,
 }: {
@@ -21,6 +22,7 @@ export function OpponentSeat({
   playerMap: Map<string, LobbyInfo['players'][number]>;
   view: ThirteenView;
   isDesktop: boolean;
+  isShort: boolean;
   spectating: boolean | undefined;
   motion?: (HandMotion & { seq: number }) | undefined;
 }) {
@@ -44,7 +46,7 @@ export function OpponentSeat({
 
   const isSideDesktop = isDesktop && (position === 'left' || position === 'right');
   const handOrientation = isSideDesktop ? 'vertical' : 'horizontal';
-  const handSize = isDesktop ? 'sm' : 'xs';
+  const handSize = isDesktop && !isShort ? 'sm' : 'xs';
 
   const seatLayoutClass =
     position === 'left'
@@ -57,8 +59,8 @@ export function OpponentSeat({
     position === 'top' ? 'w-full md:w-auto md:max-w-[460px]' : 'w-full md:w-auto';
   const nameplateWidthClass =
     position === 'top'
-      ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px]'
-      : 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px] lg:max-w-[180px]';
+      ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px] xl:max-w-[200px]'
+      : 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px] lg:max-w-[180px] xl:max-w-[220px]';
 
   const nameplateStateClass = isActiveTurn
     ? 'border-(--pg-accent) bg-(--pg-accent)/20 text-(--pg-accent-text-pale)'
@@ -125,7 +127,9 @@ export function OpponentSeat({
           {rank !== undefined ? ` · Finished ${formatOrdinalRank(rank)}` : ''}
         </span>
       ) : null}
-      <div className={`relative isolate ${isSideDesktop ? '' : 'w-full min-w-0'}`}>
+      <div
+        className={`relative isolate ${isSideDesktop ? '' : 'w-full min-w-0'} ${position === 'top' && isShort ? 'md:w-[180px] md:shrink-0' : ''}`}
+      >
         <OpponentHand
           count={cardCount}
           raised={motion?.count === cardCount ? motion.raised : undefined}
@@ -137,7 +141,9 @@ export function OpponentSeat({
           orientation={handOrientation}
           size={handSize}
           label={`${name}'s hand`}
-          className={isSideDesktop ? undefined : 'min-h-[50px] md:min-h-[72px]'}
+          className={
+            isSideDesktop ? undefined : isShort ? 'min-h-[50px]' : 'min-h-[50px] md:min-h-[72px]'
+          }
         />
         {!spectating ? (
           <div

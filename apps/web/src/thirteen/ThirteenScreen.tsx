@@ -2,13 +2,22 @@ import { OpponentSeat } from './OpponentSeat.js';
 import { ThirteenTableCenter } from './ThirteenTableCenter.js';
 import { SpectatorSeat } from './SpectatorSeat.js';
 import { PlayerHandPanel } from './PlayerHandPanel.js';
-import { ThirteenHeader } from './ThirteenHeader.js';
+import { ThirteenHeader, ThirteenPoints } from './ThirteenHeader.js';
 import { useMediaQuery } from './useMediaQuery.js';
 import { report } from '../lib/report.js';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChatDockContext } from '../components/Chat.js';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { HandMotion, ThirteenAction, ThirteenView } from '@party-games/thirteen';
-import { CardTable, type HandMove, type PlayingCard } from '@party-games/ui-kit';
+import { CardTable, StagingTray, type HandMove, type PlayingCard } from '@party-games/ui-kit';
 import {
   THIRTEEN_PLAYER_COUNT,
   evaluatePass,
@@ -73,6 +82,11 @@ export function ThirteenScreen({
 }: ThirteenScreenProps) {
   const anchorId = spectating ? (view.players[0] ?? playerId) : playerId;
   const isDesktop = useMediaQuery('(min-width: 768px)');
+  const isShort = useMediaQuery('(max-height: 760px)');
+  const isWide = useMediaQuery('(min-width: 1280px)');
+  const [panelOpen, setPanelOpen] = useState(true);
+  const docked = isWide && panelOpen;
+  const setChatDock = useContext(ChatDockContext);
   const tableRef = useRef<HTMLDivElement>(null);
   const pointerStartedOnFelt = useRef(false);
   const screenRef = useRef<HTMLDivElement>(null);
@@ -440,6 +454,7 @@ export function ThirteenScreen({
         playerMap={playerMap}
         view={view}
         isDesktop={isDesktop}
+        isShort={isShort}
         spectating={spectating}
         motion={handMotions?.[oppId]}
       />
@@ -462,6 +477,37 @@ export function ThirteenScreen({
       <div className="flex flex-wrap items-center justify-center gap-2">{topNodes}</div>
     );
 
+  const tray =
+    !spectating && !selfInactive ? (
+      <StagingTray
+        compactEmpty
+        cards={stagedCards}
+        stages={staging.stages.map((stage) => ({
+          when: stage.when,
+          cards: stagedCards.filter((card) => stage.cardIds.includes(card.id)),
+        }))}
+        onRemoveStage={(index) => {
+          const next = removeStage(stagingRef.current, index);
+          stagingRef.current = next;
+          setStaging(next);
+        }}
+        stateVersion={version}
+        stagedAtVersion={null}
+        statusMessage={
+          notice ??
+          (staging.stages[0]?.when === 'lead'
+            ? 'Plays only if you lead the next pile; otherwise the queue stops'
+            : staging.stages[0]?.when === 'follow'
+              ? 'Waiting for your turn — plays automatically when your turn arrives'
+              : undefined)
+        }
+        {...(!docked
+          ? { emptyMessage: 'Select cards and stage a pre-move to play automatically on your turn' }
+          : {})}
+        onClear={() => cancelPreMove('cleared by player')}
+      />
+    ) : null;
+
   return (
     <div
       ref={screenRef}
@@ -479,97 +525,109 @@ export function ThirteenScreen({
         turnDeadline={turnDeadline}
         isMyTurn={isMyTurn}
         currentTurnName={currentTurnName}
+        isWide={isWide}
+        docked={docked}
+        togglePanel={() => setPanelOpen((open) => !open)}
       />
 
       {/* Top-down green felt table */}
-      <CardTable
-        onPointerDown={(event) => {
-          pointerStartedOnFelt.current = isEmptyFelt(
-            event.target,
-            event.currentTarget,
-            tableRef.current,
-          );
-        }}
-        onClick={(event) => {
-          const onFelt = isEmptyFelt(event.target, event.currentTarget, tableRef.current);
-          if (pointerStartedOnFelt.current && onFelt) setSelectedIds([]);
-          pointerStartedOnFelt.current = false;
-        }}
-        className="max-sm:p-0.5"
-        opponentsTestId="thirteen-opponents"
-        topSeat={topSeat}
-        leftSeat={leftSeat}
-        rightSeat={rightSeat}
-        center={
-          <ThirteenTableCenter
-            endingPlay={endingPlay}
-            clearEndingPlay={() => setEndingPlay(null)}
-            tableRef={tableRef}
-            playRef={playRef}
-            view={view}
-            isMyTurn={isMyTurn}
-            currentTurnName={currentTurnName}
-            lastPlayPlayerName={lastPlayPlayerName}
-            lastPlayCards={lastPlayCards}
-            lastPlayKey={lastPlayKey}
-            tableWidth={tableWidth}
-            errorReason={errorReason}
-            selfKnockedOut={selfKnockedOut}
-            selfRank={selfRank}
-            latestTransfer={latestTransfer}
-            playerMap={playerMap}
-          />
-        }
-        bottom={
-          spectating ? (
-            <SpectatorSeat
-              playerMap={playerMap}
-              anchorId={anchorId}
+      <div
+        className={docked ? 'grid grid-cols-[minmax(0,1fr)_300px] items-start gap-2' : 'min-w-0'}
+      >
+        <CardTable
+          onPointerDown={(event) => {
+            pointerStartedOnFelt.current = isEmptyFelt(
+              event.target,
+              event.currentTarget,
+              tableRef.current,
+            );
+          }}
+          onClick={(event) => {
+            const onFelt = isEmptyFelt(event.target, event.currentTarget, tableRef.current);
+            if (pointerStartedOnFelt.current && onFelt) setSelectedIds([]);
+            pointerStartedOnFelt.current = false;
+          }}
+          className="max-sm:p-0.5"
+          opponentsTestId="thirteen-opponents"
+          topSeat={topSeat}
+          leftSeat={leftSeat}
+          rightSeat={rightSeat}
+          center={
+            <ThirteenTableCenter
+              endingPlay={endingPlay}
+              clearEndingPlay={() => setEndingPlay(null)}
+              tableRef={tableRef}
+              playRef={playRef}
               view={view}
-              motion={handMotions?.[anchorId]}
-            />
-          ) : (
-            <PlayerHandPanel
-              selfInactive={selfInactive}
-              playerId={playerId}
-              view={view}
-              selfPassed={selfPassed}
+              isMyTurn={isMyTurn}
+              currentTurnName={currentTurnName}
+              lastPlayPlayerName={lastPlayPlayerName}
+              lastPlayCards={lastPlayCards}
+              lastPlayKey={lastPlayKey}
+              tableWidth={tableWidth}
+              errorReason={errorReason}
               selfKnockedOut={selfKnockedOut}
               selfRank={selfRank}
-              selectedIds={selectedIds}
-              setSelectedIds={setSelectedIds}
-              raisedIds={raisedIds}
-              setRaisedIds={setRaisedIds}
-              hintsEnabled={hintsEnabled}
-              setHintsEnabled={setHintsEnabled}
-              handCards={handCards}
-              onHandOrderChange={(cards, move) => {
-                nextMove.current = move;
-                setHandCards(cards);
-              }}
-              hints={hints}
-              setNotice={setNotice}
-              submitting={submitting}
-              handlePass={handlePass}
-              passEval={passEval}
-              playEval={playEval}
-              handlePlay={handlePlay}
-              notice={notice}
-              isMyTurn={isMyTurn}
-              handleStageSelected={handleStageSelected}
-              stagedCards={stagedCards}
-              version={version}
-              staging={staging}
-              onRemoveStage={(index) => {
-                const next = removeStage(stagingRef.current, index);
-                stagingRef.current = next;
-                setStaging(next);
-              }}
-              cancelPreMove={cancelPreMove}
+              latestTransfer={latestTransfer}
+              playerMap={playerMap}
             />
-          )
-        }
-      />
+          }
+          bottom={
+            spectating ? (
+              <SpectatorSeat
+                playerMap={playerMap}
+                anchorId={anchorId}
+                view={view}
+                motion={handMotions?.[anchorId]}
+              />
+            ) : (
+              <PlayerHandPanel
+                tray={docked ? null : tray}
+                selfInactive={selfInactive}
+                playerId={playerId}
+                view={view}
+                selfPassed={selfPassed}
+                selfKnockedOut={selfKnockedOut}
+                selfRank={selfRank}
+                selectedIds={selectedIds}
+                setSelectedIds={setSelectedIds}
+                raisedIds={raisedIds}
+                setRaisedIds={setRaisedIds}
+                hintsEnabled={hintsEnabled}
+                setHintsEnabled={setHintsEnabled}
+                handCards={handCards}
+                onHandOrderChange={(cards, move) => {
+                  nextMove.current = move;
+                  setHandCards(cards);
+                }}
+                hints={hints}
+                setNotice={setNotice}
+                submitting={submitting}
+                handlePass={handlePass}
+                passEval={passEval}
+                playEval={playEval}
+                handlePlay={handlePlay}
+                notice={notice}
+                isMyTurn={isMyTurn}
+                handleStageSelected={handleStageSelected}
+              />
+            )
+          }
+        />
+        {docked ? (
+          <aside className="flex min-w-0 flex-col gap-2" aria-label="Side panel">
+            {room.players.some((player) => player.score !== undefined) ? (
+              <ThirteenPoints
+                view={view}
+                playerMap={playerMap}
+                className="rounded-lg bg-(--pg-surface-2) p-3 text-xs text-(--pg-text)"
+              />
+            ) : null}
+            {tray}
+            <div ref={setChatDock} />
+          </aside>
+        ) : null}
+      </div>
     </div>
   );
 }

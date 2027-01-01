@@ -6,6 +6,7 @@ import { Card } from './Card.js';
 import { isStagingStale, type PlayingCard } from './model.js';
 
 export interface StagingTrayProps extends HTMLAttributes<HTMLDivElement> {
+  compactEmpty?: boolean;
   cards: readonly PlayingCard[];
   stages?: readonly { cards: readonly PlayingCard[]; when: 'follow' | 'lead' }[];
   onRemoveStage?: (index: number) => void;
@@ -25,6 +26,7 @@ export interface StagingTrayProps extends HTMLAttributes<HTMLDivElement> {
 
 /** Pre-move staging tray that marks queued cards stale when board stateVersion advances and blocks stale submit. */
 export function StagingTray({
+  compactEmpty = false,
   cards,
   stages,
   onRemoveStage,
@@ -53,6 +55,31 @@ export function StagingTray({
     }
     onSubmit?.();
   };
+
+  if (compactEmpty && !hasCards) {
+    return (
+      <section
+        aria-label="Staging tray"
+        data-testid="staging-tray"
+        data-stale="false"
+        className={`flex h-14 items-center gap-2 overflow-hidden rounded-[16px] bg-(--pg-inset)/65 px-3 ${className}`}
+        {...props}
+      >
+        {!statusMessage ? (
+          <h3 className="shrink-0 text-sm font-semibold text-(--pg-text)">Staging tray</h3>
+        ) : null}
+        <Badge variant="default">Empty</Badge>
+        {statusMessage ? (
+          <p
+            role="status"
+            className="line-clamp-3 min-w-0 text-xs leading-tight text-(--pg-text-muted)"
+          >
+            {statusMessage}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
 
   return (
     <section

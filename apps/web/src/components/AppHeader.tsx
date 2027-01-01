@@ -1,3 +1,4 @@
+import { useMediaQuery } from '../thirteen/useMediaQuery.js';
 import { ChatAvailableContext, ChatButton } from './Chat.js';
 import { useContext, useState } from 'react';
 import { applyTheme, loadTheme, saveTheme, themes, type Theme } from '../lib/settings.js';
@@ -8,6 +9,7 @@ import { getMuted, setMuted } from '../lib/sound.js';
 export interface AppHeaderProps {
   /** Compact single-row bar for room and in-game screens; defaults to the hero header. */
   compact?: boolean;
+  gameUtilitiesMenu?: boolean;
   /** Optional subtitle shown below the hero title. */
   subtitle?: string;
 }
@@ -16,7 +18,12 @@ const LINK_FOCUS_CLASSES =
   'rounded-[12px] transition-colors hover:text-(--pg-primary-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)';
 
 /** Shared site header linking the "Party Games" title back to the home page. */
-export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
+export function AppHeader({
+  compact = false,
+  subtitle,
+  gameUtilitiesMenu = false,
+}: AppHeaderProps) {
+  const compactUtilities = useMediaQuery('(max-width: 639px), (max-height: 760px)');
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const picker = (
     <label className="inline-flex min-w-0 shrink-0 items-center text-xs text-text-muted">
@@ -41,6 +48,20 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
     </label>
   );
   const [muted, setMutedState] = useState(getMuted);
+  const muteButton = (
+    <button
+      type="button"
+      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+      aria-label="Mute sound"
+      aria-pressed={muted}
+      onClick={() => {
+        setMuted(!muted);
+        setMutedState(!muted);
+      }}
+    >
+      {muted ? <VolumeMuteIcon size={18} /> : <VolumeIcon size={18} />}
+    </button>
+  );
   const chatAvailable = useContext(ChatAvailableContext);
   if (compact) {
     return (
@@ -55,19 +76,22 @@ export function AppHeader({ compact = false, subtitle }: AppHeaderProps) {
           </span>
         </Link>
         <div className="flex shrink-0 items-center gap-2">
-          {picker}
-          <button
-            type="button"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
-            aria-label="Mute sound"
-            aria-pressed={muted}
-            onClick={() => {
-              setMuted(!muted);
-              setMutedState(!muted);
-            }}
-          >
-            {muted ? <VolumeMuteIcon size={18} /> : <VolumeIcon size={18} />}
-          </button>
+          {gameUtilitiesMenu && compactUtilities ? (
+            <details className="relative">
+              <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-2 text-sm text-(--pg-text) focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)">
+                Menu
+              </summary>
+              <div className="absolute right-0 z-50 flex items-center rounded-lg border border-(--pg-border) bg-(--pg-surface-1) p-2">
+                {picker}
+                {muteButton}
+              </div>
+            </details>
+          ) : (
+            <>
+              {picker}
+              {muteButton}
+            </>
+          )}
           <ChatButton />
         </div>
       </header>
