@@ -1797,7 +1797,11 @@ describe('spectators', () => {
     const atBo = heard(bo);
     // Some deals win instantly; redeal until there is a running game.
     for (let attempt = 0; attempt < 5; attempt++) {
-      for (const p of players) p.views.length = 0;
+      for (const p of players) {
+        p.views.length = 0;
+        // A redeal's earlier cards would read as leaks below.
+        p.captured.length = 0;
+      }
       await emitAck(host.socket, 'room:start', {});
       await waitForCondition(() => players.every((p) => p.views.length > 0));
       if (!host.views[0]!.view.over) break;
