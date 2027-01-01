@@ -1082,7 +1082,10 @@ export function RoomPage() {
                   <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
                   <ul aria-label="Players">
                     {roomState.players.map((p) => (
-                      <li key={p.id}>{p.name}</li>
+                      <li key={p.id} className="[overflow-wrap:anywhere]">
+                        {p.avatar ? <span aria-hidden="true">{p.avatar} </span> : null}
+                        {p.name}
+                      </li>
                     ))}
                   </ul>
                 </Panel>

@@ -52,7 +52,11 @@ export function FullName({ name, className = '' }: { name: string; className?: s
             className="absolute inset-x-0 -inset-y-2 focus-visible:outline-none"
             aria-label={name}
             aria-expanded={open}
-            onClick={() => setOpen(!open)}
+            onClick={(event) => {
+              // WebKit does not focus a tapped button, and Escape is handled on the button.
+              event.currentTarget.focus();
+              setOpen(!open);
+            }}
             onBlur={() => setOpen(false)}
             onKeyDown={(event) => {
               if (event.key !== 'Escape' || !open) return;

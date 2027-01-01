@@ -94,7 +94,7 @@ export function OpponentSeat({
         <span
           data-testid="opponent-name"
           className={[
-            'flex items-center justify-center gap-1 overflow-hidden rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
+            'flex items-center justify-center gap-1 rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
             nameplateWidthClass,
             connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
             disconnectedClass,

@@ -49,6 +49,7 @@ describe('ui-kit components', () => {
     );
     const button = screen.getByRole('button', { name });
     fireEvent.click(button);
+    expect(button).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent(name);
     fireEvent.keyDown(button, { key: 'Escape' });
     expect(screen.queryByRole('status')).toBeNull();
