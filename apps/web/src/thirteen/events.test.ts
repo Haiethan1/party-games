@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ThirteenView } from '@party-games/thirteen';
-import { announceThirteen, detectBreakerToast, detectKnockoutToast, detectCues } from './events.js';
+import { thirteen } from '../games/thirteen.js';
+import {
+  announceThirteen,
+  detectBreakerToast,
+  detectKnockoutToast,
+  detectCues,
+  detectPileTaker,
+} from './events.js';
 
 function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
   return {
@@ -78,6 +85,88 @@ describe('sound and visual cues', () => {
     expect(detectCues(null, makeView(), null)).toEqual([]);
     expect(detectCues(null, makeView(), 'p1')).toEqual(['turn']);
     expect(detectCues(makeView(), makeView({ over: true }), 'p1')).toEqual(['win']);
+  });
+});
+
+describe('win and pile alerts', () => {
+  it('clears the pile toast when the game ends with a winner', () => {
+    const prev = makeView();
+    const ranked = makeView({ over: true, rankings: ['p2', 'p1'] });
+    const instant = makeView({ over: true, instantWins: { p3: 'six_pairs' }, rankings: ['p2'] });
+    expect(thirteen.room.update(prev, ranked, NAMES, 'p1').winner).toEqual({ playerId: 'p2' });
+    expect(thirteen.room.update(prev, instant, NAMES, 'p1').winner).toEqual({ playerId: 'p3' });
+    expect(
+      thirteen.room.update(prev, makeView({ over: true }), NAMES, 'p1').winner,
+    ).toBeUndefined();
+    expect(thirteen.room.update(ranked, ranked, NAMES, 'p1').winner).toBeUndefined();
+  });
+
+  it('cues an instant win only after seeing the lobby', () => {
+    const finished = makeView({ over: true });
+    expect(detectCues(null, finished, null, true)).toEqual(['win']);
+    expect(detectCues(null, finished, null, false)).toEqual([]);
+    expect(detectCues(finished, finished, null, true)).toEqual([]);
+  });
+
+  it('surfaces the pile taker as a replaceable toast without a win cue', () => {
+    const prev = makeView({
+      currentTurn: 'p1',
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const next = makeView({ trickLeader: 'p2' });
+    expect(thirteen.room.update(prev, next, NAMES, 'p1').winner).toEqual({
+      playerId: 'p2',
+      toast: { title: 'Bob took the pile', variant: 'success' },
+    });
+    expect(thirteen.room.update(prev, next, NAMES, 'p2').winner?.toast?.title).toBe(
+      'You took the pile',
+    );
+    expect(thirteen.room.update(prev, next, NAMES, 'p1').cues).not.toContain('win');
+  });
+
+  it('does not identify a pile taker when a restart was missed', () => {
+    const prev = makeView({
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const next = makeView({
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      trickLeader: 'p2',
+    });
+    expect(detectPileTaker(prev, next)).toBeNull();
+  });
+
+  it('identifies a pile taken by a pass or a play, including a player who went out', () => {
+    const lastPlay = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
+    const prev = makeView({ currentTurn: 'p1', lastPlay });
+    expect(detectPileTaker(prev, makeView({ trickLeader: 'p2' }))).toBe('p2');
+    expect(
+      detectPileTaker(
+        prev,
+        makeView({
+          handCounts: { p1: 0, p2: 1, p3: 1, p4: 1 },
+          finishedOrder: ['p1'],
+          trickLeader: 'p2',
+        }),
+      ),
+    ).toBe('p1');
+    expect(
+      detectPileTaker(
+        makeView({ currentTurn: 'p1' }),
+        makeView({
+          handCounts: { p1: 0, p2: 1, p3: 1, p4: 1 },
+          finishedOrder: ['p1'],
+          trickLeader: 'p2',
+        }),
+      ),
+    ).toBe('p1');
+    expect(detectPileTaker(prev, makeView({ over: true }))).toBeNull();
+    expect(
+      detectPileTaker(
+        prev,
+        makeView({ handCounts: { p1: 0, p2: 0, p3: 1, p4: 1 }, trickLeader: 'p2' }),
+      ),
+    ).toBeNull();
+    expect(detectPileTaker(prev, makeView({ trickLeader: 'p3' }))).toBeNull();
   });
 });
 

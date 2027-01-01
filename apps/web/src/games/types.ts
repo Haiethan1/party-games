@@ -75,6 +75,7 @@ export interface Game<V extends GameView> {
       next: V,
       names: ReadonlyMap<string, string>,
       selfId: string | null,
+      sawLobby?: boolean,
     ) => UpdateEffects;
   };
 }

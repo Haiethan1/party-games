@@ -6,6 +6,7 @@ import {
   detectBreakerToast,
   detectKnockoutToast,
   detectCues,
+  detectPileTaker,
 } from '../thirteen/events.js';
 import type { Game, Values, ValuesProps } from './types.js';
 import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
@@ -115,13 +116,33 @@ export const thirteen: Game<ThirteenView> = {
     Screen: ThirteenScreen,
     GameOver: ThirteenGameOver,
     wide: true,
-    update: (prev, next, names, selfId) => ({
-      cues: detectCues(prev, next, selfId),
-      announcement: announceThirteen(prev, next, names, selfId),
-      toasts: [
-        detectBreakerToast(prev, next, names),
-        detectKnockoutToast(prev, next, names),
-      ].filter((toast) => toast !== null),
-    }),
+    update: (prev, next, names, selfId, sawLobby) => {
+      const taker = detectPileTaker(prev, next);
+      const winner =
+        prev && !prev.over && next.over
+          ? (Object.keys(next.instantWins)[0] ?? next.rankings?.[0])
+          : undefined;
+      return {
+        cues: detectCues(prev, next, selfId, sawLobby),
+        ...(winner
+          ? { winner: { playerId: winner } }
+          : taker
+            ? {
+                winner: {
+                  playerId: taker,
+                  toast: {
+                    title: `${taker === selfId ? 'You' : (names.get(taker) ?? taker)} took the pile`,
+                    variant: 'success' as const,
+                  },
+                },
+              }
+            : {}),
+        announcement: announceThirteen(prev, next, names, selfId),
+        toasts: [
+          detectBreakerToast(prev, next, names),
+          detectKnockoutToast(prev, next, names),
+        ].filter((toast) => toast !== null),
+      };
+    },
   },
 };
