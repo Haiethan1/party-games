@@ -16,7 +16,8 @@ type Message = { playerId: string; text: string; id: number; expired: boolean };
 const ChatContext = createContext<{
   messages: Message[];
   openChat: () => void;
-  unread: boolean;
+  unread: number;
+  preview: { name: string; text: string } | null;
   buttonRef: RefObject<HTMLButtonElement | null>;
 } | null>(null);
 export const ChatAvailableContext = createContext(false);
@@ -46,7 +47,8 @@ export function ChatProvider({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
-  const [unread, setUnread] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [previewId, setPreviewId] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState<{
     playerId: string;
     text: string;
@@ -73,7 +75,8 @@ export function ChatProvider({
   useEffect(() => {
     setMessages([]);
     setOpen(false);
-    setUnread(false);
+    setUnread(0);
+    setPreviewId(null);
     setAnnouncement(null);
     setText('');
     setError('');
@@ -84,7 +87,10 @@ export function ChatProvider({
       const id = ++nextId;
       if (!current.current.muted && message.playerId !== current.current.playerId) {
         setAnnouncement({ ...message, id });
-        if (!current.current.open) setUnread(true);
+        if (!current.current.open) {
+          setUnread((count) => count + 1);
+          setPreviewId(id);
+        }
       }
       setMessages((previous) => [...previous.slice(-19), { ...message, id, expired: false }]);
       const timer = window.setTimeout(() => {
@@ -127,23 +133,22 @@ export function ChatProvider({
   }, [open]);
   const send = async (value: string, preset = false) => {
     const sendRoom = roomSession.current;
-    if (!value.trim() || sending.current === sendRoom) return;
+    if (!value.trim() || (!preset && sending.current === sendRoom)) return;
+    setError('');
     const sendSession = session.current;
-    sending.current = sendRoom;
+    if (!preset) sending.current = sendRoom;
     const ack = await emitAck(socket, 'chat:send', { text: value }).finally(() => {
-      if (sending.current === sendRoom) sending.current = null;
+      if (!preset && sending.current === sendRoom) sending.current = null;
     });
     // Sent text is cleared even if the panel was closed meanwhile, so it is not sent twice.
     if (roomSession.current !== sendRoom) return;
     if (ack.ok && !preset) setText((currentText) => (currentText === value ? '' : currentText));
     if (session.current !== sendSession) return;
     if (!ack.ok) setError(formatServerError(ack.error));
-    else {
-      setError('');
-      if (preset) closeChat();
-    }
   };
   const names = [...(room?.players ?? []), ...(room?.waiting ?? [])];
+  const previewMessage =
+    !open && !muted && messages.find((message) => message.id === previewId && !message.expired);
   return (
     <ChatAvailableContext.Provider value={enabled}>
       <ChatContext.Provider
@@ -152,11 +157,18 @@ export function ChatProvider({
             ? {
                 messages: muted ? [] : messages,
                 unread,
+                preview: previewMessage
+                  ? {
+                      name: names.find((p) => p.id === previewMessage.playerId)?.name ?? 'Player',
+                      text: previewMessage.text,
+                    }
+                  : null,
                 buttonRef,
                 openChat: () => {
                   session.current++;
                   setError('');
-                  setUnread(false);
+                  setUnread(0);
+                  setPreviewId(null);
                   setOpen(true);
                 },
               }
@@ -190,7 +202,8 @@ export function ChatProvider({
                       onChange={(e) => {
                         setMuted(e.target.checked);
                         if (e.target.checked) {
-                          setUnread(false);
+                          setUnread(0);
+                          setPreviewId(null);
                           setAnnouncement(null);
                         }
                         try {
@@ -276,18 +289,58 @@ export function ChatButton() {
   return (
     <button
       type="button"
-      aria-label={chat.unread ? 'Open chat, unread messages' : 'Open chat'}
+      aria-label={
+        chat.unread
+          ? `Open chat, ${chat.unread > 9 ? '9+' : chat.unread} unread ${chat.unread === 1 ? 'message' : 'messages'}`
+          : 'Open chat'
+      }
       ref={chat.buttonRef}
       onClick={chat.openChat}
       className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
     >
       <span aria-hidden="true">💬</span>
-      {chat.unread && (
+      {chat.preview && (
+        <span
+          data-testid="chat-preview"
+          aria-hidden="true"
+          ref={(element) => {
+            if (!element) return;
+            const rect = element.getBoundingClientRect();
+            // Keep the unread badge when the preview would cover controls or the table.
+            const overlaps = Array.from(
+              document.querySelectorAll(
+                'a, button, select, summary, input, [data-testid="card-table"], [data-testid="thirteen-turn-timer"], [data-testid="thirteen-turn-indicator"], [data-testid="game24-turn-timer"], [data-testid="round-indicator"]',
+              ),
+            ).some((target) => {
+              if (chat.buttonRef.current?.contains(target)) return false;
+              const other = target.getBoundingClientRect();
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                other.width > 0 &&
+                other.height > 0 &&
+                rect.left < other.right &&
+                rect.right > other.left &&
+                rect.top < other.bottom &&
+                rect.bottom > other.top
+              );
+            });
+            element.style.visibility = overlaps ? 'hidden' : 'visible';
+          }}
+          className="absolute top-full right-0 mt-1 z-40 w-max max-w-26 sm:max-w-48 truncate rounded border border-(--pg-accent-text) bg-(--pg-surface-1) px-2 py-1 text-xs text-(--pg-text) shadow"
+        >
+          <span>{chat.preview.name}: </span>
+          <span>{chat.preview.text}</span>
+        </span>
+      )}
+      {chat.unread > 0 && (
         <span
           data-testid="chat-unread"
           aria-hidden="true"
-          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-(--pg-accent-text)"
-        />
+          className="absolute right-0 top-0 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-(--pg-accent) px-1 text-xs font-bold text-(--pg-on-accent)"
+        >
+          {chat.unread > 9 ? '9+' : chat.unread}
+        </span>
       )}
     </button>
   );

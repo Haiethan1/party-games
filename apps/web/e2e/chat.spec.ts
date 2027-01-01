@@ -1,5 +1,110 @@
 import { expect, test } from '@playwright/test';
 
+for (const viewport of [
+  { width: 320, height: 700 },
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`unread previews and repeated presets during play at ${viewport.width}px`, async ({
+    browser,
+  }) => {
+    const hostContext = await browser.newContext({ viewport });
+    const guestContext = await browser.newContext({ viewport });
+    const host = await hostContext.newPage();
+    const guest = await guestContext.newPage();
+    try {
+      await host.goto('/');
+      await host.getByTestId('game-card-thirteen').click();
+      await host.getByLabel('Your name').fill('Alice');
+      await host.getByRole('button', { name: 'Create room' }).click();
+      const code = (await host.getByTestId('lobby-room-code').textContent())!.trim();
+      await guest.goto('/');
+      await guest.getByLabel('Your name').fill('Bob');
+      await guest.getByLabel('Room code character 1').pressSequentially(code);
+      await guest.getByRole('button', { name: 'Join room' }).click();
+      await expect(host.getByTestId('lobby-players')).toContainText('Bob');
+      await host.getByRole('button', { name: 'Add bot' }).click();
+      await host.getByRole('button', { name: 'Add bot' }).click();
+      const table = host.getByTestId('thirteen-screen');
+      const gameOver = host.getByTestId('thirteen-game-over');
+      for (let deal = 0; deal < 5; deal++) {
+        await host.getByRole('button', { name: 'Start game' }).click();
+        await expect(table.or(gameOver)).toBeVisible();
+        if (await table.isVisible()) break;
+        await host.getByRole('button', { name: /play again/i }).click();
+      }
+      await expect(table).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            (await table.getAttribute('data-is-my-turn')) === 'true' ||
+            (await guest.getByTestId('thirteen-screen').getAttribute('data-is-my-turn')) === 'true',
+        )
+        .toBe(true);
+      await host.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+      );
+      const targets = host.locator(
+        '[data-card-id], [data-testid="card-hand"], [data-testid="player-seat"]',
+      );
+      const before = await Promise.all((await targets.all()).map((item) => item.boundingBox()));
+      await guest.getByRole('button', { name: 'Open chat' }).click();
+      const preset = guest.getByRole('button', { name: 'Send 👍' });
+      await preset.click();
+      await preset.click();
+      await expect(guest.getByLabel('Room chat')).toBeVisible();
+      await expect(host.getByTestId('chat-unread')).toHaveText('2');
+      await expect(host.getByTestId('chat-preview')).toHaveText('Bob: 👍');
+      const intersects = (
+        a: { x: number; y: number; width: number; height: number },
+        b: { x: number; y: number; width: number; height: number },
+      ) =>
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      for (const indicator of [host.getByTestId('chat-preview'), host.getByTestId('chat-unread')]) {
+        const box = (await indicator.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        for (const target of before) if (target) expect(intersects(box, target)).toBe(false);
+      }
+      expect(await Promise.all((await targets.all()).map((item) => item.boundingBox()))).toEqual(
+        before,
+      );
+      if (viewport.width > 320) {
+        const panel = (await guest.getByLabel('Room chat').boundingBox())!;
+        const hand = (await guest.getByTestId('card-hand').boundingBox())!;
+        expect(intersects(panel, hand)).toBe(false);
+      }
+      const longMessage = 'A long chat message '.repeat(4).trim();
+      await guest.getByLabel('Chat message').fill(longMessage);
+      await guest.getByRole('button', { name: 'Send', exact: true }).click();
+      const preview = host.getByTestId('chat-preview');
+      await expect(preview).toHaveText(`Bob: ${longMessage}`);
+      await expect(preview).toBeVisible();
+      const previewBox = (await preview.boundingBox())!;
+      expect(previewBox.x).toBeGreaterThanOrEqual(0);
+      expect(previewBox.y).toBeGreaterThanOrEqual(0);
+      expect(previewBox.x + previewBox.width).toBeLessThanOrEqual(viewport.width);
+      expect(previewBox.y + previewBox.height).toBeLessThanOrEqual(viewport.height);
+      for (const target of await host
+        .locator('a, button, select, summary, [data-testid="card-table"]')
+        .all()) {
+        if (
+          !(await target.isVisible()) ||
+          (await target.locator('[data-testid="chat-preview"]').count())
+        )
+          continue;
+        const box = await target.boundingBox();
+        if (box) expect(intersects(previewBox, box)).toBe(false);
+      }
+    } finally {
+      await hostContext.close();
+      await guestContext.close();
+    }
+  });
+}
+
 test('room chat reaches another player without moving the phone table', async ({ browser }) => {
   const hostContext = await browser.newContext({ viewport: { width: 320, height: 700 } });
   const guestContext = await browser.newContext({ viewport: { width: 320, height: 700 } });

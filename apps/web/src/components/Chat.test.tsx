@@ -9,7 +9,51 @@ import { ChatBubble, ChatButton, ChatProvider } from './Chat.js';
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
+
+it.each(['control', 'game24-turn-timer', 'round-indicator'])(
+  'hides the preview when it overlaps %s',
+  (target) => {
+    let receive: (message: { playerId: string; text: string }) => void = () => {};
+    const socket = {
+      on: vi.fn((_event, handler) => {
+        receive = handler;
+      }),
+      off: vi.fn(),
+    } as unknown as Socket;
+    let collision = true;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.getAttribute('data-testid') === 'chat-preview')
+        return DOMRect.fromRect({ x: 10, y: 10, width: 50, height: 20 });
+      if (
+        this.getAttribute('aria-label') === 'Other control' ||
+        this.getAttribute('data-testid') === target
+      )
+        return DOMRect.fromRect({ x: collision ? 20 : 100, y: 10, width: 20, height: 20 });
+      return DOMRect.fromRect();
+    });
+    render(
+      <ChatProvider socket={socket} room={null} enabled>
+        <ChatButton />
+        {target === 'control' ? (
+          <button aria-label="Other control">Other</button>
+        ) : (
+          <span data-testid={target}>Other</span>
+        )}
+      </ChatProvider>,
+    );
+    act(() => receive({ playerId: 'p2', text: 'Hello' }));
+    expect(screen.getByTestId('chat-preview')).not.toBeVisible();
+    expect(screen.getByTestId('chat-unread')).toBeVisible();
+    collision = false;
+    act(() => receive({ playerId: 'p2', text: 'Hello again' }));
+    expect(screen.getByTestId('chat-preview')).toBeVisible();
+  },
+);
 
 it('renders messages literally and persists chat mute', () => {
   let receive: (message: { playerId: string; text: string }) => void = () => {};
@@ -98,6 +142,141 @@ it('shows unread messages from other players only while closed and unmuted', () 
   fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
   act(() => receive({ playerId: 'p2', text: 'Muted' }));
   expect(screen.queryByTestId('chat-unread')).not.toBeInTheDocument();
+});
+
+it('keeps focus on presets and sends repeated presets before acknowledgements', async () => {
+  const callbacks: Array<(response: { ok: true }) => void> = [];
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, callback) => callbacks.push(callback)),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  const preset = screen.getByRole('button', { name: 'Send 👍' });
+  preset.focus();
+  fireEvent.click(preset);
+  fireEvent.click(preset);
+  expect(socket.emit).toHaveBeenCalledTimes(2);
+  await act(async () => callbacks.forEach((callback) => callback({ ok: true })));
+  expect(screen.getByRole('region', { name: 'Room chat' })).toBeInTheDocument();
+  expect(preset).toHaveFocus();
+});
+
+it('shows a preset rate-limit error in the open panel', async () => {
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, callback) =>
+      callback({ ok: false, error: { code: 'rate-limited', message: 'limited' } }),
+    ),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send 👍' })));
+  expect(screen.getByRole('region', { name: 'Room chat' })).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many requests');
+});
+
+it('keeps a typed send error when a pending preset succeeds', async () => {
+  const callbacks: Array<
+    (response: { ok: true } | { ok: false; error: { code: string; message: string } }) => void
+  > = [];
+  const socket = {
+    on: vi.fn(),
+    off: vi.fn(),
+    emit: vi.fn((_event, _payload, callback) => callbacks.push(callback)),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), {
+    target: { value: 'Hello' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 👍' }));
+  expect(callbacks).toHaveLength(2);
+  await act(async () =>
+    callbacks[0]?.({ ok: false, error: { code: 'rate-limited', message: 'limited' } }),
+  );
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many requests');
+  await act(async () => callbacks[1]?.({ ok: true }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many requests');
+});
+
+it('labels one unread message and opens chat when its preview is clicked', () => {
+  let receive: (message: { playerId: string; text: string }) => void = () => {};
+  const socket = {
+    on: vi.fn((_event, handler) => {
+      receive = handler;
+    }),
+    off: vi.fn(),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled playerId="p1">
+      <ChatButton />
+    </ChatProvider>,
+  );
+  act(() => receive({ playerId: 'p2', text: 'Hello' }));
+  expect(screen.getByRole('button', { name: 'Open chat, 1 unread message' })).toBeInTheDocument();
+  const preview = screen.getByTestId('chat-preview');
+  expect(preview).not.toHaveClass('pointer-events-none');
+  fireEvent.click(preview);
+  expect(screen.getByRole('region', { name: 'Room chat' })).toBeInTheDocument();
+});
+
+it('counts unread messages and expires the latest preview without clearing the badge', () => {
+  vi.useFakeTimers();
+  let receive: (message: { playerId: string; text: string }) => void = () => {};
+  const socket = {
+    on: vi.fn((_event, handler) => {
+      receive = handler;
+    }),
+    off: vi.fn(),
+  } as unknown as Socket;
+  render(
+    <ChatProvider socket={socket} room={null} enabled playerId="p1">
+      <ChatButton />
+    </ChatProvider>,
+  );
+  const button = screen.getByRole('button', { name: 'Open chat' });
+  expect(button.textContent).toBe('💬');
+  act(() => receive({ playerId: 'p1', text: 'Mine' }));
+  expect(screen.queryByTestId('chat-preview')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('chat-unread')).not.toBeInTheDocument();
+  act(() => receive({ playerId: 'p2', text: 'Hello' }));
+  expect(screen.getByTestId('chat-unread')).toHaveTextContent('1');
+  expect(button).toHaveAccessibleName(/Open chat.*1.*unread/i);
+  expect(screen.getByTestId('chat-preview')).toHaveTextContent('Player: Hello');
+  act(() => {
+    for (let i = 0; i < 10; i++) receive({ playerId: 'p2', text: 'Latest' });
+  });
+  expect(screen.getByTestId('chat-unread')).toHaveTextContent('9+');
+  expect(screen.getByTestId('chat-preview')).toHaveTextContent('Player: Latest');
+  act(() => vi.advanceTimersByTime(5000));
+  expect(screen.queryByTestId('chat-preview')).not.toBeInTheDocument();
+  expect(screen.getByTestId('chat-unread')).toHaveTextContent('9+');
+  fireEvent.click(button);
+  expect(screen.queryByTestId('chat-unread')).not.toBeInTheDocument();
+  expect(button.textContent).toBe('💬');
+  expect(button).toHaveAccessibleName('Open chat');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Mute chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+  act(() => receive({ playerId: 'p2', text: 'Muted' }));
+  expect(screen.queryByTestId('chat-unread')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('chat-preview')).not.toBeInTheDocument();
+  vi.useRealTimers();
 });
 
 it('preserves drafts when sending presets and when a pending text send is edited', async () => {
