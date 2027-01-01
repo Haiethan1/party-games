@@ -474,7 +474,6 @@ export function ThirteenScreen({
     >
       <ThirteenHeader
         room={room}
-        version={version}
         view={view}
         playerMap={playerMap}
         turnDeadline={turnDeadline}

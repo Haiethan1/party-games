@@ -152,7 +152,7 @@ describe('ThirteenScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
     fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
     const alert = await screen.findByTestId('thirteen-action-error');
-    for (const target of [screen.getByText('Pick any combo to lead'), alert]) {
+    for (const target of [screen.getByText('Your turn — lead any combo'), alert]) {
       fireEvent.pointerDown(target);
       fireEvent.click(target);
       expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
@@ -584,7 +584,7 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('thirteen-turn-indicator')).not.toHaveClass('pg-animate-score-bump');
   });
 
-  it('renders no player-facing version label and shows Your turn only once', () => {
+  it('renders no player-facing version label', () => {
     const { container } = render(
       <ThirteenScreen
         room={ROOM}
@@ -597,7 +597,6 @@ describe('ThirteenScreen', () => {
     expect(container.textContent).not.toContain('v42');
     expect(screen.queryByText(/^v\d+$/i)).toBeNull();
     expect(screen.getByTestId('thirteen-turn-indicator')).toHaveTextContent('Your turn');
-    expect(screen.getByTestId('thirteen-table').textContent).not.toMatch(/your turn/i);
   });
   it('shows all four public seats without spectator actions', () => {
     render(

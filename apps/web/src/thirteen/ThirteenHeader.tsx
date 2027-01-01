@@ -11,7 +11,6 @@ export function ThirteenHeader({
   currentTurnName,
 }: {
   room: LobbyInfo;
-  version?: number;
   view: ThirteenView;
   playerMap: Map<string, LobbyInfo['players'][number]>;
   turnDeadline: number;
@@ -70,7 +69,7 @@ export function ThirteenHeader({
           </div>
         ) : null}
         <Badge
-          variant={isMyTurn ? 'accent' : 'default'}
+          variant="default"
           data-testid="thirteen-turn-indicator"
           className={`min-w-0 max-w-full ${isMyTurn ? 'pg-animate-score-bump' : ''}`}
         >

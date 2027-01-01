@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   CheckIcon,
-  ChevronRightIcon,
   Hand,
   StagingTray,
   compareThirteenByRank,
@@ -183,10 +182,21 @@ export function PlayerHandPanel({
               ].join(' ')}
             >
               {hints?.recommendPass && submitting ? null : (
-                <ChevronRightIcon
-                  size={16}
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
                   className={hints?.recommendPass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
-                />
+                >
+                  <path d="M3 3l5 5-5 5" />
+                  <path d="M12 3v10" />
+                </svg>
               )}
               {hints?.recommendPass ? 'Pass — no legal play' : 'Pass'}
             </Button>
@@ -199,7 +209,16 @@ export function PlayerHandPanel({
               className="col-span-2 min-w-0 font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs disabled:opacity-100! disabled:bg-(--pg-surface-2)! disabled:text-(--pg-text-secondary)! disabled:border-(--pg-border)!"
             >
               {!hints?.recommendPass && submitting ? null : (
-                <ChevronRightIcon size={16} className="shrink-0" />
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <path d="M4 3.5v9l8-4.5z" />
+                </svg>
               )}
               {playEval.combo
                 ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`

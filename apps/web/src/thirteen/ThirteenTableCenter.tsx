@@ -58,11 +58,11 @@ export function ThirteenTableCenter({
         view.lastPlay.comboKind,
         view.lastPlay.length,
       ).toLowerCase();
-      turnPrompt = `Beat ${lastPlayPlayerName}'s ${comboLabel}`;
+      turnPrompt = `Your turn — beat ${lastPlayPlayerName}'s ${comboLabel}`;
     } else if (view.isFirstPlayOfGame) {
-      turnPrompt = 'Lead any combo including 3 of spades';
+      turnPrompt = 'Your turn — lead any combo including 3 of spades';
     } else {
-      turnPrompt = 'Pick any combo to lead';
+      turnPrompt = 'Your turn — lead any combo';
     }
   } else {
     turnPrompt = currentTurnName ? `${currentTurnName}'s turn` : 'Round ending';
@@ -177,8 +177,10 @@ export function ThirteenTableCenter({
       <p
         data-table-info
         className={[
-          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden px-3 py-1 text-center font-sans text-xs sm:text-sm leading-tight',
-          isMyTurn ? 'font-semibold text-(--pg-text)' : 'font-medium text-(--pg-success-text-pale)',
+          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
+          isMyTurn
+            ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
+            : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
         ].join(' ')}
       >
         {turnPrompt}
