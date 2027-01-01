@@ -12,7 +12,12 @@ import {
   type PlayingCard,
 } from '@party-games/ui-kit';
 import { ChatBubble } from '../components/Chat.js';
-import { formatComboName, type PlayEvaluation, type PassEvaluation } from './logic.js';
+import {
+  playDisabledText,
+  formatComboName,
+  type PlayEvaluation,
+  type PassEvaluation,
+} from './logic.js';
 import { setBeginnerHints } from './hints.js';
 import type { StagingState } from './staging.js';
 
@@ -83,6 +88,14 @@ export function PlayerHandPanel({
   cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const playText = playDisabledText(
+    view,
+    playerId,
+    selectedIds,
+    hintsEnabled,
+    Boolean(hints?.recommendPass),
+    playEval,
+  );
   return (
     <div
       className={[
@@ -232,15 +245,12 @@ export function PlayerHandPanel({
               >
                 {notice}
               </p>
-              {notice ? null : hints?.recommendPass ||
-                (!playEval.canPlay && playEval.disabledReason) ? (
+              {notice ? null : playText ? (
                 <p
                   data-testid="play-disabled-reason"
                   className="line-clamp-2 text-xs leading-tight text-(--pg-success-text-pale)/90"
                 >
-                  {hints?.recommendPass
-                    ? 'Nothing in your hand can play, so pass'
-                    : playEval.disabledReason}
+                  {playText}
                 </p>
               ) : (
                 <span className="truncate text-xs font-medium text-(--pg-success-text)">

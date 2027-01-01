@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { ThirteenView } from '@party-games/thirteen';
+import {
+  DEFAULT_THIRTEEN_CONFIG,
+  beats,
+  classifyCombo,
+  parseCardId,
+  type ThirteenView,
+} from '@party-games/thirteen';
 import { makeCard } from '@party-games/ui-kit';
 import {
+  playDisabledText,
   evaluatePass,
   evaluatePlaySelection,
   formatComboName,
@@ -84,7 +91,9 @@ describe('thirteen logic', () => {
 
     const invalidCombo = evaluatePlaySelection(firstView, 'p1', ['3S', '4D']);
     expect(invalidCombo.canPlay).toBe(false);
-    expect(invalidCombo.disabledReason).toBe('Not a valid combo');
+    expect(invalidCombo.disabledReason).toBe(
+      'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or pairs in a row',
+    );
   });
 
   it('rejects plays that do not beat lastPlay, on other turns, or when passed without 4-pairs', () => {
@@ -97,7 +106,7 @@ describe('thirteen logic', () => {
     });
     expect(evaluatePlaySelection(beatingView, 'p1', ['4D'])).toMatchObject({
       canPlay: false,
-      disabledReason: 'Does not beat current play',
+      disabledReason: 'Does not beat current play: needs a higher single',
     });
     expect(evaluatePlaySelection(beatingView, 'p1', ['2H'])).toMatchObject({
       canPlay: true,
@@ -145,5 +154,57 @@ describe('thirteen logic', () => {
     expect(formatComboName('pair_run_3', 6)).toBe('3-pair run (breaker)');
     expect(formatInstantWinReason('six_pairs')).toBe('6 pairs');
     expect(formatInstantWinReason('thirteen_straight')).toBe('13-card straight (3 through 2)');
+  });
+});
+
+describe('beginner play guidance', () => {
+  const text = (view: ThirteenView, enabled = true, pass = false, selected: string[] = []) =>
+    playDisabledText(
+      view,
+      'p1',
+      selected,
+      enabled,
+      pass,
+      evaluatePlaySelection(view, 'p1', selected),
+    );
+  const pile = (cards: string[], kind: 'single' | 'pair' | 'triple') =>
+    makeBaseView({ lastPlay: { player: 'p2', cards, comboKind: kind, length: cards.length } });
+  it('teaches the opening only when enabled and on turn', () => {
+    const view = makeBaseView({ isFirstPlayOfGame: true });
+    expect(text(view)).toBe('You open: play 3♠, alone or in a combo with it');
+    expect(text(view, false)).toBe('Select cards to play');
+    expect(text({ ...view, currentTurn: 'p2' })).toBe('Wait for your turn');
+  });
+  it('explains the pile kind for a non-beating pair', () => {
+    const view = pile(['9S', '9C'], 'pair');
+    expect(evaluatePlaySelection(view, 'p1', ['3S', '3C']).disabledReason).toBe(
+      'Does not beat current play: needs a higher pair',
+    );
+  });
+  it('shows valid chops, including when passing is recommended', () => {
+    const single = pile(['2S'], 'single');
+    const pair = pile(['2S', '2C'], 'pair');
+    expect(text(single)).toContain('44 55 66');
+    expect(text(single)).toContain('four of a kind');
+    expect(text(pair)).toContain('four of a kind');
+    expect(text(pair)).not.toContain('3 pairs');
+    expect(text({ ...single, passed: ['p1'] })).toContain('44 55 66 77');
+    expect(text(pile(['2S', '2C', '2D'], 'triple'))).toBe('Select cards to play');
+    expect(text(single, false)).toBe('Select cards to play');
+    expect(text(single, true, true)).toContain('44 55 66');
+    expect(text(pile(['9S'], 'single'), true, true)).toBe('Nothing in your hand can play, so pass');
+    const combo = (ids: string[]) =>
+      classifyCombo(
+        ids.map((id) => parseCardId(id)!),
+        DEFAULT_THIRTEEN_CONFIG.suitOrder,
+      )!;
+    const run3 = combo(['4S', '4C', '5S', '5C', '6S', '6C']);
+    const quad = combo(['4S', '4C', '4D', '4H']);
+    const run4 = combo(['4S', '4C', '5S', '5C', '6S', '6C', '7S', '7C']);
+    expect(beats(run3, combo(['2S']), DEFAULT_THIRTEEN_CONFIG)).toBe(true);
+    for (const breaker of [quad, run4])
+      for (const twos of [['2S'], ['2S', '2C']])
+        expect(beats(breaker, combo(twos), DEFAULT_THIRTEEN_CONFIG)).toBe(true);
+    expect(beats(run3, combo(['2S', '2C']), DEFAULT_THIRTEEN_CONFIG)).toBe(false);
   });
 });

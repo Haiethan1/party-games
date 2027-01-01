@@ -229,7 +229,7 @@ for (const width of [320, 390, 640, 1280]) {
     await expect(recPassBtn).toBeEnabled();
     await expect(recPlayBtn).toBeDisabled();
     await expect(page.getByTestId('play-disabled-reason')).toHaveText(
-      'Nothing in your hand can play, so pass',
+      'Nothing can play, so pass. Chop a 2: 3 or 4 pairs in a row (44 55 66), or four of a kind',
     );
 
     const recPassStyle = await recPassBtn.evaluate((el) => {

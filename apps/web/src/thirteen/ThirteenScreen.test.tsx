@@ -550,7 +550,7 @@ describe('ThirteenScreen', () => {
       'true',
     );
     expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
-      'Nothing in your hand can play, so pass',
+      'Nothing can play, so pass. Chop a 2: 3 or 4 pairs in a row (44 55 66), or four of a kind',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Pass — no legal play' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
@@ -1063,7 +1063,9 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Does not beat current play');
     expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Does not beat current play');
-    expect(log).toHaveBeenCalledWith('[pre-move cancelled] Does not beat current play');
+    expect(log).toHaveBeenCalledWith(
+      '[pre-move cancelled] Does not beat current play: needs a higher single',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5));
     log.mockRestore();
