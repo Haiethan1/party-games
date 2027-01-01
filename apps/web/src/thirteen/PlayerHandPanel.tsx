@@ -161,7 +161,7 @@ export function PlayerHandPanel({
               className={[
                 'min-w-0 bg-transparent! shadow-none! font-medium! leading-tight text-(--pg-text)! hover:bg-(--pg-overlay)/10! max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs',
                 hints?.recommendPass
-                  ? 'border-[3px]! border-solid! border-(--pg-accent)! py-1! max-sm:px-1! max-sm:leading-[1.15]!'
+                  ? 'border-[3px]! border-solid! border-(--pg-accent)! py-1! text-sm! leading-[1.1]! max-sm:px-1! max-sm:text-xs!'
                   : 'border-2! border-dashed! border-(--pg-overlay)/55!',
               ].join(' ')}
             >

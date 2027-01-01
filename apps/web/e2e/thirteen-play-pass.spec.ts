@@ -158,7 +158,7 @@ async function assertButtonsGeometry(
   return { passBox, playBox };
 }
 
-for (const width of [320, 390]) {
+for (const width of [320, 390, 640, 1280]) {
   test(`Play and Pass stay distinct across legal, disabled, longest-combo, and recommended-pass states at ${width}px`, async ({
     page,
   }) => {
@@ -197,6 +197,7 @@ for (const width of [320, 390]) {
     ]);
     expect(styles[0].bg).toBe('rgba(0, 0, 0, 0)');
     expect(styles[0].borderStyle).toBe('dashed');
+    expect(styles[1].bgImage).not.toBe('none');
     expect(styles[1].borderStyle).toBe('solid');
     expect(styles[1].fontWeight).toBeGreaterThan(styles[0].fontWeight);
 
@@ -228,6 +229,16 @@ for (const width of [320, 390]) {
     await expect(page.getByTestId('play-disabled-reason')).toHaveText(
       'Nothing in your hand can play, so pass',
     );
+
+    const recPassStyle = await recPassBtn.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        borderTopStyle: cs.borderTopStyle,
+        borderTopWidth: cs.borderTopWidth,
+      };
+    });
+    expect(recPassStyle.borderTopStyle).toBe('solid');
+    expect(recPassStyle.borderTopWidth).toBe('3px');
 
     const recommended = await assertButtonsGeometry(
       page,
@@ -282,9 +293,15 @@ test('keyboard navigation: Tab order Pass then Play, visible focus, Enter/Space 
   expect(focusOutline.style).not.toBe('none');
   expect(focusOutline.width).toBeGreaterThan(0);
 
-  // Shift+Tab back to Pass confirms order Pass -> Play
+  // Shift+Tab back to Pass confirms order Pass -> Play and shows visible focus outline on Pass
   await page.keyboard.press('Shift+Tab');
   await expect(passBtn).toBeFocused();
+  const passFocusOutline = await passBtn.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+  });
+  expect(passFocusOutline.style).not.toBe('none');
+  expect(passFocusOutline.width).toBeGreaterThan(0);
 
   // Enter activates Pass
   await page.keyboard.press('Enter');
