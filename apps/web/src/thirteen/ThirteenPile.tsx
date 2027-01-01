@@ -33,7 +33,7 @@ export function OlderPlays({
         <div
           key={i}
           data-trick={current ? 'current' : 'earlier'}
-          className={`absolute top-1/2 flex -translate-y-1/2 ${current ? 'opacity-70' : 'opacity-35 grayscale'}`}
+          className={`pointer-events-auto absolute top-1/2 flex -translate-y-1/2 ${current ? 'opacity-70' : 'opacity-35 grayscale'}`}
           style={{
             right: `min(calc(50% + ${view.lastPlay ? activeWidth / 2 - reserve / 2 : 75}px + ${(older.length - 1 - i) * 16}px), calc(100% - 16px))`,
             rotate: `${(i - older.length) * 3}deg`,

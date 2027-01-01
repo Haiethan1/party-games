@@ -27,6 +27,8 @@ html {
 
 body {
   margin: 0;
+  /* Body is a scroll container (overflow-x hidden), so a short page clips dropdowns such as the Plays panel. */
+  min-height: 100dvh;
 }
 
 html[data-theme='light'],

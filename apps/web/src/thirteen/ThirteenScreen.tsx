@@ -44,6 +44,22 @@ export interface ThirteenScreenProps {
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
 }
 
+function isEmptyFelt(target: EventTarget | null, root: HTMLElement, table: HTMLElement | null) {
+  if (!(target instanceof Element) || !root.contains(target)) return false;
+  if (target === root) return true;
+  if (table && target.contains(table)) return true;
+  const opponents = root.querySelector('[data-testid="thirteen-opponents"]');
+  if (target === opponents || (target.tagName === 'DIV' && target.parentElement === opponents)) {
+    return true;
+  }
+  return Boolean(
+    table?.contains(target) &&
+    !target.closest(
+      'button, a, summary, details, dialog, [data-card-id], [data-face-down], [role="alert"], [role="status"], [data-table-info]',
+    ),
+  );
+}
+
 /** Top-down card table Thirteen gameplay screen with face-down opponent fans, Hand, Play/Pass, and StagingTray. */
 export function ThirteenScreen({
   room,
@@ -58,6 +74,7 @@ export function ThirteenScreen({
   const anchorId = spectating ? (view.players[0] ?? playerId) : playerId;
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const tableRef = useRef<HTMLDivElement>(null);
+  const pointerStartedOnFelt = useRef(false);
   const screenRef = useRef<HTMLDivElement>(null);
   const playRef = useRef<HTMLDivElement>(null);
   const previousView = useRef(view);
@@ -467,6 +484,18 @@ export function ThirteenScreen({
 
       {/* Top-down green felt table */}
       <CardTable
+        onPointerDown={(event) => {
+          pointerStartedOnFelt.current = isEmptyFelt(
+            event.target,
+            event.currentTarget,
+            tableRef.current,
+          );
+        }}
+        onClick={(event) => {
+          const onFelt = isEmptyFelt(event.target, event.currentTarget, tableRef.current);
+          if (pointerStartedOnFelt.current && onFelt) setSelectedIds([]);
+          pointerStartedOnFelt.current = false;
+        }}
         className="max-sm:p-0.5"
         opponentsTestId="thirteen-opponents"
         topSeat={topSeat}

@@ -29,6 +29,8 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     rankings: null,
     transfers: [],
     history: [],
+    pile: [],
+    earlierPlays: [],
     pointDeltas: null,
     over: false,
     ...overrides,

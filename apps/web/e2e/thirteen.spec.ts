@@ -233,6 +233,7 @@ test('selected cards can be dragged between rows with touch at phone width', asy
     );
     await cards.nth(0).click();
     await cards.nth(1).click();
+    await host.getByRole('button', { name: 'Options' }).click();
     const toggle = host.getByRole('button', { name: 'Raise cards' });
     await expect(toggle).toBeVisible();
     const positions = await host
