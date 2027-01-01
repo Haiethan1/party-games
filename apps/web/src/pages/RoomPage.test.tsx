@@ -692,6 +692,37 @@ describe('RoomPage join-by-link', () => {
 describe('RoomPage spectating', () => {
   beforeEach(() => window.sessionStorage.clear());
 
+  it('shows an expandable roster and resends the saved watch name', async () => {
+    window.sessionStorage.setItem('party-games:watch:ABCD', '1');
+    window.sessionStorage.setItem('party-games:watch-name:ABCD', 'Casey');
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:watch' && typeof ack === 'function')
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD' });
+    });
+    await act(async () => {
+      renderRoomPage();
+    });
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:watch',
+      expect.objectContaining({ name: 'Casey' }),
+      expect.any(Function),
+    );
+    const room = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      started: false,
+      version: 0,
+      players: [],
+    };
+    act(() => mockSocket.trigger('room:state', room));
+    expect(screen.queryByText('1 spectator')).not.toBeInTheDocument();
+    act(() => mockSocket.trigger('room:state', { ...room, spectators: ['Casey'] }));
+    fireEvent.click(screen.getByText('1 spectator'));
+    expect(screen.getByText('Casey')).toBeVisible();
+  });
+
   const watchThenReconnect = async (second: unknown) => {
     let calls = 0;
     mockSocket.connected = true;

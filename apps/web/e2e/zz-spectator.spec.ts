@@ -30,7 +30,36 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     }
     const spectator = await watcher.newPage();
     await spectator.goto(`/r/${code}`);
+    await spectator.getByLabel('Your name').fill('Viewer');
     await spectator.getByRole('button', { name: 'Watch' }).click();
+    await expect(page.getByText('1 spectator', { exact: true })).toBeVisible();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const summary = await page.getByText('1 spectator', { exact: true }).boundingBox();
+      const tableBox = await page.getByTestId('thirteen-table').boundingBox();
+      expect(summary!.y + summary!.height).toBeLessThanOrEqual(tableBox!.y);
+      expect(summary!.x).toBeGreaterThanOrEqual(0);
+      expect(summary!.x + summary!.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.getByText('1 spectator', { exact: true }).click();
+    await expect(page.getByText('Viewer', { exact: true })).toBeVisible();
+    const hostList = await page.getByRole('list', { name: 'Spectators' }).boundingBox();
+    expect(hostList!.x).toBeGreaterThanOrEqual(0);
+    expect(hostList!.x + hostList!.width).toBeLessThanOrEqual(320);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await spectator.getByText('1 spectator', { exact: true }).click();
+    const spectatorSummary = await spectator
+      .getByText('1 spectator', { exact: true })
+      .boundingBox();
+    const spectatorList = await spectator.getByRole('list', { name: 'Spectators' }).boundingBox();
+    expect(spectatorSummary!.x + spectatorSummary!.width).toBeCloseTo(
+      spectatorList!.x + spectatorList!.width,
+      0,
+    );
     await expect(spectator.getByText('Spectating')).toBeVisible();
     await expect(spectator.getByTestId('thirteen-table')).toBeVisible();
     await expect(spectator.getByRole('region', { name: "Alice's cards" })).toBeVisible();
@@ -72,10 +101,16 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     await seen('sort');
 
     await spectator.reload();
+    await expect(page.getByText('1 spectator', { exact: true })).toHaveCount(1);
+    if (!(await page.getByText('Viewer', { exact: true }).isVisible())) {
+      await page.getByText('1 spectator', { exact: true }).click();
+    }
+    await expect(page.getByText('Viewer', { exact: true })).toBeVisible();
     await expect(spectator.getByText('Spectating')).toBeVisible();
     await expect(spectator.getByTestId('thirteen-table')).toBeVisible();
     await expect(raised).toHaveCount(1);
     await spectator.getByRole('button', { name: 'Leave' }).click();
+    await expect(page.getByText('1 spectator', { exact: true })).toHaveCount(0);
     await expect(spectator).toHaveURL('/');
   } finally {
     await host.close();

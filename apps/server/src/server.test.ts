@@ -1695,6 +1695,94 @@ describe('spectators', () => {
     };
   };
 
+  it('broadcasts a private, distinct roster through reconnects and room changes', async () => {
+    const connect = await start();
+    const host = await connect();
+    const room = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    const otherHost = await connect();
+    const other = await emitAck<{ code: string }>(otherHost.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Bo',
+    });
+    const states: LobbyInfo[] = [];
+    host.socket.on('room:state', (state: LobbyInfo) => states.push(state));
+    const first = await connect();
+    const second = await connect();
+    const clientId = 'spectator-client-identity-12345';
+    await emitAck(first.socket, 'room:watch', { code: room.code, clientId });
+    await waitForCondition(() => states.at(-1)?.spectators?.[0] === 'Spectator 1');
+    const views = host.views.length;
+    await emitAck(second.socket, 'room:watch', { code: room.code, clientId });
+    await waitForCondition(() => states.length >= 2);
+    expect(states.at(-1)?.spectators).toEqual(['Spectator 1']);
+    expect(host.views).toHaveLength(views);
+    expect(JSON.stringify(states)).not.toContain(clientId);
+    expect(JSON.stringify(states)).not.toContain(first.socket.id);
+    await emitAck(first.socket, 'room:leave', {});
+    await waitForCondition(() => states.length >= 3);
+    expect(states.at(-1)?.spectators).toEqual(['Spectator 1']);
+    second.socket.close();
+    await waitForCondition(() => states.at(-1)?.spectators === undefined);
+    const back = await connect();
+    await emitAck(back.socket, 'room:watch', { code: room.code, clientId });
+    await waitForCondition(() => states.at(-1)?.spectators?.[0] === 'Spectator 1');
+    const named = await connect();
+    await emitAck(named.socket, 'room:watch', { code: room.code, name: '  Casey  ' });
+    await waitForCondition(() => states.at(-1)?.spectators?.includes('Casey') === true);
+    await emitAck(back.socket, 'room:watch', { code: other.code, clientId });
+    await waitForCondition(() => states.at(-1)?.spectators?.length === 1);
+    expect(states.at(-1)?.spectators).toEqual(['Casey']);
+  });
+
+  it('treats invalid names as anonymous and removes a viewer who takes a seat', async () => {
+    const connect = await start();
+    const host = await connect();
+    const room = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    const states: LobbyInfo[] = [];
+    host.socket.on('room:state', (state: LobbyInfo) => states.push(state));
+    const watcher = await connect();
+    await emitAck(watcher.socket, 'room:watch', { code: room.code, name: 'x'.repeat(25) });
+    await waitForCondition(() => states.at(-1)?.spectators?.[0] === 'Spectator 1');
+    await emitAck(watcher.socket, 'room:join', { code: room.code, name: 'Bo' });
+    await waitForCondition(() => states.at(-1)?.players.length === 2);
+    expect(states.at(-1)?.spectators).toBeUndefined();
+  });
+
+  it('keeps the live roster when a closed room code is reused before the sweep', async () => {
+    const connect = await start();
+    Object.defineProperty(servers.at(-1)!.manager, 'randomBytes', {
+      value: (n: number) => new Uint8Array(n),
+    });
+    const oldHost = await connect();
+    const oldRoom = await emitAck<{ code: string; playerId: string }>(
+      oldHost.socket,
+      'room:create',
+      {
+        gameId: 'challenge24',
+        name: 'Ann',
+      },
+    );
+    const oldWatcher = await connect();
+    await emitAck(oldWatcher.socket, 'room:watch', { code: oldRoom.code });
+    servers.at(-1)!.manager.leave(oldRoom.code, oldRoom.playerId);
+    const room = servers.at(-1)!.manager.createRoom('challenge24', 'Bo');
+    const host = await connect();
+    expect(room.code).toBe(oldRoom.code);
+    const watcher = await connect();
+    await emitAck(watcher.socket, 'room:watch', { code: room.code, name: 'Casey' });
+    const states: LobbyInfo[] = [];
+    host.socket.on('room:state', (state: LobbyInfo) => states.push(state));
+    await emitAck(host.socket, 'room:join', { code: room.code, name: 'Di' });
+    await waitForCondition(() => states.some((state) => state.players.length === 2));
+    expect(states.at(-1)?.spectators).toEqual(['Casey']);
+  });
+
   it('sees only public state and cannot act', async () => {
     const connect = await start();
     const host = await connect();
@@ -1718,11 +1806,13 @@ describe('spectators', () => {
     }
 
     const watcher = await connect();
+    const hostViewsBeforeWatch = host.views.length;
     expect(await emitAck(watcher.socket, 'room:watch', { code: created.code })).toEqual({
       ok: true,
       code: created.code,
     });
     await waitForCondition(() => watcher.views.length > 0);
+    expect(host.views).toHaveLength(hostViewsBeforeWatch);
 
     // Lead one card so there is a move for the watcher to receive.
     const turn = host.views[0]!.view.currentTurn!;

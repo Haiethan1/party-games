@@ -19,6 +19,7 @@ import { emitAck, formatServerError } from '../lib/socket.js';
 import {
   clearSeat,
   getClientId,
+  getWatchName,
   isWatching,
   loadSeat,
   loadSeats,
@@ -37,6 +38,27 @@ const CONNECT_TIMEOUT_MS = 8000;
 const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connection and try again.';
 const MAX_RECONNECT_RETRIES = 3;
 const RECONNECT_RETRY_BASE_MS = 1000;
+
+function SpectatorRoster({ names }: { names?: string[] | undefined }) {
+  if (!names?.length) return null;
+  return (
+    <details className="relative self-end whitespace-nowrap text-sm text-(--pg-text)">
+      <summary className="cursor-pointer rounded px-2 py-1 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)">
+        {names.length} {names.length === 1 ? 'spectator' : 'spectators'}
+      </summary>
+      <ul
+        aria-label="Spectators"
+        className="absolute right-0 z-30 min-w-40 max-w-64 rounded border border-(--pg-border) bg-(--pg-surface-1) p-2 whitespace-normal shadow-lg"
+      >
+        {names.map((name, index) => (
+          <li className="break-words" key={index}>
+            {name}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 /** Room route handling seat reconnect, join-by-link prompt, lobby, gameplay, and game-over. */
 export function RoomPage() {
@@ -159,6 +181,7 @@ export function RoomPage() {
           code: roomCode,
           password: window.location.hash.slice(1),
           clientId: getClientId(),
+          ...(getWatchName(roomCode) ? { name: getWatchName(roomCode) } : {}),
         });
         if (seq !== reconnectSeqRef.current) return;
         setReconnectingSeat(false);
@@ -498,17 +521,19 @@ export function RoomPage() {
   const handleWatch = async () => {
     setJoinError(null);
     setJoining(true);
+    const name = joinName.trim();
     const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
       code: roomCode,
       password: window.location.hash.slice(1),
       clientId: getClientId(),
+      ...(name ? { name } : {}),
     });
     setJoining(false);
     if (!ack.ok) {
       setJoinError(formatServerError(ack.error));
       return;
     }
-    setWatching(roomCode, true);
+    setWatching(roomCode, true, name);
     setSpectating(true);
     setNeedsJoinPrompt(false);
   };
@@ -630,7 +655,7 @@ export function RoomPage() {
     const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
     return (
       <div
-        className={`flex flex-wrap items-center justify-end gap-2 text-sm ${compact ? '' : 'p-2'}`}
+        className={`flex flex-wrap items-center justify-end gap-2 text-sm ${compact ? (room.spectators?.length ? 'ml-auto' : '') : 'p-2'}`}
       >
         {gone.length > 0 ? (
           <span role="status">
@@ -640,6 +665,7 @@ export function RoomPage() {
         <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
           {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
         </Button>
+        {compact && room.spectators?.length ? <SpectatorRoster names={room.spectators} /> : null}
       </div>
     );
   };
@@ -772,6 +798,9 @@ export function RoomPage() {
         ) : (
           <AppHeader compact />
         )}
+        {inRoom && !(isThirteenActive && !spectating) ? (
+          <SpectatorRoster names={roomState.spectators} />
+        ) : null}
 
         {resolvingSeat && !inRoom ? (
           <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">
@@ -793,7 +822,8 @@ export function RoomPage() {
                 Join Room
               </h1>
               <p className="mt-1 text-sm text-(--pg-text-muted)">
-                Enter your name to grab a seat in room {roomCode}.
+                Enter your name to grab a seat in room {roomCode}. For watching, a name is optional
+                and visible to players.
               </p>
             </div>
             <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
