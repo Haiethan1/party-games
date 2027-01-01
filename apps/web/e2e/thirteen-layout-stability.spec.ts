@@ -101,6 +101,9 @@ type ScreenState = (typeof SCREEN_STATES)[number] & {
   knockedOut?: boolean;
   finished?: boolean;
   passed?: string[];
+  pile?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
+  earlierPlays?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
+  playerNames?: Record<string, string>;
 };
 
 async function renderThirteenState(
@@ -185,7 +188,7 @@ async function renderThirteenState(
         turnLeftMs: s.turnLeftMs,
         players: [
           { id: 'p1', name: 'Alice', connected: true, isBot: false },
-          { id: 'p2', name: 'Bot 1', connected: true, isBot: true },
+          { id: 'p2', name: s.playerNames?.p2 ?? 'Bot 1', connected: true, isBot: true },
           { id: 'p3', name: 'Bot 2', connected: true, isBot: true },
           { id: 'p4', name: 'Christopher', connected: true, isBot: true },
         ],
@@ -212,6 +215,8 @@ async function renderThirteenState(
         rankings: null,
         transfers: s.transfers,
         history: [],
+        pile: s.pile ?? (s.lastPlay ? [s.lastPlay] : []),
+        earlierPlays: s.earlierPlays ?? [],
         pointDeltas: null,
         over: false,
       };
@@ -656,3 +661,202 @@ for (const viewport of [
     }
   });
 }
+
+test('open plays panel stays above the hand across its entire surface', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const cards = ['5S', '6C', '7D', '8H', '9S'];
+  const play = { player: 'p2', cards, comboKind: 'run' as const, length: cards.length };
+  await renderThirteenState(
+    page,
+    {
+      ...SCREEN_STATES[4]!,
+      playerNames: { p2: 'WWWWWWWWWWWWWWWWWWWWWWWW' },
+      lastPlay: play,
+      pile: [play],
+      earlierPlays: Array.from({ length: 13 }, () => play),
+    },
+    true,
+  );
+  const handCards = page.locator('[data-testid="card-hand-track"] button[data-card-id]');
+  await expect(handCards).toHaveCount(13);
+  await page.getByText('Plays', { exact: true }).click();
+  const panel = page.getByTestId('thirteen-pile-inspector');
+  await expect(panel).toBeVisible();
+  const result = await panel.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const cards = Array.from(
+      document.querySelectorAll('[data-testid="card-hand-track"] button[data-card-id]'),
+    ).slice(9);
+    const overlapsHand = cards.some((card) => {
+      const r = card.getBoundingClientRect();
+      return (
+        Math.min(rect.right, r.right) > Math.max(rect.left, r.left) &&
+        Math.min(rect.bottom, r.bottom) > Math.max(rect.top, r.top)
+      );
+    });
+    const misses: string[] = [];
+    const inCorner = (x: number, y: number) =>
+      (x < rect.left + 8 || x > rect.right - 8) && (y < rect.top + 8 || y > rect.bottom - 8);
+    for (let y = rect.top + 1; y < Math.min(rect.bottom, window.innerHeight); y += 2) {
+      for (let x = rect.left + 1; x < rect.right; x += 2) {
+        if (inCorner(x, y)) continue;
+        if (!el.contains(document.elementFromPoint(x, y))) misses.push(`${x},${y}`);
+      }
+      if (
+        !inCorner(rect.right - 1, y) &&
+        !el.contains(document.elementFromPoint(rect.right - 1, y))
+      )
+        misses.push(`right edge,${y}`);
+    }
+    return { overlapsHand, misses: misses.slice(0, 5) };
+  });
+  expect(result.overlapsHand).toBe(true);
+  expect(result.misses).toEqual([]);
+});
+
+test('keeps plays visible across a reset and honors throw origins and reduced motion', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const initial = SCREEN_STATES[1]!;
+  const opponent = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+  const own = { player: 'p1', cards: ['5S'], comboKind: 'single' as const, length: 1 };
+  await renderThirteenState(page, initial, true);
+  await renderThirteenState(
+    page,
+    { ...initial, version: 2, lastPlay: opponent, pile: [opponent] },
+    false,
+  );
+  const active = page.getByTestId('thirteen-last-play');
+  await expect(active.locator('.pg-animate-play-to-center')).toHaveCount(1);
+  expect(
+    await active.evaluate((el) => getComputedStyle(el).getPropertyValue('--pg-play-from-x')),
+  ).not.toBe('0px');
+  await renderThirteenState(
+    page,
+    { ...initial, version: 3, lastPlay: own, pile: [opponent, own] },
+    false,
+  );
+  await expect(
+    page.getByTestId('thirteen-older-plays').locator('[data-trick="current"]'),
+  ).toHaveCount(1);
+  expect(
+    parseFloat(
+      await active.evaluate((el) => getComputedStyle(el).getPropertyValue('--pg-play-from-y')),
+    ),
+  ).toBeGreaterThan(0);
+  const older = page.getByTestId('thirteen-older-plays');
+  const playsControl = page.getByText('Plays', { exact: true });
+  const overlaps = (
+    a: { x: number; y: number; width: number; height: number },
+    b: { x: number; y: number; width: number; height: number },
+  ) =>
+    Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) &&
+    Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);
+  const olderBox = (await older.boundingBox())!;
+  const playsBox = (await playsControl.boundingBox())!;
+  expect(overlaps(olderBox, (await page.getByTestId('thirteen-played-line').boundingBox())!)).toBe(
+    false,
+  );
+  for (const plate of await page.getByTestId('opponent-name').all()) {
+    const box = (await plate.boundingBox())!;
+    expect(overlaps(olderBox, box)).toBe(false);
+    expect(overlaps(playsBox, box)).toBe(false);
+  }
+  expect(
+    overlaps(playsBox, (await page.getByTestId('thirteen-turn-indicator').boundingBox())!),
+  ).toBe(false);
+  await page.getByText('Plays', { exact: true }).click();
+  await expect(page.getByText('Bot 1: 4 of spades')).toBeVisible();
+  const panel = page.getByTestId('thirteen-pile-inspector');
+  await expect(panel).toBeVisible();
+  const panelBox = (await panel.boundingBox())!;
+  expect(panelBox.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox.y).toBeGreaterThanOrEqual(0);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(320);
+  expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(800);
+  await renderThirteenState(
+    page,
+    { ...initial, version: 4, lastPlay: null, pile: [], earlierPlays: [opponent, own] },
+    false,
+  );
+  await expect(page.getByText('Earlier plays')).toBeVisible();
+  await expect(page.getByText('Bot 1: 4 of spades')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await renderThirteenState(
+    page,
+    { ...initial, version: 5, lastPlay: opponent, pile: [opponent], earlierPlays: [own] },
+    false,
+  );
+  const duration = await active
+    .locator('.pg-animate-play-to-center')
+    .first()
+    .evaluate((el) => getComputedStyle(el).animationDuration);
+  expect(parseFloat(duration)).toBeLessThan(0.01);
+});
+
+test('fits a long active play and trick-ending throw at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const initial = { ...SCREEN_STATES[1]!, isFirstPlayOfGame: false, currentTurn: 'p1' };
+  const older = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+  const cards = ['3H', '4H', '5H', '6D', '7H', '8H', '9H', '10D', 'JH', 'QH', 'KH', 'AD'];
+  const run = { player: 'p1', cards, comboKind: 'run' as const, length: cards.length };
+  await renderThirteenState(page, { ...initial, lastPlay: run, pile: [older, run] }, true);
+
+  const assertCardsFit = async (testId: string, checkExposure: boolean) => {
+    const row = page.getByTestId(testId);
+    await expect(row.locator('[data-card-id]')).toHaveCount(12);
+    const geometry = await row.evaluate((el) => {
+      const table = document
+        .querySelector('[data-testid="thirteen-table"]')!
+        .getBoundingClientRect();
+      const cards = Array.from(el.querySelectorAll('[data-card-id]'), (card) => {
+        const rect = card.getBoundingClientRect();
+        return { left: rect.left, right: rect.right };
+      });
+      return { left: table.left, right: table.right, cards };
+    });
+    for (const [index, card] of geometry.cards.entries()) {
+      expect(card.left).toBeGreaterThanOrEqual(geometry.left - 0.5);
+      expect(card.right).toBeLessThanOrEqual(geometry.right + 0.5);
+      if (checkExposure && index > 0) {
+        expect(card.left - geometry.cards[index - 1]!.left).toBeGreaterThanOrEqual(20);
+      }
+    }
+  };
+
+  await page
+    .getByTestId('thirteen-last-play')
+    .locator('[data-card-id]')
+    .evaluateAll((nodes) => {
+      for (const node of nodes) for (const animation of node.getAnimations()) animation.finish();
+    });
+  await assertCardsFit('thirteen-last-play', true);
+
+  await page.addStyleTag({
+    content: '[data-testid="thirteen-ending-throw"] * { animation-play-state: paused !important; }',
+  });
+  await renderThirteenState(
+    page,
+    {
+      ...initial,
+      version: 2,
+      lastPlay: null,
+      pile: [],
+      earlierPlays: [older, run],
+      finished: true,
+    },
+    false,
+  );
+  const throwCards = page.getByTestId('thirteen-ending-throw').locator('[data-card-id]');
+  await expect(throwCards).toHaveCount(12);
+  await throwCards.evaluateAll((nodes) => {
+    for (const node of nodes)
+      for (const animation of node.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 259;
+      }
+  });
+  await assertCardsFit('thirteen-ending-throw', false);
+});

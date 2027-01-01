@@ -83,7 +83,7 @@ export function CardTable({
         </div>
       ) : null}
 
-      <div className="flex w-full min-w-0 flex-col items-center justify-center md:relative md:z-10 md:col-start-2 md:col-end-3 md:row-start-2">
+      <div className="flex w-full min-w-0 flex-col items-center justify-center md:relative md:z-10 md:has-[details[open]]:z-20 md:col-start-2 md:col-end-3 md:row-start-2">
         {center}
       </div>
 

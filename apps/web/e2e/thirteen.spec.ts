@@ -182,6 +182,8 @@ test('selected cards can be dragged between rows with touch at phone width', asy
       rankings: null,
       transfers: [],
       history: [],
+      pile: [],
+      earlierPlays: [],
       pointDeltas: null,
       over: false,
     };

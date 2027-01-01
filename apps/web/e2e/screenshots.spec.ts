@@ -27,6 +27,8 @@ const thirteen: ThirteenView = {
   rankings: null,
   transfers: [],
   history: [],
+  pile: [{ player: 'p3', cards: ['4S'], comboKind: 'single', length: 1 }],
+  earlierPlays: [],
   pointDeltas: null,
   over: false,
 };
@@ -48,6 +50,7 @@ const gameOver: ThirteenView = {
   currentTurn: null,
   trickLeader: null,
   lastPlay: { player: 'p3', cards: ['AS'], comboKind: 'single', length: 1 },
+  pile: [{ player: 'p3', cards: ['AS'], comboKind: 'single', length: 1 }],
   passed: [],
   finishedOrder: ['p1', 'p2', 'p3', 'p4'],
   rankings: ['p1', 'p2', 'p3', 'p4'],

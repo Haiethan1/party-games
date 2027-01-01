@@ -125,6 +125,10 @@ export interface ThirteenView {
   readonly currentTurn: PlayerId | null;
   readonly trickLeader: PlayerId | null;
   readonly lastPlay: PlayRecord | null;
+  /** The plays of the trick still on the table, oldest first; empty when the next player leads. */
+  readonly pile: PlayRecord[];
+  /** This hand's plays from finished tricks, oldest first. Every card in both was played face up. */
+  readonly earlierPlays: PlayRecord[];
   readonly passed: PlayerId[];
   readonly finishedOrder: PlayerId[];
   readonly knockedOut: PlayerId[];
@@ -883,6 +887,15 @@ export const thirteen: GamePlugin<
 
     const hand = state.players.includes(player) ? [...(state.hands[player] ?? [])] : [];
 
+    // Copied field by field: history entries also carry chop and transfer details.
+    const plays = state.history.flatMap((e) =>
+      e.type === 'play'
+        ? [{ player: e.player, cards: [...e.cards], comboKind: e.comboKind, length: e.length }]
+        : [],
+    );
+    // Not slice(-trickPlayCount): a count of 0 would take every play.
+    const trickStart = plays.length - state.trickPlayCount;
+
     return {
       players: [...state.players],
       hand,
@@ -890,6 +903,8 @@ export const thirteen: GamePlugin<
       currentTurn: state.currentTurn,
       trickLeader: state.trickLeader,
       lastPlay: state.lastPlay ? { ...state.lastPlay, cards: [...state.lastPlay.cards] } : null,
+      pile: plays.slice(trickStart),
+      earlierPlays: plays.slice(0, trickStart),
       passed: Object.keys(state.passedAtPlayCount),
       finishedOrder: [...state.finishedOrder],
       knockedOut: [...state.knockedOut],

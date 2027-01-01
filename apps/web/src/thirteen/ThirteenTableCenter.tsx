@@ -2,11 +2,23 @@ import type { CSSProperties, RefObject } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
 import { Badge, Card, FullName, type PlayingCard } from '@party-games/ui-kit';
-import { formatComboName } from './logic.js';
+import { OlderPlays, PileInspector } from './ThirteenPile.js';
+import { formatComboName, toPlayingCards } from './logic.js';
 
 const LAST_PLAY_CARD_WIDTH = 50;
 
+function playStep(count: number, width: number): number {
+  if (count <= 1) return LAST_PLAY_CARD_WIDTH;
+  const desired = count <= 5 ? 56 : count <= 7 ? 36 : 26;
+  return Math.min(
+    desired,
+    Math.floor((Math.max(LAST_PLAY_CARD_WIDTH, width) - LAST_PLAY_CARD_WIDTH) / (count - 1)),
+  );
+}
+
 export function ThirteenTableCenter({
+  endingPlay,
+  clearEndingPlay,
   tableRef,
   playRef,
   view,
@@ -22,6 +34,8 @@ export function ThirteenTableCenter({
   latestTransfer,
   playerMap,
 }: {
+  endingPlay: ThirteenView['lastPlay'];
+  clearEndingPlay: () => void;
   tableRef: RefObject<HTMLDivElement | null>;
   playRef: RefObject<HTMLDivElement | null>;
   view: ThirteenView;
@@ -55,14 +69,11 @@ export function ThirteenTableCenter({
   }
 
   const lastPlayCount = lastPlayCards.length;
-  const usableLastPlayWidth = Math.max(LAST_PLAY_CARD_WIDTH, tableWidth ?? 292);
-  const desiredLastPlayStep = lastPlayCount <= 5 ? 56 : lastPlayCount <= 7 ? 36 : 26;
-  const maxLastPlayStep =
-    lastPlayCount <= 1
-      ? LAST_PLAY_CARD_WIDTH
-      : Math.floor((usableLastPlayWidth - LAST_PLAY_CARD_WIDTH) / (lastPlayCount - 1));
-  const lastPlayStep =
-    lastPlayCount <= 1 ? LAST_PLAY_CARD_WIDTH : Math.min(desiredLastPlayStep, maxLastPlayStep);
+  const hasOlderPlays = view.earlierPlays.length > 0 || view.pile.length > 1;
+  const reserve = hasOlderPlays ? (lastPlayCount >= 8 ? 16 : 48) : 0;
+  const usableLastPlayWidth = (tableWidth ?? 292) - reserve;
+  const lastPlayStep = playStep(lastPlayCount, usableLastPlayWidth);
+  const endingPlayStep = playStep(endingPlay?.cards.length ?? 0, tableWidth ?? 292);
 
   return (
     <div
@@ -70,8 +81,11 @@ export function ThirteenTableCenter({
       data-testid="thirteen-table"
       className="flex w-full min-w-0 flex-col items-center gap-1.5 text-center"
     >
-      <div className="flex min-h-[100px] w-full min-w-0 flex-col items-center justify-center gap-0.5">
-        <div className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm">
+      <div className="relative flex min-h-[100px] w-full min-w-0 flex-col items-center justify-center gap-0.5">
+        <div
+          data-testid="thirteen-played-line"
+          className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm"
+        >
           {view.lastPlay ? (
             <>
               <FullName
@@ -90,40 +104,74 @@ export function ThirteenTableCenter({
           ) : null}
         </div>
 
-        {view.lastPlay ? (
-          <div
-            ref={playRef}
-            data-testid="thirteen-last-play"
-            className="flex h-[80px] w-full min-w-0 items-center justify-center py-1"
-          >
-            {lastPlayCards.map((card, index) => (
-              <Card
-                key={`${lastPlayKey}-${card.id}`}
-                card={card}
-                size="sm"
-                interactive={false}
-                className="pg-animate-play-to-center"
-                style={
-                  {
+        <div ref={playRef} className="relative h-[80px] w-full min-w-0">
+          <OlderPlays
+            view={view}
+            reserve={reserve}
+            endingPlay={endingPlay}
+            activeWidth={
+              view.lastPlay
+                ? LAST_PLAY_CARD_WIDTH + Math.max(0, lastPlayCount - 1) * lastPlayStep
+                : 0
+            }
+          />
+          {view.lastPlay ? (
+            <div
+              data-testid="thirteen-last-play"
+              className="relative flex h-[80px] w-full min-w-0 items-center justify-center py-1"
+              style={{ paddingLeft: reserve }}
+            >
+              {lastPlayCards.map((card, index) => (
+                <Card
+                  key={`${lastPlayKey}-${card.id}`}
+                  card={card}
+                  size="sm"
+                  interactive={false}
+                  className="pg-animate-play-to-center"
+                  style={
+                    {
+                      zIndex: index + 1,
+                      marginLeft:
+                        index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
+                      animationDelay: `${Math.min(index, 6) * 24}ms`,
+                    } as CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              data-testid="thirteen-last-play"
+              className={`relative mx-auto flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 px-4 py-2 ${view.earlierPlays.length ? '' : 'bg-(--pg-success-inset)/55'}`}
+            >
+              <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
+                Lead any combo
+              </p>
+            </div>
+          )}
+          {!view.lastPlay && endingPlay ? (
+            <div
+              data-testid="thirteen-ending-throw"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[80px] items-center justify-center"
+              onAnimationEnd={clearEndingPlay}
+            >
+              {toPlayingCards(endingPlay.cards).map((card, index) => (
+                <Card
+                  key={card.id}
+                  card={card}
+                  size="sm"
+                  interactive={false}
+                  className="pg-animate-play-to-center"
+                  style={{
                     zIndex: index + 1,
-                    marginLeft:
-                      index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
-                    animationDelay: `${Math.min(index, 6) * 24}ms`,
-                  } as CSSProperties
-                }
-              />
-            ))}
-          </div>
-        ) : (
-          <div
-            data-testid="thirteen-last-play"
-            className="flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 bg-(--pg-success-inset)/55 px-4 py-2"
-          >
-            <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
-              Lead any combo
-            </p>
-          </div>
-        )}
+                    marginLeft: index ? endingPlayStep - LAST_PLAY_CARD_WIDTH : undefined,
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <p
@@ -137,37 +185,40 @@ export function ThirteenTableCenter({
         {turnPrompt}
       </p>
 
-      <div className="flex h-[44px] w-full items-center justify-center">
-        {errorReason ? (
-          <p
-            role="alert"
-            data-testid="thirteen-action-error"
-            className="max-h-full overflow-y-auto break-words rounded-[10px] bg-(--pg-danger-inset)/85 px-3 py-0.5 text-xs font-medium text-(--pg-danger-text)"
-          >
-            {errorReason}
-          </p>
-        ) : selfKnockedOut ? (
-          <p
-            role="status"
-            data-testid="thirteen-self-status"
-            className="rounded-[12px] border border-(--pg-danger)/55 bg-(--pg-danger-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-danger-text-pale)"
-          >
-            Knocked out — you did not play a card before 1st place finished
-          </p>
-        ) : selfRank !== undefined ? (
-          <p
-            role="status"
-            data-testid="thirteen-self-status"
-            className="rounded-[12px] border border-(--pg-success)/55 bg-(--pg-success-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-success-text)"
-          >
-            You finished #{selfRank}! Waiting for remaining players...
-          </p>
-        ) : latestTransfer ? (
-          <FullName
-            className="max-w-full rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)"
-            name={`Breaker bonus: ${playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +${latestTransfer.amount} pts from ${playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}`}
-          />
-        ) : null}
+      <div className="relative z-50 flex h-[44px] w-full items-center">
+        <PileInspector view={view} playerMap={playerMap} />
+        <div className="flex h-full min-w-0 flex-1 items-center justify-center">
+          {errorReason ? (
+            <p
+              role="alert"
+              data-testid="thirteen-action-error"
+              className="max-h-full overflow-y-auto break-words rounded-[10px] bg-(--pg-danger-inset)/85 px-3 py-0.5 text-xs font-medium text-(--pg-danger-text)"
+            >
+              {errorReason}
+            </p>
+          ) : selfKnockedOut ? (
+            <p
+              role="status"
+              data-testid="thirteen-self-status"
+              className="rounded-[12px] border border-(--pg-danger)/55 bg-(--pg-danger-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-danger-text-pale)"
+            >
+              Knocked out — you did not play a card before 1st place finished
+            </p>
+          ) : selfRank !== undefined ? (
+            <p
+              role="status"
+              data-testid="thirteen-self-status"
+              className="rounded-[12px] border border-(--pg-success)/55 bg-(--pg-success-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-success-text)"
+            >
+              You finished #{selfRank}! Waiting for remaining players...
+            </p>
+          ) : latestTransfer ? (
+            <FullName
+              className="max-w-full rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)"
+              name={`Breaker bonus: ${playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +${latestTransfer.amount} pts from ${playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}`}
+            />
+          ) : null}
+        </div>
       </div>
     </div>
   );

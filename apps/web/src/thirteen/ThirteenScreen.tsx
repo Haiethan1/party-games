@@ -60,6 +60,24 @@ export function ThirteenScreen({
   const tableRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const playRef = useRef<HTMLDivElement>(null);
+  const previousView = useRef(view);
+  const [endingPlay, setEndingPlay] = useState<ThirteenView['lastPlay']>(null);
+  useLayoutEffect(() => {
+    const previous = previousView.current;
+    if (previous === view) return;
+    previousView.current = view;
+    const actor = previous.currentTurn;
+    const latest = view.earlierPlays.at(-1);
+    if (
+      !view.lastPlay &&
+      actor &&
+      latest?.player === actor &&
+      (previous.handCounts[actor] ?? 0) > (view.handCounts[actor] ?? 0) &&
+      view.earlierPlays.length > previous.earlierPlays.length
+    ) {
+      setEndingPlay(latest);
+    } else if (view.lastPlay) setEndingPlay(null);
+  }, [view]);
   const [tableWidth, setTableWidth] = useState<number | null>(null);
   const [handCards, setHandCards] = useState<PlayingCard[]>(() =>
     reconcileHandOrder([], view.hand),
@@ -221,12 +239,13 @@ export function ThirteenScreen({
   useLayoutEffect(() => {
     const center = playRef.current;
     const screen = screenRef.current;
-    if (!center || !screen || !view.lastPlay) return;
+    const animatedPlay = view.lastPlay ?? endingPlay;
+    if (!center || !screen || !animatedPlay) return;
     const origin =
-      view.lastPlay.player === anchorId
+      animatedPlay.player === anchorId
         ? screen.querySelector<HTMLElement>('[data-hand-origin]')
         : Array.from(screen.querySelectorAll<HTMLElement>('[data-player-id]')).find(
-            (seat) => seat.dataset.playerId === view.lastPlay?.player,
+            (seat) => seat.dataset.playerId === animatedPlay.player,
           );
     if (!origin) return;
     const from = origin.getBoundingClientRect();
@@ -239,7 +258,7 @@ export function ThirteenScreen({
       '--pg-play-from-y',
       `${from.top + from.height / 2 - to.top - to.height / 2}px`,
     );
-  }, [anchorId, lastPlayKey, isDesktop]);
+  }, [anchorId, lastPlayKey, isDesktop, endingPlay]);
   const stagedCards = useMemo(() => toPlayingCards(staging.cardIds), [staging.cardIds]);
 
   const currentTurnName = view.currentTurn
@@ -455,6 +474,8 @@ export function ThirteenScreen({
         rightSeat={rightSeat}
         center={
           <ThirteenTableCenter
+            endingPlay={endingPlay}
+            clearEndingPlay={() => setEndingPlay(null)}
             tableRef={tableRef}
             playRef={playRef}
             view={view}

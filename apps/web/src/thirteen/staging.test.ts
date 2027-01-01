@@ -27,9 +27,17 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     rankings: null,
     transfers: [],
     history: [],
+    earlierPlays: [],
     pointDeltas: null,
     over: false,
     ...overrides,
+    pile:
+      overrides.pile ??
+      (overrides.lastPlay === undefined
+        ? [{ player: 'p2', cards: ['5S', '5C'], comboKind: 'pair', length: 2 }]
+        : overrides.lastPlay
+          ? [overrides.lastPlay]
+          : []),
   };
 }
 
