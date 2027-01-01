@@ -22,3 +22,5 @@ A failing fuzz game number is saved to `regressions/<plugin>.json` and replayed 
 4. `pnpm e2e`
 
 Exit codes: `0` (`PASS`), `1` (`FAIL`), `2` (`INCOMPLETE`, e.g. port `3101` or `4173` already in use, Playwright Chromium missing, spawn error, or signal). `pnpm mutate` and `pnpm smoke` remain separate manual commands.
+
+`pnpm metrics` reports CI, flake, mutation, and post-release bug metrics; see [Verification metrics](../../docs/VERIFICATION.md#verification-metrics).
