@@ -106,6 +106,15 @@ export interface LobbyPlayerInfo {
   score?: number;
 }
 
+export interface NextSeat {
+  name: string;
+  avatar?: Avatar | undefined;
+  connected: boolean;
+  isBot: boolean;
+  /** The current seat's id; absent for someone coming from the queue. */
+  id?: PlayerId;
+}
+
 export interface LobbyInfo {
   code: string;
   gameId: string;
@@ -123,6 +132,8 @@ export interface LobbyInfo {
   players: LobbyPlayerInfo[];
   waiting?: LobbyPlayerInfo[];
   queue?: { id: string; name: string; avatar?: Avatar | undefined }[];
+  /** Who Play again would seat, in order; only once a game is over. */
+  nextSeats?: NextSeat[];
   spectators?: string[];
 }
 
@@ -699,6 +710,31 @@ export class RoomManager {
         (player) => player.id === playerId && player.seatToken === seatToken && !player.left,
       )
     );
+  }
+
+  /** Mirrors reopenLobby without changing the room: step-downs, leavers, waiters, then the queue. */
+  private nextSeats(room: InternalRoom): NextSeat[] {
+    const stepDowns = this.hasHumanAfterStepDown(room);
+    const table = [
+      ...room.players.filter((p) => !p.left && !(stepDowns && p.steppingDown)),
+      ...room.waiting,
+    ].map(({ id, name, avatar, connected, isBot }) => ({
+      id,
+      name,
+      ...(avatar ? { avatar } : {}),
+      connected,
+      isBot,
+    }));
+    const queued = room.queue
+      .filter((e) => e.clientId === undefined || !room.removedClientIds.has(e.clientId))
+      .slice(0, Math.max(0, room.plugin.maxPlayers - table.length))
+      .map(({ name, avatar }) => ({
+        name,
+        ...(avatar ? { avatar } : {}),
+        connected: true,
+        isBot: false,
+      }));
+    return [...table, ...queued];
   }
 
   private admitQueue(room: InternalRoom): void {
@@ -1374,6 +1410,7 @@ export class RoomManager {
             })),
           }
         : {}),
+      ...(room.started && room.settled ? { nextSeats: this.nextSeats(room) } : {}),
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,

@@ -367,6 +367,13 @@ describe('knock-out, 2-penalty, and breaker-on-2 payouts', () => {
     const deltas = thirteen.settle(state);
     expect(deltas).toEqual({ p1: 12, p2: -2, p3: -5, p4: -5 });
     expect(thirteen.viewFor(state, 'p1').pointDeltas).toEqual(deltas);
+    expect(thirteen.viewFor(state, 'p1').payments).toEqual([
+      { from: 'p2', to: 'p1', amount: 2, reason: 'knockout' },
+      { from: 'p3', to: 'p1', amount: 2, reason: 'knockout' },
+      { from: 'p4', to: 'p1', amount: 2, reason: 'knockout' },
+      { from: 'p3', to: 'p1', amount: 3, reason: 'twos' },
+      { from: 'p4', to: 'p1', amount: 3, reason: 'twos' },
+    ]);
   });
 
   it('continues play for 2nd/3rd when 1 player is knocked out', () => {
@@ -659,6 +666,7 @@ describe('system actions & view security', () => {
       expect(view.hand).toEqual(state.hands[p]);
       expect(thirteen.secretsOf(state, p)).toEqual(state.hands[p]);
       expect(view.pointDeltas).toEqual(state.over ? thirteen.settle(state) : null);
+      expect(view.payments).toEqual([]);
 
       for (const other of PLAYERS) {
         if (other === p) continue;
@@ -716,6 +724,14 @@ describe('settle zero-sum property across random full games', () => {
         return acc + (val ?? 0);
       }, 0);
       expect(sum).toBe(0);
+
+      const net: Record<PlayerId, number> = { p1: 0, p2: 0, p3: 0, p4: 0 };
+      for (const { from, to, amount } of thirteen.viewFor(state, 'p1').payments) {
+        expect(amount).toBeGreaterThan(0);
+        net[from]! -= amount;
+        net[to]! += amount;
+      }
+      expect(net).toEqual(deltas);
     }
   });
 });
