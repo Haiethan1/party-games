@@ -52,6 +52,7 @@ export function RoomPage() {
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
   const [gameView, setGameView] = useState<GameViewPayload | null>(null);
   const [handMotions, setHandMotions] = useState<Record<string, HandMotion & { seq: number }>>({});
+  const lastHandMotion = useRef<Pick<HandMotion, 'count' | 'raised'> | null>(null);
   const motionSeq = useRef(0);
   const [bumpedPlayerId, setBumpedPlayerId] = useState<string | null>(null);
 
@@ -208,6 +209,7 @@ export function RoomPage() {
       setResolvingSeat(false);
 
       if (ack.ok) {
+        if (lastHandMotion.current) socket.emit('hand:motion', lastHandMotion.current);
         setPlayerId(ack.playerId);
         setNeedsJoinPrompt(false);
         setJoinError(null);
@@ -257,6 +259,7 @@ export function RoomPage() {
     setRoomState(null);
     setGameView(null);
     setHandMotions({});
+    lastHandMotion.current = null;
     setPlayerId(null);
     setSpectating(false);
     resolvingSeatRef.current = true;
@@ -280,6 +283,7 @@ export function RoomPage() {
       if (!info.started) {
         setGameView(null);
         setHandMotions({});
+        lastHandMotion.current = null;
         prevViewRef.current = null;
         setAnnouncement('');
         lastWinnerToastRef.current = null;
@@ -295,7 +299,10 @@ export function RoomPage() {
     const onGameView = (payload: GameViewPayload) => {
       const game = getGameForView(payload.view);
       const previous = prevViewRef.current;
-      if (previous?.over && !payload.view.over) setHandMotions({});
+      if (previous?.over && !payload.view.over) {
+        setHandMotions({});
+        lastHandMotion.current = null;
+      }
       const names = new Map((roomStateRef.current?.players ?? []).map((p) => [p.id, p.name]));
       const effects = game.room.update(
         previous && game.room.isView(previous) ? previous : null,
@@ -660,7 +667,10 @@ export function RoomPage() {
         view={payload.view}
         version={payload.version}
         handMotions={handMotions}
-        onHandMotion={(motion) => socket.emit('hand:motion', motion)}
+        onHandMotion={(motion) => {
+          lastHandMotion.current = { count: motion.count, raised: motion.raised };
+          socket.emit('hand:motion', motion);
+        }}
         bumpedPlayerId={bumpedPlayerId}
         onAction={submitGameAction}
         onPlayAgain={() => void handlePlayAgain()}
