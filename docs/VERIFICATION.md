@@ -51,7 +51,8 @@ After an intended UI change, push and let e2e fail, then run `gh run download <r
 
 - **Human judgment calls:** game-rule scenarios (`games/*/scenarios/`), protected paths (`.github/protected-paths.txt`), UI feel, plugin-contract changes, and new dependencies.
 - **Fuzz regressions:** `packages/verify/src/regressions.ts` saves failing `FUZZ_GAMES` game numbers to `packages/verify/regressions/<plugin>.json` (created on first failure) for permanent replay.
-- **Not built:** `docs/LESSONS.md` learning loop, accessibility checks in `verify:full`, CI mutation testing, and CI coverage-drop gating.
+- **Lessons:** See [LESSONS.md](LESSONS.md) for lessons and the promotion rule.
+- **Not built:** accessibility checks in `verify:full`, CI mutation testing, and CI coverage-drop gating.
 
 ## Rollout status
 
@@ -59,5 +60,5 @@ After an intended UI change, push and let e2e fail, then run `gh run download <r
 | ---- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | V0   | Done (local & CI) | `verify:fast`, `AGENTS.md` rules, Stop + format-only PostToolUse hooks, local `verify:full` script; CI runs `pnpm verify` + `e2e`, not `verify:full` |
 | V1   | Partial           | `CODEOWNERS` + `needs-human` labeler done (label-only); `REVIEW.md` rubric done; automated CI reviewer **not built**                                 |
-| V2   | Partial           | `regressions.ts` replay helper done; `docs/LESSONS.md` loop **not built**                                                                            |
+| V2   | Partial           | `regressions.ts` replay helper done; `docs/LESSONS.md` and its promotion rule exist                                                                  |
 | V3   | Partial           | `canary.test.ts` and CI screenshot comparison done; `pnpm mutate` works locally; CI mutation, a11y checks, and coverage gate **not built**           |
