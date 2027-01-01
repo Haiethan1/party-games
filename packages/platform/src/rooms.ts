@@ -139,6 +139,13 @@ export interface JoinRoomResult {
   seatToken: string;
 }
 
+/** What someone holding the invite may learn before taking a seat or watching. */
+export interface RoomPeek {
+  gameId: string;
+  started: boolean;
+  full: boolean;
+}
+
 export interface ReconnectResult {
   code: string;
   playerId: PlayerId;
@@ -368,6 +375,12 @@ export class RoomManager {
     return room;
   }
 
+  /** Seats held for the next game; the queue counts too, except while admitting from it. */
+  private isFull(room: InternalRoom, admission = false): boolean {
+    const held = room.players.filter((p) => !p.left).length + room.waiting.length;
+    return held + (admission ? 0 : room.queue.length) >= room.plugin.maxPlayers;
+  }
+
   private addPlayerToRoom(
     room: InternalRoom,
     name: string,
@@ -386,7 +399,7 @@ export class RoomManager {
     ) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
-    if (occupied.length + (admission ? 0 : room.queue.length) >= room.plugin.maxPlayers) {
+    if (this.isFull(room, admission)) {
       throw new RoomError('room-full', `Room '${room.code}' is full`);
     }
 
@@ -586,6 +599,13 @@ export class RoomManager {
       throw new RoomError('removed', 'You were removed from this room');
     }
     return room;
+  }
+
+  /** Read-only, behind the same checks as watching. */
+  peek(code: string, password?: string, source = 'local', clientId?: string): RoomPeek {
+    this.watch(code, password, source, clientId);
+    const room = this.getRoom(code);
+    return { gameId: room.gameId, started: room.started, full: this.isFull(room) };
   }
 
   enqueue(watched: SpectatedRoom, name: string, clientId?: string, avatar?: unknown): string {
