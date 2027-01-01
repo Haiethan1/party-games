@@ -72,6 +72,7 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     history: [],
     earlierPlays: [],
     pointDeltas: null,
+    payments: [],
     over: false,
     ...overrides,
     pile:
@@ -691,11 +692,14 @@ describe('ThirteenScreen', () => {
       />,
     );
     const scoreboard = screen.getByTestId('scoreboard');
-    expect(scoreboard).toHaveTextContent('Rankings and point stacks');
+    expect(scoreboard).toHaveTextContent('Rankings');
+    expect(scoreboard).not.toHaveTextContent(/point stacks/i);
+    expect(scoreboard).toHaveTextContent('This hand');
+    expect(scoreboard).toHaveTextContent('Room total');
     const first = scoreboard.querySelector('li');
     expect(first).toHaveTextContent('Alice');
-    expect(first).toHaveTextContent('+2');
-    expect(first).toHaveTextContent('5');
+    expect(first).toHaveTextContent('This hand: +2');
+    expect(first).toHaveTextContent('Room total: 5');
   });
 
   it('renders 3 opponent Seats, empty table message, Hand sort, Play disabled reason, and submits legal play', async () => {
@@ -1467,6 +1471,175 @@ describe('ThirteenScreen', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
+  });
+
+  it('renders a collapsed payment breakdown with plain reasons and conditional knock-out and chop notes', () => {
+    const { rerender } = render(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          rankings: ['p1', 'p2', 'p3', 'p4'],
+          pointDeltas: { p1: 9, p2: 0, p3: -1, p4: -8 },
+          payments: [
+            { from: 'p4', to: 'p1', amount: 6, reason: 'knockout' },
+            { from: 'p4', to: 'p1', amount: 2, reason: 'twos' },
+            { from: 'p3', to: 'p2', amount: 1, reason: 'place' },
+            { from: 'p2', to: 'p1', amount: 1, reason: 'chop' },
+          ],
+          knockedOut: ['p4'],
+          over: true,
+        })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId('thirteen-payment-breakdown');
+    const details = panel.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    const summary = details!.querySelector('summary')!;
+    expect(summary).toHaveTextContent('How the points were counted');
+    expect(summary.className).toContain('min-h-11');
+    expect(summary.className).toContain('focus-visible:outline-2');
+    fireEvent.click(summary);
+    expect(details).toHaveAttribute('open');
+
+    expect(panel).toHaveTextContent('Dan gave 6 pts to Alice');
+    expect(panel).toHaveTextContent('knock-out');
+    expect(panel).toHaveTextContent('Dan gave 2 pts to Alice');
+    expect(panel).toHaveTextContent('2s still held');
+    expect(panel).toHaveTextContent('Cara gave 1 pt to Bob');
+    expect(panel).toHaveTextContent('finishing places');
+    expect(panel).toHaveTextContent('Bob gave 1 pt to Alice');
+    expect(panel).toHaveTextContent('chop');
+    expect(panel).toHaveTextContent(/not played a card when .* went out is knocked out/i);
+    expect(panel).toHaveTextContent(/Beating 2s with a chop moves points/i);
+    expect(panel).toHaveTextContent(/later chop on top/i);
+    expect(panel.textContent).not.toMatch(/[$€£¥]|\b(pot|ante|debt|owes)\b|pay\b.*\bback/i);
+
+    rerender(
+      <ThirteenGameOver
+        room={ROOM}
+        playerId="p1"
+        view={makeView({
+          instantWins: { p2: 'six_pairs' },
+          rankings: ['p2', 'p1', 'p3', 'p4'],
+          pointDeltas: { p1: -3, p2: 9, p3: -3, p4: -3 },
+          payments: [
+            { from: 'p1', to: 'p2', amount: 3, reason: 'instant-win' },
+            { from: 'p3', to: 'p2', amount: 3, reason: 'instant-win' },
+            { from: 'p4', to: 'p2', amount: 3, reason: 'instant-win' },
+          ],
+          over: true,
+        })}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const iwPanel = screen.getByTestId('thirteen-payment-breakdown');
+    expect(iwPanel).toHaveTextContent('Alice gave 3 pts to Bob');
+    expect(iwPanel).toHaveTextContent('instant win');
+    expect(iwPanel).not.toHaveTextContent(/knocked out/i);
+    expect(iwPanel).not.toHaveTextContent(/Beating 2s with a chop/i);
+    expect(iwPanel.textContent).not.toMatch(/[$€£¥]|\b(pot|ante|debt|owes)\b|pay\b.*\bback/i);
+  });
+
+  it('omits Next deal without room.nextSeats and shows statuses, open seat, leavers, and waiting text with nextSeats', () => {
+    const view = makeView({
+      rankings: ['p1', 'p2', 'p3', 'p4'],
+      pointDeltas: { p1: 3, p2: 1, p3: -1, p4: -3 },
+      over: true,
+    });
+
+    const { rerender } = render(
+      <ThirteenGameOver room={ROOM} playerId="p1" view={view} onBackToHub={vi.fn()} />,
+    );
+    expect(screen.queryByTestId('thirteen-next-deal')).toBeNull();
+
+    const roomWithNext: LobbyInfo = {
+      ...ROOM,
+      players: [
+        { id: 'p1', name: 'Alice', avatar: '🦊', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: true },
+        { id: 'p3', name: 'Cara', connected: false, isBot: false },
+        { id: 'p4', name: 'Dan', connected: true, isBot: false, steppingDown: true },
+        { id: 'p5', name: 'Eve', connected: false, isBot: false },
+      ],
+      nextSeats: [
+        { id: 'p1', name: 'Alice', avatar: '🦊', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: true },
+        { id: 'p3', name: 'Cara', connected: false, isBot: false },
+        { name: 'Sam', avatar: '🐼', connected: true, isBot: false },
+      ],
+    };
+
+    rerender(
+      <ThirteenGameOver
+        room={roomWithNext}
+        playerId="p1"
+        view={view}
+        onPlayAgain={vi.fn()}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const nextDeal = screen.getByTestId('thirteen-next-deal');
+    expect(nextDeal).toHaveTextContent('Next deal');
+    expect(nextDeal).toHaveTextContent('ABCD');
+    expect(nextDeal).toHaveTextContent('3 of 4 seats ready');
+
+    const seatItems = Array.from(nextDeal.querySelectorAll('ol li'));
+    expect(seatItems).toHaveLength(4);
+    expect(seatItems[0]).toHaveTextContent('Alice');
+    expect(seatItems[0]).toHaveTextContent('🦊');
+    expect(seatItems[0]).toHaveTextContent('(you)');
+    expect(seatItems[0]).toHaveTextContent('Ready');
+    expect(seatItems[1]).toHaveTextContent('Bob');
+    expect(seatItems[1]).toHaveTextContent('Bot');
+    expect(seatItems[2]).toHaveTextContent('Cara');
+    expect(seatItems[2]).toHaveTextContent('Away');
+    expect(seatItems[2]).toHaveTextContent(/seat kept/i);
+    expect(seatItems[3]).toHaveTextContent('Sam');
+    expect(seatItems[3]).toHaveTextContent('🐼');
+    expect(seatItems[3]).toHaveTextContent('Joining from queue');
+
+    expect(nextDeal).toHaveTextContent('Dan gives up their seat');
+    expect(nextDeal).toHaveTextContent('Eve has left');
+
+    // Open seat and spectator view
+    const roomWithOpenSeat: LobbyInfo = {
+      ...ROOM,
+      players: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: true },
+        { id: 'p4', name: 'Dan', connected: true, isBot: false, steppingDown: true },
+      ],
+      nextSeats: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: true },
+      ],
+    };
+
+    rerender(
+      <ThirteenGameOver
+        room={roomWithOpenSeat}
+        playerId=""
+        spectating
+        view={view}
+        onBackToHub={vi.fn()}
+      />,
+    );
+
+    const specNextDeal = screen.getByTestId('thirteen-next-deal');
+    expect(specNextDeal).toHaveTextContent('2 of 4 seats ready');
+    const specSeats = Array.from(specNextDeal.querySelectorAll('ol li'));
+    expect(specSeats).toHaveLength(4);
+    expect(specSeats[2]).toHaveTextContent('Open seat');
+    expect(specSeats[3]).toHaveTextContent('Open seat');
+    expect(specNextDeal).not.toHaveTextContent('(you)');
+    expect(specNextDeal).toHaveTextContent('Dan gives up their seat');
+    expect(screen.getByText(/Waiting for the host/i)).toBeInTheDocument();
   });
 });
 
