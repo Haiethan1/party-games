@@ -74,6 +74,7 @@ export function RoomPage() {
   const [queueError, setQueueError] = useState<string | null>(null);
   const [queuePending, setQueuePending] = useState(false);
   const [standDownError, setStandDownError] = useState<string | null>(null);
+  const [standDownPending, setStandDownPending] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
   const [gameView, setGameView] = useState<GameViewPayload | null>(null);
@@ -467,6 +468,7 @@ export function RoomPage() {
       setSpectating(false);
       setQueueId(null);
       setQueueError(null);
+      setStandDownError(null);
     };
     const onSteppedDown = (seat: { code: string; playerId: string; name: string }) => {
       if (seat.code !== roomCode) return;
@@ -733,6 +735,40 @@ export function RoomPage() {
     });
   };
 
+  const renderStandDown = (room: LobbyInfo, compact = false) => {
+    if (spectating || isWaiting || !(room.queue?.length || room.spectators?.length || steppingDown))
+      return null;
+    const label = steppingDown
+      ? 'Keep my seat'
+      : room.started
+        ? 'Give up seat after this game'
+        : 'Give up my seat';
+    return (
+      <Button
+        size="sm"
+        variant={compact ? 'ghost' : 'primary'}
+        aria-label={compact ? label : undefined}
+        disabled={standDownPending}
+        onClick={() =>
+          void (async () => {
+            setStandDownPending(true);
+            setStandDownError(null);
+            try {
+              const ack = await emitAck<Record<string, never>>(socket, 'room:standDown', {
+                down: !steppingDown,
+              });
+              if (!ack.ok) setStandDownError(formatServerError(ack.error));
+            } finally {
+              setStandDownPending(false);
+            }
+          })()
+        }
+      >
+        {compact ? (steppingDown ? 'Keep seat' : 'Step down') : label}
+      </Button>
+    );
+  };
+
   /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
   const renderCancelBar = (room: LobbyInfo, compact = false) => {
     const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
@@ -745,6 +781,7 @@ export function RoomPage() {
             {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
           </span>
         ) : null}
+        {compact ? renderStandDown(room, true) : null}
         <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
           {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
         </Button>
@@ -924,31 +961,17 @@ export function RoomPage() {
           </div>
         ) : null}
         {inRoom &&
+        !(isThirteenActive && !spectating) &&
         !spectating &&
         !isWaiting &&
         (roomState.queue?.length || roomState.spectators?.length || steppingDown) ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {steppingDown ? <span>Giving up your seat after this game.</span> : null}
-            <Button
-              size="sm"
-              onClick={() =>
-                void (async () => {
-                  setStandDownError(null);
-                  const ack = await emitAck<Record<string, never>>(socket, 'room:standDown', {
-                    down: !steppingDown,
-                  });
-                  if (!ack.ok) setStandDownError(formatServerError(ack.error));
-                })()
-              }
-            >
-              {steppingDown
-                ? 'Keep my seat'
-                : roomState.started
-                  ? 'Give up seat after this game'
-                  : 'Give up my seat'}
-            </Button>
+            {renderStandDown(roomState)}
             {standDownError ? <p role="alert">{standDownError}</p> : null}
           </div>
+        ) : isThirteenActive && !spectating && standDownError ? (
+          <p role="alert">{standDownError}</p>
         ) : null}
         {resolvingSeat && !inRoom ? (
           <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">

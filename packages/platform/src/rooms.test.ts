@@ -67,8 +67,12 @@ describe('RoomManager', () => {
     });
     const host = manager.createRoom('challenge24', 'Alice');
     const bot = manager.addBot(host.code, host.playerId);
-    expect(() => manager.setSteppingDown(host.code, bot.id, true)).toThrow();
-    expect(() => manager.setSteppingDown(host.code, host.playerId, true)).toThrow();
+    expect(() => manager.setSteppingDown(host.code, bot.id, true)).toThrow(
+      expect.objectContaining({ code: 'not-in-room' }),
+    );
+    expect(() => manager.setSteppingDown(host.code, host.playerId, true)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
     manager.start(host.code, host.playerId);
     manager.setSteppingDown(host.code, host.playerId, true);
     manager.cancelGame(host.code, host.playerId);
@@ -102,7 +106,9 @@ describe('RoomManager', () => {
     manager.start(host.code, host.playerId);
     manager.leave(host.code, bob.playerId);
     const waiting = manager.join(host.code, 'Waiter');
-    expect(() => manager.setSteppingDown(host.code, waiting.playerId, true)).toThrow();
+    expect(() => manager.setSteppingDown(host.code, waiting.playerId, true)).toThrow(
+      expect.objectContaining({ code: 'not-in-room' }),
+    );
   });
   it('admits queued spectators in order only when seats open at the boundary', () => {
     const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 3 } });

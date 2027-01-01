@@ -80,11 +80,21 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
       await page.getByRole('button', { name: 'Start game' }).click();
       await expect(table.or(over)).toBeVisible();
     }
+    await page.setViewportSize({ width: 390, height: 844 });
     const spectator = await watcher.newPage();
     await spectator.goto(`/r/${code}`);
     await spectator.getByLabel('Your name').fill('Viewer');
     await spectator.getByRole('button', { name: 'Watch' }).click();
     await expect(page.getByText('1 spectator', { exact: true })).toBeVisible();
+    const stepDown = page.getByRole('button', { name: 'Give up seat after this game' });
+    const quit = page.getByRole('button', { name: 'Quit to lobby' });
+    const stepBox = (await stepDown.boundingBox())!;
+    const quitBox = (await quit.boundingBox())!;
+    expect(stepBox.y).toBe(quitBox.y);
+    for (const name of ['Pass', 'Play']) {
+      const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+    }
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const summary = await page.getByText('1 spectator', { exact: true }).boundingBox();
