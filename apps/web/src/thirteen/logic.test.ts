@@ -4,11 +4,13 @@ import {
   beats,
   classifyCombo,
   parseCardId,
+  thirteen,
   type ThirteenView,
 } from '@party-games/thirteen';
 import { makeCard } from '@party-games/ui-kit';
 import {
-  playDisabledText,
+  beginnerHint,
+  explainTableState,
   evaluatePass,
   evaluatePlaySelection,
   formatComboName,
@@ -159,26 +161,34 @@ describe('thirteen logic', () => {
 
 describe('beginner play guidance', () => {
   const text = (view: ThirteenView, enabled = true, pass = false, selected: string[] = []) =>
-    playDisabledText(
-      view,
-      'p1',
-      selected,
-      enabled,
-      pass,
-      evaluatePlaySelection(view, 'p1', selected),
-    );
+    beginnerHint(view, 'p1', selected, enabled, pass);
   const pile = (cards: string[], kind: 'single' | 'pair' | 'triple') =>
     makeBaseView({ lastPlay: { player: 'p2', cards, comboKind: kind, length: cards.length } });
-  it('teaches the opening only when enabled and on turn', () => {
-    const view = makeBaseView({ isFirstPlayOfGame: true });
-    expect(text(view)).toBe('You open: play 3♠, alone or in a combo with it');
-    expect(text(view, false)).toBe('Select cards to play');
-    expect(text({ ...view, currentTurn: 'p2' })).toBe('Wait for your turn');
-  });
   it('explains the pile kind for a non-beating pair', () => {
     const view = pile(['9S', '9C'], 'pair');
     expect(evaluatePlaySelection(view, 'p1', ['3S', '3C']).disabledReason).toBe(
       'Does not beat current play: needs a higher pair',
+    );
+  });
+  it('explains chops and stronger breakers when a play does not beat the pile', () => {
+    const single = pile(['2H'], 'single');
+    const pair = pile(['2D', '2H'], 'pair');
+    expect(evaluatePlaySelection(single, 'p1', ['3S']).disabledReason).toBe(
+      'Does not beat current play: needs a higher 2 or a chop',
+    );
+    expect(evaluatePlaySelection(pair, 'p1', ['3S', '3C']).disabledReason).toBe(
+      'Does not beat current play: needs a higher pair of 2s or a chop',
+    );
+    const breaker = makeBaseView({
+      lastPlay: {
+        player: 'p2',
+        cards: ['4S', '4C', '5S', '5C', '6S', '6C'],
+        comboKind: 'pair_run_3',
+        length: 6,
+      },
+    });
+    expect(evaluatePlaySelection(breaker, 'p1', ['3S']).disabledReason).toBe(
+      'Does not beat current play: needs a higher 3-pair run (breaker) or a stronger breaker',
     );
   });
   it('shows valid chops, including when passing is recommended', () => {
@@ -188,9 +198,10 @@ describe('beginner play guidance', () => {
     expect(text(single)).toContain('four of a kind');
     expect(text(pair)).toContain('four of a kind');
     expect(text(pair)).not.toContain('3 pairs');
-    expect(text({ ...single, passed: ['p1'] })).toContain('44 55 66 77');
-    expect(text(pile(['2S', '2C', '2D'], 'triple'))).toBe('Select cards to play');
-    expect(text(single, false)).toBe('Select cards to play');
+    expect(text({ ...single, passed: ['p1'] })).toBe('Chop a 2: 4 pairs in a row (44 55 66 77)');
+    expect(text({ ...pair, passed: ['p1'] })).toBe('Chop 2s: 4 pairs in a row (44 55 66 77)');
+    expect(text(pile(['2S', '2C', '2D'], 'triple'))).toBeNull();
+    expect(text(single, false)).toBeNull();
     expect(text(single, true, true)).toContain('44 55 66');
     expect(text(pile(['9S'], 'single'), true, true)).toBe('Nothing in your hand can play, so pass');
     const combo = (ids: string[]) =>
@@ -207,4 +218,102 @@ describe('beginner play guidance', () => {
         expect(beats(breaker, combo(twos), DEFAULT_THIRTEEN_CONFIG)).toBe(true);
     expect(beats(run3, combo(['2S', '2C']), DEFAULT_THIRTEEN_CONFIG)).toBe(false);
   });
+});
+describe('public table explanation', () => {
+  const names = new Map([
+    ['p1', 'Alice'],
+    ['p2', 'Bob'],
+    ['p3', 'Cara'],
+    ['p4', 'Dan'],
+  ]);
+  const play = { player: 'p1', cards: ['3S'], comboKind: 'single' as const, length: 1 };
+  it('explains opening and carried-over leads', () => {
+    expect(explainTableState(makeBaseView({ isFirstPlayOfGame: true }), names, 'p1')).toBe(
+      'You lead first. The opening play must include the 3 of spades.',
+    );
+    expect(explainTableState(makeBaseView(), names, null)).toBe('Alice leads this hand.');
+  });
+  it('explains cleared piles without inventing a reason', () => {
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], finishedOrder: ['p1'] }),
+        names,
+        'p1',
+      ),
+    ).toBe('Pile cleared. Bob leads next: you went out and everyone else passed.');
+    expect(explainTableState(makeBaseView({ earlierPlays: [play] }), names, 'p1')).toBe(
+      'Pile cleared. You lead next: everyone else passed on your single.',
+    );
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], finishedOrder: ['p1'] }),
+        names,
+        null,
+      ),
+    ).toBe('Pile cleared. Bob leads next: Alice went out and everyone else passed.');
+    expect(
+      explainTableState(
+        makeBaseView({ currentTurn: 'p2', earlierPlays: [play], knockedOut: ['p1'] }),
+        names,
+        null,
+      ),
+    ).toBe('Pile cleared. Bob leads next.');
+  });
+  it('shows only active passers on a live pile', () => {
+    expect(
+      explainTableState(makeBaseView({ lastPlay: play, passed: ['p2', 'p1'] }), names, 'p1'),
+    ).toBe('You and Bob passed.');
+    expect(
+      explainTableState(
+        makeBaseView({ lastPlay: play, passed: ['p2', 'p3', 'p4'], knockedOut: ['p4'] }),
+        names,
+        null,
+      ),
+    ).toBe('Bob and Cara passed.');
+    expect(explainTableState(makeBaseView({ lastPlay: play, passed: ['p1'] }), names, 'p1')).toBe(
+      'You passed.',
+    );
+  });
+});
+
+it('explains resolver-cleared piles when a leader stays in or goes out', () => {
+  const names = new Map([
+    ['p1', 'Alice'],
+    ['p2', 'Bob'],
+    ['p3', 'Cara'],
+    ['p4', 'Dan'],
+  ]);
+  let stayed = false;
+  let wentOut = false;
+  for (let game = 0; game < 100 && (!stayed || !wentOut); game++) {
+    let random = game + 1;
+    let state = thirteen.init(`explanation-${game}`, undefined, ['p1', 'p2', 'p3', 'p4']);
+    let step = 0;
+    while (!state.over && step < 500) {
+      const actor = state.currentTurn!;
+      const actions = thirteen.legalActions(state, actor);
+      random = (random * 1664525 + 1013904223) >>> 0;
+      const action = actions[random % actions.length]!;
+      const prev = thirteen.viewFor(state, 'p1');
+      state = thirteen.apply(state, action, actor, { seed: state.seed, step, at: step * 1000 });
+      step++;
+      const view = thirteen.viewFor(state, 'p1');
+      const last = view.earlierPlays.at(-1);
+      if (view.over || !prev.lastPlay || view.lastPlay || !last || !view.currentTurn) continue;
+      const text = explainTableState(view, names, null);
+      if (last.player === view.currentTurn) {
+        expect(text).toBe(
+          `Pile cleared. ${names.get(view.currentTurn)} leads next: everyone else passed on their ${formatComboName(last.comboKind, last.length).toLowerCase()}.`,
+        );
+        stayed = true;
+      } else if (view.finishedOrder.includes(last.player)) {
+        expect(text).toBe(
+          `Pile cleared. ${names.get(view.currentTurn)} leads next: ${names.get(last.player)} went out and everyone else passed.`,
+        );
+        wentOut = true;
+      }
+    }
+  }
+  expect(stayed).toBe(true);
+  expect(wentOut).toBe(true);
 });

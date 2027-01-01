@@ -185,6 +185,44 @@ export function formatComboName(kind: ComboKind, length: number): string {
   }
 }
 
+/** Public explanation derived entirely from the current view. */
+export function explainTableState(
+  view: ThirteenView,
+  names: ReadonlyMap<string, string>,
+  selfId: string | null,
+): string {
+  if (view.over) return '';
+  const name = (id: string) => (id === selfId ? 'You' : (names.get(id) ?? id));
+  const lead = (id: string) => (id === selfId ? 'You lead' : `${name(id)} leads`);
+  if (view.lastPlay) {
+    const passers = view.passed
+      .filter((id) => !view.finishedOrder.includes(id) && !view.knockedOut.includes(id))
+      .sort((a, b) => (a === selfId ? -1 : b === selfId ? 1 : 0))
+      .map(name);
+    if (!passers.length) return '';
+    const list =
+      passers.length === 1
+        ? passers[0]
+        : `${passers.slice(0, -1).join(', ')} and ${passers.at(-1)}`;
+    return `${list} passed.`;
+  }
+  const turn = view.currentTurn;
+  if (!turn) return '';
+  if (view.isFirstPlayOfGame)
+    return `${lead(turn)} first. The opening play must include the 3 of spades.`;
+  const last = view.earlierPlays.at(-1);
+  if (!last) return `${lead(turn)} this hand.`;
+  // Leader first: a long reason may be clipped on a narrow table.
+  const cleared = `Pile cleared. ${lead(turn)} next`;
+  if (last.player === turn) {
+    const combo = formatComboName(last.comboKind, last.length).toLowerCase();
+    return `${cleared}: everyone else passed on ${turn === selfId ? 'your' : 'their'} ${combo}.`;
+  }
+  if (view.finishedOrder.includes(last.player))
+    return `${cleared}: ${last.player === selfId ? 'you' : name(last.player)} went out and everyone else passed.`;
+  return `${cleared}.`;
+}
+
 /** Human-readable label for an instant-win deal condition. */
 export function formatInstantWinReason(reason: InstantWinReason | null): string {
   switch (reason) {
@@ -289,14 +327,20 @@ export function evaluatePlaySelection(
     const prevCards = parseAllCards(view.lastPlay.cards);
     const prevCombo = prevCards ? classifyCombo(prevCards, suitOrder) : null;
     if (!prevCombo || !beats(combo, prevCombo, DEFAULT_THIRTEEN_CONFIG)) {
-      return {
-        canPlay: false,
-        action: null,
-        combo,
-        disabledReason: prevCombo
-          ? `Does not beat current play: needs a higher ${formatComboName(prevCombo.kind, prevCombo.length).toLowerCase()}`
-          : 'Does not beat current play: invalid pile',
-      };
+      let reason = 'Does not beat current play: invalid pile';
+      if (prevCombo) {
+        let target = formatComboName(prevCombo.kind, prevCombo.length).toLowerCase();
+        if (prevCombo.cards.every((card) => card.rank === '2')) {
+          if (prevCombo.kind === 'single') target = '2 or a chop';
+          if (prevCombo.kind === 'pair') target = 'pair of 2s or a chop';
+        }
+        const ladder = DEFAULT_THIRTEEN_CONFIG.breakerRules.ladder;
+        if (ladder.some((kind, index) => kind === prevCombo.kind && index < ladder.length - 1)) {
+          target += ' or a stronger breaker';
+        }
+        reason = `Does not beat current play: needs a higher ${target}`;
+      }
+      return { canPlay: false, action: null, combo, disabledReason: reason };
     }
   }
 
@@ -309,13 +353,12 @@ export function evaluatePlaySelection(
 }
 
 /** Text for the existing play status, including optional beginner guidance. */
-export function playDisabledText(
+export function beginnerHint(
   view: ThirteenView,
   playerId: string,
   selectedIds: readonly string[],
   hintsEnabled: boolean,
   recommendPass: boolean,
-  play: PlayEvaluation,
 ): string | null {
   const active =
     hintsEnabled &&
@@ -333,7 +376,7 @@ export function playDisabledText(
       pile.cards.every((card) => card.rank === '2')
     ) {
       chop = view.passed.includes(playerId)
-        ? 'Chop 2s: 4 pairs in a row (44 55 66 77)'
+        ? `Chop ${pile.kind === 'single' ? 'a 2' : '2s'}: 4 pairs in a row (44 55 66 77)`
         : pile.kind === 'single'
           ? 'Chop a 2: 3 or 4 pairs in a row (44 55 66), or four of a kind'
           : 'Chop 2s: four of a kind or 4 pairs in a row (44 55 66 77)';
@@ -342,9 +385,7 @@ export function playDisabledText(
   if (active && recommendPass)
     return chop ? `Nothing can play, so pass. ${chop}` : 'Nothing in your hand can play, so pass';
   if (chop) return chop;
-  if (active && view.isFirstPlayOfGame && selectedIds.length === 0)
-    return 'You open: play 3♠, alone or in a combo with it';
-  return play.canPlay ? null : play.disabledReason;
+  return null;
 }
 
 /** Checks whether the local player can legally pass on the current trick. */

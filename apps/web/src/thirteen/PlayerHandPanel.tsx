@@ -13,7 +13,7 @@ import {
 } from '@party-games/ui-kit';
 import { ChatBubble } from '../components/Chat.js';
 import {
-  playDisabledText,
+  beginnerHint,
   formatComboName,
   type PlayEvaluation,
   type PassEvaluation,
@@ -29,6 +29,7 @@ const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
 export function PlayerHandPanel({
   selfInactive,
   playerId,
+  lastPlayPlayerName,
   view,
   selfPassed,
   selfKnockedOut,
@@ -59,6 +60,7 @@ export function PlayerHandPanel({
 }: {
   selfInactive: boolean;
   playerId: string;
+  lastPlayPlayerName: string | null;
   view: ThirteenView;
   selfPassed: boolean;
   selfKnockedOut: boolean;
@@ -88,14 +90,34 @@ export function PlayerHandPanel({
   cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const playText = playDisabledText(
+  const hint = beginnerHint(
     view,
     playerId,
     selectedIds,
     hintsEnabled,
     Boolean(hints?.recommendPass),
-    playEval,
   );
+  const prompt = selfInactive
+    ? ''
+    : hints?.recommendPass
+      ? (hint ?? 'Nothing in your hand can play, so pass')
+      : isMyTurn && selectedIds.length > 0 && !playEval.canPlay
+        ? playEval.disabledReason
+        : isMyTurn && playEval.canPlay
+          ? 'Ready to play'
+          : hint
+            ? hint
+            : isMyTurn && selfPassed
+              ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
+              : isMyTurn && view.lastPlay
+                ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
+                : isMyTurn && view.isFirstPlayOfGame
+                  ? 'Your turn — lead any combo with the 3 of spades'
+                  : isMyTurn
+                    ? 'Your turn — lead any combo'
+                    : selfPassed
+                      ? 'You passed'
+                      : 'Wait for your turn';
   return (
     <div
       className={[
@@ -105,7 +127,8 @@ export function PlayerHandPanel({
     >
       <div
         data-hand-origin
-        className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-(--pg-overlay)/12 bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5"
+        aria-current={isMyTurn && !selfInactive ? 'step' : undefined}
+        className={`flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5 ${isMyTurn && !selfInactive ? 'border-(--pg-accent) shadow-(--pg-shadow-accent-glow)' : 'border-(--pg-overlay)/12'}`}
       >
         <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
           <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
@@ -241,21 +264,17 @@ export function PlayerHandPanel({
               <p
                 role="status"
                 data-testid="pre-move-notice"
-                className="line-clamp-2 text-xs leading-tight text-(--pg-accent-text-warm)"
+                className={`${isMyTurn && !selfInactive ? 'line-clamp-1' : 'line-clamp-2'} text-xs leading-tight text-(--pg-accent-text-warm)`}
               >
                 {notice}
               </p>
-              {notice ? null : playText ? (
+              {(!notice || (isMyTurn && !selfInactive)) && (
                 <p
                   data-testid="play-disabled-reason"
-                  className="line-clamp-2 text-xs leading-tight text-(--pg-success-text-pale)/90"
+                  className={`break-words text-xs leading-tight ${isMyTurn && notice ? 'line-clamp-1' : 'line-clamp-2'} ${isMyTurn && !selfInactive ? 'font-semibold text-(--pg-accent-text-warm)' : 'text-(--pg-success-text-pale)/90'}`}
                 >
-                  {playText}
+                  {prompt}
                 </p>
-              ) : (
-                <span className="truncate text-xs font-medium text-(--pg-success-text)">
-                  {playEval.canPlay ? 'Ready to play' : ''}
-                </span>
               )}
             </div>
 
