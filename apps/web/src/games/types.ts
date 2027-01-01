@@ -30,6 +30,7 @@ export interface ScreenProps<V> {
     action: GameAction,
     version: number,
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onNudge?: (version: number) => Promise<{ ok: boolean; errorMessage?: string }>;
   onPlayAgain: () => void;
   playingAgain: boolean;
   playAgainError: string | null;

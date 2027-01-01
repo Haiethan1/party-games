@@ -121,6 +121,9 @@ export function RoomPage() {
   const roomStateRef = useRef<LobbyInfo | null>(null);
   roomStateRef.current = roomState;
 
+  const gameViewRef = useRef<GameViewPayload | null>(null);
+  gameViewRef.current = gameView;
+
   const playerIdRef = useRef<string | null>(null);
   playerIdRef.current = playerId;
   const spectatingRef = useRef(spectating);
@@ -506,12 +509,25 @@ export function RoomPage() {
       setAvatar(seat.avatar);
       setStandDownError(null);
     };
+    const onNudge = (payload: { playerId: string; version: number }) => {
+      if (spectatingRef.current) return;
+      if (gameViewRef.current?.version !== payload.version) return;
+      const sender = roomStateRef.current?.players.find((p) => p.id === payload.playerId);
+      const name = sender?.name ?? payload.playerId;
+      pushToast({
+        title: `${name} nudged you — it's your turn`,
+        variant: 'info',
+        durationMs: 8000,
+      });
+    };
+
     socket.on('room:steppedDown', onSteppedDown);
     socket.on('room:seated', onSeated);
     socket.on('room:left', onRoomLeft);
     socket.on('room:state', onRoomState);
     socket.on('game:view', onGameView);
     socket.on('hand:motion', onHandMotion);
+    socket.on('nudge', onNudge);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
@@ -534,6 +550,7 @@ export function RoomPage() {
       socket.off('room:state', onRoomState);
       socket.off('game:view', onGameView);
       socket.off('hand:motion', onHandMotion);
+      socket.off('nudge', onNudge);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
@@ -759,6 +776,27 @@ export function RoomPage() {
     return { ok: true };
   };
 
+  const nudgePlayer = async (
+    expectedVersion: number,
+  ): Promise<{ ok: boolean; errorMessage?: string }> => {
+    const ack = await emitAck<{ version?: number }>(socket, 'game:nudge', {
+      expectedVersion,
+    });
+    if (!ack.ok) {
+      // formatServerError's 'stale' and 'rate-limited' wording is about answers and requests.
+      const msg =
+        ack.error.code === 'stale'
+          ? 'Turn already moved on.'
+          : ack.error.code === 'rate-limited'
+            ? 'Please wait before nudging again.'
+            : formatServerError(ack.error);
+      pushToast({ title: msg, variant: 'info' });
+      return { ok: false, errorMessage: msg };
+    }
+    pushToast({ title: 'Nudge sent', variant: 'info' });
+    return { ok: true };
+  };
+
   const handleCancelGame = (skipping: boolean) => {
     if (!skipping && !window.confirm('Cancel the game for everyone and go back to the lobby?'))
       return;
@@ -858,6 +896,7 @@ export function RoomPage() {
         }}
         bumpedPlayerId={bumpedPlayerId}
         onAction={submitGameAction}
+        {...(room.gameId === 'thirteen' ? { onNudge: nudgePlayer } : {})}
         onPlayAgain={() => void handlePlayAgain()}
         playingAgain={playingAgain}
         playAgainError={playAgainError}

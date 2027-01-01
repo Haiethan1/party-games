@@ -42,6 +42,7 @@ export interface ThirteenScreenProps {
     action: ThirteenAction,
     expectedVersion: number,
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onNudge?: (expectedVersion: number) => Promise<{ ok: boolean; errorMessage?: string }>;
 }
 
 function isEmptyFelt(target: EventTarget | null, root: HTMLElement, table: HTMLElement | null) {
@@ -68,6 +69,7 @@ export function ThirteenScreen({
   view,
   version,
   onAction,
+  onNudge,
   handMotions,
   onHandMotion,
 }: ThirteenScreenProps) {
@@ -114,6 +116,9 @@ export function ThirteenScreen({
   stagingRef.current = staging;
   const autoSubmitting = useRef(false);
   const [submitting, setSubmitting] = useState(false);
+  const [nudgePending, setNudgePending] = useState(false);
+  const [nudged, setNudged] = useState(false);
+  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
 
@@ -194,7 +199,19 @@ export function ThirteenScreen({
   // Clear action error when version advances.
   useEffect(() => {
     setErrorReason(null);
+    setNudged(false);
+    if (nudgeTimer.current) {
+      clearTimeout(nudgeTimer.current);
+      nudgeTimer.current = null;
+    }
   }, [version]);
+
+  useEffect(
+    () => () => {
+      if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
+    },
+    [],
+  );
 
   const playerMap = useMemo(
     () => new Map(room.players.map((player) => [player.id, player])),
@@ -278,9 +295,36 @@ export function ThirteenScreen({
   }, [anchorId, lastPlayKey, isDesktop, endingPlay]);
   const stagedCards = useMemo(() => toPlayingCards(staging.cardIds), [staging.cardIds]);
 
-  const currentTurnName = view.currentTurn
-    ? (playerMap.get(view.currentTurn)?.name ?? view.currentTurn)
-    : null;
+  const currentTurnPlayer = view.currentTurn ? playerMap.get(view.currentTurn) : undefined;
+  const currentTurnName = view.currentTurn ? (currentTurnPlayer?.name ?? view.currentTurn) : null;
+  const canNudge = Boolean(
+    onNudge &&
+    !spectating &&
+    !view.over &&
+    view.currentTurn !== null &&
+    view.currentTurn !== playerId &&
+    currentTurnPlayer &&
+    !currentTurnPlayer.isBot &&
+    currentTurnPlayer.connected,
+  );
+  const handleNudge = () => {
+    if (!onNudge || !canNudge || nudgePending || nudged) return;
+    setNudgePending(true);
+    void onNudge(version)
+      .then((res) => {
+        if (res.ok) {
+          setNudged(true);
+          if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
+          nudgeTimer.current = setTimeout(() => {
+            nudgeTimer.current = null;
+            setNudged(false);
+          }, 3000);
+        }
+      })
+      .finally(() => {
+        setNudgePending(false);
+      });
+  };
   const lastPlayPlayerName = view.lastPlay
     ? (playerMap.get(view.lastPlay.player)?.name ?? view.lastPlay.player)
     : null;
@@ -519,6 +563,10 @@ export function ThirteenScreen({
             selfRank={selfRank}
             latestTransfer={latestTransfer}
             playerMap={playerMap}
+            canNudge={canNudge}
+            nudgePending={nudgePending}
+            nudged={nudged}
+            onNudge={handleNudge}
           />
         }
         bottom={

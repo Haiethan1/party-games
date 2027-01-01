@@ -33,6 +33,10 @@ export function ThirteenTableCenter({
   selfRank,
   latestTransfer,
   playerMap,
+  canNudge = false,
+  nudgePending = false,
+  nudged = false,
+  onNudge,
 }: {
   endingPlay: ThirteenView['lastPlay'];
   clearEndingPlay: () => void;
@@ -50,6 +54,10 @@ export function ThirteenTableCenter({
   selfRank: number | undefined;
   latestTransfer: ThirteenView['transfers'][number] | undefined;
   playerMap: Map<string, LobbyInfo['players'][number]>;
+  canNudge?: boolean;
+  nudgePending?: boolean;
+  nudged?: boolean;
+  onNudge?: () => void;
 }) {
   let turnPrompt: string;
   if (isMyTurn) {
@@ -174,17 +182,31 @@ export function ThirteenTableCenter({
         </div>
       </div>
 
-      <p
-        data-table-info
-        className={[
-          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
-          isMyTurn
-            ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
-            : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
-        ].join(' ')}
-      >
-        {turnPrompt}
-      </p>
+      {/* The button overlays the prompt so the bar keeps its height and nothing shifts. */}
+      <div data-table-info className="relative w-full max-w-md">
+        <p
+          className={[
+            'flex h-[44px] w-full items-center justify-center overflow-hidden rounded-[12px] border py-1 text-center text-xs sm:text-sm leading-tight',
+            canNudge ? 'px-20' : 'px-3',
+            isMyTurn
+              ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
+              : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
+          ].join(' ')}
+        >
+          {turnPrompt}
+        </p>
+        {canNudge && currentTurnName ? (
+          <button
+            type="button"
+            aria-label={`Nudge ${currentTurnName}`}
+            disabled={nudgePending || nudged}
+            onClick={onNudge}
+            className="absolute top-0 right-0 inline-flex h-[44px] min-w-[72px] cursor-pointer items-center justify-center rounded-[12px] border border-(--pg-overlay)/20 bg-(--pg-surface-2) px-3 text-xs font-semibold text-(--pg-text) hover:bg-(--pg-surface-3) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--pg-focus-ring) disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {nudged ? 'Nudged' : 'Nudge'}
+          </button>
+        ) : null}
+      </div>
 
       <div className="relative z-50 flex h-[44px] w-full items-center">
         <PileInspector view={view} playerMap={playerMap} />

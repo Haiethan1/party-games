@@ -1861,4 +1861,124 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       globalThis.ResizeObserver = OriginalResizeObserver;
     }
   });
+
+  describe('nudge button', () => {
+    it('shows Nudge button only when seated, game active, another connected human turn, and onNudge provided', () => {
+      const onNudge = vi.fn().mockResolvedValue({ ok: true });
+      const { rerender } = render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p3' })}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Nudge Cara' })).toBeVisible();
+
+      // Own turn: hidden
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p1' })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Nudge / })).not.toBeInTheDocument();
+
+      // Bot turn (p2 is bot): hidden
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p2' })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Nudge / })).not.toBeInTheDocument();
+
+      // Disconnected human turn: hidden
+      const disconnectedRoom: LobbyInfo = {
+        ...ROOM,
+        players: ROOM.players.map((p) => (p.id === 'p3' ? { ...p, connected: false } : p)),
+      };
+      rerender(
+        <ThirteenScreen
+          room={disconnectedRoom}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p3' })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Nudge / })).not.toBeInTheDocument();
+
+      // Spectating: hidden
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId=""
+          spectating
+          version={1}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p3' })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Nudge / })).not.toBeInTheDocument();
+
+      // Game over: hidden
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p3', over: true })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Nudge / })).not.toBeInTheDocument();
+
+      // No onNudge prop: hidden
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={1}
+          onAction={vi.fn()}
+          view={makeView({ currentTurn: 'p3' })}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Nudge / })).not.toBeInTheDocument();
+    });
+
+    it('calls onNudge with current version and shows brief disabled Nudged state on success', async () => {
+      const onNudge = vi.fn().mockResolvedValue({ ok: true });
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          version={7}
+          onAction={vi.fn()}
+          onNudge={onNudge}
+          view={makeView({ currentTurn: 'p3' })}
+        />,
+      );
+      const btn = screen.getByRole('button', { name: 'Nudge Cara' });
+      fireEvent.click(btn);
+      expect(onNudge).toHaveBeenCalledWith(7);
+      await waitFor(() => {
+        expect(btn).toBeDisabled();
+        expect(btn).toHaveTextContent('Nudged');
+      });
+    });
+  });
 });

@@ -20,6 +20,9 @@ const LOCKOUT_MS = 60_000;
 const MAX_TRACKED_SOURCES = 200;
 const MIN_TURN_MS = 5_000;
 const MAX_TURN_MS = 300_000;
+export const NUDGE_SENDER_COOLDOWN_MS = 30_000;
+export const NUDGE_RECIPIENT_COOLDOWN_MS = 10_000;
+export const NUDGE_MAX_PER_TURN = 3;
 export const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_ROOMS = 500;
 // A household behind one address is one visitor, so this leaves room for a few tables.
@@ -219,6 +222,8 @@ interface InternalPlayer {
   steppingDown?: true;
   /** When a human's connection dropped; unset while connected. */
   disconnectedAt?: number;
+  lastNudgeSentAt?: number;
+  lastNudgeReceivedAt?: number;
 }
 
 interface InternalRoom {
@@ -267,6 +272,7 @@ interface InternalRoom {
   state: unknown;
   version: number;
   lastActiveAt: number;
+  nudgeTurn?: { key: string; count: number } | undefined;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -1150,6 +1156,80 @@ export class RoomManager {
     room.turnStartedAt = ctx.at;
     room.lastActiveAt = ctx.at;
     return { version: room.version, at: ctx.at };
+  }
+
+  /**
+   * Ephemeral reminder to the sole active human player.
+   * Validates everything before mutating so a rejected nudge consumes no cooldown or cap.
+   */
+  nudge(
+    code: string,
+    senderId: PlayerId,
+    expectedVersion: number,
+  ): { targetId: PlayerId; version: number } {
+    const normalized = normalizeCode(code);
+    const room = this.rooms.get(normalized);
+    if (!room) {
+      throw new RoomError('not-in-room', `Room '${normalized}' not found`);
+    }
+    const sender = room.players.find((p) => p.id === senderId);
+    if (!sender) {
+      throw new RoomError('not-in-room', `Player '${senderId}' is not in room '${room.code}'`);
+    }
+    if (!room.started || room.seed === null) {
+      throw new RoomError('not-started', `Room '${room.code}' has not started`);
+    }
+    if (room.plugin.isTerminal(room.state as never)) {
+      throw new RoomError('over', `Game in room '${room.code}' is already over`);
+    }
+    if (expectedVersion !== room.version) {
+      throw new RoomError(
+        'stale',
+        `Expected version ${room.version}, got ${String(expectedVersion)}`,
+      );
+    }
+
+    const activePlayers = room.players.filter(
+      (p) => room.plugin.legalActions(room.state as never, p.id).length > 0,
+    );
+    if (activePlayers.length !== 1) {
+      throw new RoomError('invalid', 'Cannot nudge when there is not a single active player');
+    }
+    const target = activePlayers[0]!;
+    if (target.id === senderId) {
+      throw new RoomError('invalid', 'You cannot nudge yourself');
+    }
+    if (target.isBot) {
+      throw new RoomError('invalid', 'You cannot nudge a bot');
+    }
+    if (!target.connected) {
+      throw new RoomError('invalid', 'Cannot nudge a disconnected player');
+    }
+
+    const now = this.now();
+    if (
+      sender.lastNudgeSentAt !== undefined &&
+      now - sender.lastNudgeSentAt < NUDGE_SENDER_COOLDOWN_MS
+    ) {
+      throw new RoomError('rate-limited', 'Please wait before nudging again');
+    }
+    if (
+      target.lastNudgeReceivedAt !== undefined &&
+      now - target.lastNudgeReceivedAt < NUDGE_RECIPIENT_COOLDOWN_MS
+    ) {
+      throw new RoomError('rate-limited', 'This player was just nudged');
+    }
+
+    const turnKey = `${room.seed}:${room.version}`;
+    const turnCount = room.nudgeTurn?.key === turnKey ? room.nudgeTurn.count : 0;
+    if (turnCount >= NUDGE_MAX_PER_TURN) {
+      throw new RoomError('rate-limited', 'Maximum nudges reached for this turn');
+    }
+
+    sender.lastNudgeSentAt = now;
+    target.lastNudgeReceivedAt = now;
+    room.nudgeTurn = { key: turnKey, count: turnCount + 1 };
+    return { targetId: target.id, version: room.version };
   }
 
   private turnLimit(room: InternalRoom): number {
