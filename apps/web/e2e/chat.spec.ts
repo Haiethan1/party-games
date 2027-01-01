@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 for (const viewport of [
   { width: 320, height: 700 },
+  { width: 390, height: 844 },
   { width: 1280, height: 800 },
 ]) {
   test(`unread previews and repeated presets during play at ${viewport.width}px`, async ({
@@ -74,6 +75,28 @@ for (const viewport of [
         const panel = (await guest.getByLabel('Room chat').boundingBox())!;
         const hand = (await guest.getByTestId('card-hand').boundingBox())!;
         expect(intersects(panel, hand)).toBe(false);
+      }
+      const longMessage = 'A long chat message '.repeat(4).trim();
+      await guest.getByLabel('Chat message').fill(longMessage);
+      await guest.getByRole('button', { name: 'Send', exact: true }).click();
+      const preview = host.getByTestId('chat-preview');
+      await expect(preview).toHaveText(`Bob: ${longMessage}`);
+      await expect(preview).toBeVisible();
+      const previewBox = (await preview.boundingBox())!;
+      expect(previewBox.x).toBeGreaterThanOrEqual(0);
+      expect(previewBox.y).toBeGreaterThanOrEqual(0);
+      expect(previewBox.x + previewBox.width).toBeLessThanOrEqual(viewport.width);
+      expect(previewBox.y + previewBox.height).toBeLessThanOrEqual(viewport.height);
+      for (const target of await host
+        .locator('a, button, select, summary, [data-testid="card-table"]')
+        .all()) {
+        if (
+          !(await target.isVisible()) ||
+          (await target.locator('[data-testid="chat-preview"]').count())
+        )
+          continue;
+        const box = await target.boundingBox();
+        if (box) expect(intersects(previewBox, box)).toBe(false);
       }
     } finally {
       await hostContext.close();

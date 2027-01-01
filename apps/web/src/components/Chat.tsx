@@ -303,7 +303,31 @@ export function ChatButton() {
         <span
           data-testid="chat-preview"
           aria-hidden="true"
-          className="absolute right-full top-1/2 mr-1 w-max max-w-[min(12rem,calc(100vw-5rem))] -translate-y-1/2 truncate rounded border border-(--pg-accent) bg-(--pg-surface-1) px-2 py-1 text-xs text-(--pg-text) shadow"
+          ref={(element) => {
+            if (!element) return;
+            const rect = element.getBoundingClientRect();
+            // Keep the unread badge when the preview would cover controls or the table.
+            const overlaps = Array.from(
+              document.querySelectorAll(
+                'a, button, select, summary, input, [data-testid="card-table"], [data-testid="thirteen-turn-timer"], [data-testid="thirteen-turn-indicator"]',
+              ),
+            ).some((target) => {
+              if (chat.buttonRef.current?.contains(target)) return false;
+              const other = target.getBoundingClientRect();
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                other.width > 0 &&
+                other.height > 0 &&
+                rect.left < other.right &&
+                rect.right > other.left &&
+                rect.top < other.bottom &&
+                rect.bottom > other.top
+              );
+            });
+            element.style.visibility = overlaps ? 'hidden' : 'visible';
+          }}
+          className="absolute top-full right-0 mt-1 z-40 w-max max-w-26 sm:max-w-48 truncate rounded border border-(--pg-accent-text) bg-(--pg-surface-1) px-2 py-1 text-xs text-(--pg-text) shadow"
         >
           <span>{chat.preview.name}: </span>
           <span>{chat.preview.text}</span>
