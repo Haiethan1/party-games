@@ -47,8 +47,8 @@ export function Scoreboard({
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-display text-lg font-semibold text-(--pg-text)">{title}</h2>
         {hasColumnLabels ? (
-          <div className="flex shrink-0 items-center gap-2 text-right text-xs font-medium text-(--pg-text-muted)">
-            {deltaLabel ? <span className="min-w-[60px]">{deltaLabel}</span> : null}
+          <div className="flex shrink-0 items-center gap-2 pr-[13px] text-right text-xs font-medium text-(--pg-text-muted)">
+            {deltaLabel ? <span className="min-w-[60px] text-center">{deltaLabel}</span> : null}
             <span className="min-w-[64px]">{scoreLabel ?? 'Points'}</span>
           </div>
         ) : (

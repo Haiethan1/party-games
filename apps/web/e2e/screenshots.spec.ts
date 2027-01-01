@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Challenge24View } from '@party-games/challenge24';
-import type { LobbyInfo } from '@party-games/platform';
+import type { LobbyInfo, NextSeat } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
 import type { GameViewPayload } from '../src/games/types.js';
 
@@ -56,6 +56,10 @@ const gameOver: ThirteenView = {
   finishedOrder: ['p1', 'p2', 'p3', 'p4'],
   rankings: ['p1', 'p2', 'p3', 'p4'],
   pointDeltas: { p1: 3, p2: 1, p3: -1, p4: -3 },
+  payments: [
+    { from: 'p4', to: 'p1', amount: 3, reason: 'place' },
+    { from: 'p3', to: 'p2', amount: 1, reason: 'place' },
+  ],
   over: true,
 };
 
@@ -100,6 +104,17 @@ async function prepare(page: Page, screen: Screen): Promise<void> {
           screen === 'challenge24'
             ? players.map((player) => ({ ...player, isBot: false }))
             : players,
+        ...(screen === 'thirteen-game-over'
+          ? {
+              nextSeats: players.map(({ id, name, avatar, connected, isBot }): NextSeat => ({
+                id,
+                name,
+                ...(avatar ? { avatar } : {}),
+                connected,
+                isBot,
+              })),
+            }
+          : {}),
       };
       socket.send('42' + JSON.stringify(['room:state', room]));
       if (room.started) {
