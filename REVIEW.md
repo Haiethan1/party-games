@@ -16,6 +16,17 @@ Focus on bugs, security, and invariants—not style nitpicks.
 - [ ] **Mobile-first UI & a11y:** When UI files change, layout works on mobile viewports first with accessible semantics, labels, and contrast.
 - [ ] **PR hygiene:** Description includes `Closes #N` matching the `PG-N` branch and a verification verdict block.
 
+## When the owner must merge
+
+Add a line that is exactly `MERGE: owner` only when the PR does one of these:
+
+- Breaks existing behaviour on purpose: stored data, the client/server protocol, invite links or saved preferences stop working.
+- Is very risky: hard to undo, or could expose hidden hands, tokens or personal data, or corrupt scores.
+- Removes, skips or narrows a check (`package.json` scripts such as `verify` and `guard`, test or CI settings), or adds a dependency that the linked issue does not need.
+- Changes a game rules scenario or a screenshot baseline that the linked issue does not call for.
+
+Otherwise do not mention it.
+
 ## Output Format
 
 List findings one per line, max 25 lines total:

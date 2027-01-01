@@ -34,7 +34,7 @@ Goal: catch bugs, leaks, and regressions automatically so human review focuses o
 
 ## Screenshot baselines
 
-Playwright compares screenshots only when `CI` is set. Baselines live in `apps/web/e2e/__screenshots__/` and must be rendered by the Ubuntu CI e2e job; never commit images rendered on another machine. This is a protected path: the owner approves changes, and GitHub shows the image diff in the PR.
+Playwright compares screenshots only when `CI` is set. Baselines live in `apps/web/e2e/__screenshots__/` and must be rendered by the Ubuntu CI e2e job; never commit images rendered on another machine. This is a high-impact path: both automated reviews are needed, but they cannot see the images, so check the screens before a release. GitHub shows the image diff in the PR.
 
 After an intended UI change, push and let e2e fail, then run `gh run download <run-id> -n playwright-report`. Copy each `<name>-actual.png` over `apps/web/e2e/__screenshots__/<name>.png`, inspect the images, and commit them.
 

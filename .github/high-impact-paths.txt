@@ -31,3 +31,9 @@ compose.yaml
 deploy/**
 scripts/tunnel.mjs
 scripts/smoke.mjs
+
+# What the checks run, and what they compare against
+package.json
+apps/web/package.json
+games/*/scenarios/**
+apps/web/e2e/__screenshots__/**

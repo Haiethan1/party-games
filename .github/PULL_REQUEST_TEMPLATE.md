@@ -8,7 +8,7 @@ Closes #
 
 ## Needs the owner?
 
-- [ ] Touches rules scenario tables, CI config or another protected path (add the `needs-human` label)
+- [ ] Touches CI config or another protected path, or is breaking or very risky (add the `needs-human` label)
 - [ ] UI change (attach phone + desktop screenshots)
 
 ## Check before release
