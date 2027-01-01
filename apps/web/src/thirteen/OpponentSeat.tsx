@@ -1,7 +1,7 @@
 import { ChatBubble } from '../components/Chat.js';
 import { OpponentHand } from '@party-games/ui-kit';
 import type { LobbyInfo } from '@party-games/platform';
-import type { ThirteenView } from '@party-games/thirteen';
+import type { HandMotion, ThirteenView } from '@party-games/thirteen';
 import {
   cardsLabel,
   formatOrdinalRank,
@@ -15,12 +15,14 @@ export function OpponentSeat({
   view,
   isDesktop,
   spectating,
+  motion,
 }: {
   slot: NonNullable<ReturnType<typeof mapOpponentsToTablePositions>>[number];
   playerMap: Map<string, LobbyInfo['players'][number]>;
   view: ThirteenView;
   isDesktop: boolean;
   spectating: boolean | undefined;
+  motion?: (HandMotion & { seq: number }) | undefined;
 }) {
   const oppId = slot.playerId;
   const position = slot.position;
@@ -115,6 +117,12 @@ export function OpponentSeat({
       <div className={`relative isolate ${isSideDesktop ? '' : 'w-full min-w-0'}`}>
         <OpponentHand
           count={cardCount}
+          raised={motion?.count === cardCount ? motion.raised : undefined}
+          motion={
+            motion?.count === cardCount && motion.move
+              ? { ...motion.move, seq: motion.seq }
+              : undefined
+          }
           orientation={handOrientation}
           size={handSize}
           label={`${name}'s hand`}

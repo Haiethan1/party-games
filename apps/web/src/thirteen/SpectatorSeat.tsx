@@ -1,5 +1,5 @@
 import type { LobbyInfo } from '@party-games/platform';
-import type { ThirteenView } from '@party-games/thirteen';
+import type { HandMotion, ThirteenView } from '@party-games/thirteen';
 import { OpponentHand } from '@party-games/ui-kit';
 import { cardsLabel, formatOrdinalRank, getPlayerRank } from './logic.js';
 
@@ -7,10 +7,12 @@ export function SpectatorSeat({
   playerMap,
   anchorId,
   view,
+  motion,
 }: {
   playerMap: Map<string, LobbyInfo['players'][number]>;
   anchorId: string;
   view: ThirteenView;
+  motion?: (HandMotion & { seq: number }) | undefined;
 }) {
   return (
     <div
@@ -55,6 +57,12 @@ export function SpectatorSeat({
       </span>
       <OpponentHand
         count={view.handCounts[anchorId] ?? 0}
+        raised={motion && motion.count === view.handCounts[anchorId] ? motion.raised : undefined}
+        motion={
+          motion && motion.count === view.handCounts[anchorId] && motion.move
+            ? { ...motion.move, seq: motion.seq }
+            : undefined
+        }
         orientation="horizontal"
         size="xs"
         label={`${playerMap.get(anchorId)?.name ?? anchorId}'s cards`}

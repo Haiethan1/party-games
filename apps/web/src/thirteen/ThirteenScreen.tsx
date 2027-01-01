@@ -7,8 +7,8 @@ import { useMediaQuery } from './useMediaQuery.js';
 import { report } from '../lib/report.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
-import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
-import { CardTable, type PlayingCard } from '@party-games/ui-kit';
+import type { HandMotion, ThirteenAction, ThirteenView } from '@party-games/thirteen';
+import { CardTable, type HandMove, type PlayingCard } from '@party-games/ui-kit';
 import {
   THIRTEEN_PLAYER_COUNT,
   evaluatePass,
@@ -30,6 +30,8 @@ import {
 } from './staging.js';
 
 export interface ThirteenScreenProps {
+  handMotions?: Record<string, HandMotion & { seq: number }>;
+  onHandMotion?: (motion: HandMotion) => void;
   room: LobbyInfo;
   playerId: string;
   spectating?: boolean;
@@ -49,6 +51,8 @@ export function ThirteenScreen({
   view,
   version,
   onAction,
+  handMotions,
+  onHandMotion,
 }: ThirteenScreenProps) {
   const anchorId = spectating ? (view.players[0] ?? playerId) : playerId;
   const isDesktop = useMediaQuery('(min-width: 768px)');
@@ -61,6 +65,13 @@ export function ThirteenScreen({
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [raisedIds, setRaisedIds] = useState<string[]>([]);
+  const pendingMotion = useRef<HandMotion | null>(null);
+  const motionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastMotionTime = useRef(0);
+  const lastSentMotion = useRef<HandMotion | null>(null);
+  const nextMove = useRef<HandMove | undefined>(undefined);
+  const sendMotion = useRef(onHandMotion);
+  sendMotion.current = onHandMotion;
   const [staging, setStaging] = useState<StagingState>(EMPTY_STAGING_STATE);
   const [notice, setNotice] = useState<string | null>(null);
   const stagingRef = useRef(staging);
@@ -83,6 +94,65 @@ export function ThirteenScreen({
     setSelectedIds((prev) => prev.filter((id) => handSet.has(id)));
     setRaisedIds((prev) => prev.filter((id) => handSet.has(id)));
   }, [handKey]);
+
+  useEffect(() => {
+    if (spectating || view.over || !view.hand.length || !onHandMotion) {
+      if (motionTimer.current) clearTimeout(motionTimer.current);
+      motionTimer.current = null;
+      pendingMotion.current = null;
+      nextMove.current = undefined;
+      lastSentMotion.current = null;
+      return;
+    }
+    const handSet = new Set(view.hand);
+    if (
+      handCards.length !== view.hand.length ||
+      handCards.some((card) => !handSet.has(card.id)) ||
+      raisedIds.some((id) => !handSet.has(id))
+    ) {
+      if (motionTimer.current) clearTimeout(motionTimer.current);
+      motionTimer.current = null;
+      pendingMotion.current = null;
+      nextMove.current = undefined;
+      return;
+    }
+    const count = handCards.length;
+    const raised = handCards.flatMap((card, index) => (raisedIds.includes(card.id) ? [index] : []));
+    const move =
+      nextMove.current ??
+      (pendingMotion.current?.count === count ? pendingMotion.current.move : undefined);
+    nextMove.current = undefined;
+    pendingMotion.current = { count, raised, ...(move ? { move } : {}) };
+    if (motionTimer.current) return;
+    const flush = () => {
+      motionTimer.current = null;
+      const pending = pendingMotion.current;
+      pendingMotion.current = null;
+      const last = lastSentMotion.current;
+      if (
+        pending &&
+        (pending.move ||
+          !last ||
+          pending.count !== last.count ||
+          pending.raised.length !== last.raised.length ||
+          pending.raised.some((index, i) => index !== last.raised[i]))
+      ) {
+        lastSentMotion.current = pending;
+        lastMotionTime.current = Date.now();
+        sendMotion.current?.(pending);
+      }
+    };
+    const delay = Math.max(0, 250 - (Date.now() - lastMotionTime.current));
+    if (delay === 0) flush();
+    else motionTimer.current = setTimeout(flush, delay);
+  }, [handCards, raisedIds, handKey, spectating, view.over, Boolean(onHandMotion)]);
+
+  useEffect(
+    () => () => {
+      if (motionTimer.current) clearTimeout(motionTimer.current);
+    },
+    [],
+  );
 
   // Clear action error when version advances.
   useEffect(() => {
@@ -307,6 +377,7 @@ export function ThirteenScreen({
         view={view}
         isDesktop={isDesktop}
         spectating={spectating}
+        motion={handMotions?.[oppId]}
       />
     );
     if (position === 'left') {
@@ -374,7 +445,12 @@ export function ThirteenScreen({
         }
         bottom={
           spectating ? (
-            <SpectatorSeat playerMap={playerMap} anchorId={anchorId} view={view} />
+            <SpectatorSeat
+              playerMap={playerMap}
+              anchorId={anchorId}
+              view={view}
+              motion={handMotions?.[anchorId]}
+            />
           ) : (
             <PlayerHandPanel
               selfInactive={selfInactive}
@@ -390,7 +466,10 @@ export function ThirteenScreen({
               hintsEnabled={hintsEnabled}
               setHintsEnabled={setHintsEnabled}
               handCards={handCards}
-              setHandCards={setHandCards}
+              onHandOrderChange={(cards, move) => {
+                nextMove.current = move;
+                setHandCards(cards);
+              }}
               hints={hints}
               setNotice={setNotice}
               submitting={submitting}

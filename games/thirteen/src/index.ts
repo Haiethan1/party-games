@@ -54,3 +54,4 @@ export {
   type ThirteenView,
   type Transfer,
 } from './plugin.js';
+export { parseHandMotion, type HandMotion, type HandMove } from './motion.js';
