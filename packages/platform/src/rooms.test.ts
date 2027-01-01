@@ -1853,3 +1853,38 @@ describe('spectators', () => {
     expect(manager.spectate(room)).toBeNull();
   });
 });
+
+describe('RoomManager.peek', () => {
+  const make = () => new RoomManager({ challenge24: { ...challenge24, maxPlayers: 3 } });
+
+  it('reports the game and whether a seat can still be taken, changing nothing', () => {
+    const manager = make();
+    const host = manager.createRoom('challenge24', 'Ann');
+    manager.join(host.code, 'Ben');
+    const before = manager.lobbyInfo(host.code);
+    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: false, full: false });
+    expect(manager.lobbyInfo(host.code)).toEqual(before);
+
+    manager.start(host.code, host.playerId);
+    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: true, full: false });
+    // A late joiner waiting for the next game takes the last seat.
+    manager.join(host.code, 'Cy');
+    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: true, full: true });
+  });
+
+  it('tells nothing without the password, or to a removed player', () => {
+    const manager = make();
+    const host = manager.createRoom('challenge24', 'Ann', undefined, true);
+    const { password } = manager.lobbyInfo(host.code);
+    const ben = manager.join(host.code, 'Ben', password, 'local', 'b-id');
+    for (const given of [undefined, 'nope']) {
+      expect(() => manager.peek(host.code, given)).toThrow(
+        expect.objectContaining({ code: 'wrong-password' }),
+      );
+    }
+    manager.kick(host.code, host.playerId, ben.playerId);
+    expect(() => manager.peek(host.code, password, 'local', 'b-id')).toThrow(
+      expect.objectContaining({ code: 'removed' }),
+    );
+  });
+});
