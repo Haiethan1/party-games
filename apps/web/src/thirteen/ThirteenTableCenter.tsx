@@ -1,8 +1,8 @@
 import type { CSSProperties, RefObject } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
-import { Badge, Card, type PlayingCard } from '@party-games/ui-kit';
-import { OlderPlays } from './ThirteenPile.js';
+import { Badge, Card, FullName, type PlayingCard } from '@party-games/ui-kit';
+import { OlderPlays, PileInspector } from './ThirteenPile.js';
 import { formatComboName, toPlayingCards } from './logic.js';
 
 const LAST_PLAY_CARD_WIDTH = 50;
@@ -86,7 +86,10 @@ export function ThirteenTableCenter({
         >
           {view.lastPlay ? (
             <>
-              <span className="truncate font-semibold text-(--pg-text)">{lastPlayPlayerName}</span>
+              <FullName
+                name={lastPlayPlayerName ?? ''}
+                className="font-semibold text-(--pg-text)"
+              />
               <span className="shrink-0 text-(--pg-success-text-pale)">played</span>
               <Badge variant="primary" className="shrink-0">
                 {formatComboName(view.lastPlay.comboKind, view.lastPlay.length)}
@@ -174,38 +177,40 @@ export function ThirteenTableCenter({
         {turnPrompt}
       </p>
 
-      <div className="flex h-[44px] w-full items-center justify-center">
-        {errorReason ? (
-          <p
-            role="alert"
-            data-testid="thirteen-action-error"
-            className="max-h-full overflow-y-auto break-words rounded-[10px] bg-(--pg-danger-inset)/85 px-3 py-0.5 text-xs font-medium text-(--pg-danger-text)"
-          >
-            {errorReason}
-          </p>
-        ) : selfKnockedOut ? (
-          <p
-            role="status"
-            data-testid="thirteen-self-status"
-            className="rounded-[12px] border border-(--pg-danger)/55 bg-(--pg-danger-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-danger-text-pale)"
-          >
-            Knocked out — you did not play a card before 1st place finished
-          </p>
-        ) : selfRank !== undefined ? (
-          <p
-            role="status"
-            data-testid="thirteen-self-status"
-            className="rounded-[12px] border border-(--pg-success)/55 bg-(--pg-success-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-success-text)"
-          >
-            You finished #{selfRank}! Waiting for remaining players...
-          </p>
-        ) : latestTransfer ? (
-          <p className="max-w-full truncate rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)">
-            Breaker bonus: {playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +
-            {latestTransfer.amount} pts from{' '}
-            {playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}
-          </p>
-        ) : null}
+      <div className="relative z-50 flex h-[44px] w-full items-center">
+        <PileInspector view={view} playerMap={playerMap} />
+        <div className="flex h-full min-w-0 flex-1 items-center justify-center">
+          {errorReason ? (
+            <p
+              role="alert"
+              data-testid="thirteen-action-error"
+              className="max-h-full overflow-y-auto break-words rounded-[10px] bg-(--pg-danger-inset)/85 px-3 py-0.5 text-xs font-medium text-(--pg-danger-text)"
+            >
+              {errorReason}
+            </p>
+          ) : selfKnockedOut ? (
+            <p
+              role="status"
+              data-testid="thirteen-self-status"
+              className="rounded-[12px] border border-(--pg-danger)/55 bg-(--pg-danger-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-danger-text-pale)"
+            >
+              Knocked out — you did not play a card before 1st place finished
+            </p>
+          ) : selfRank !== undefined ? (
+            <p
+              role="status"
+              data-testid="thirteen-self-status"
+              className="rounded-[12px] border border-(--pg-success)/55 bg-(--pg-success-inset)/85 px-3 py-1 text-xs font-medium text-(--pg-success-text)"
+            >
+              You finished #{selfRank}! Waiting for remaining players...
+            </p>
+          ) : latestTransfer ? (
+            <FullName
+              className="max-w-full rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)"
+              name={`Breaker bonus: ${playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +${latestTransfer.amount} pts from ${playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}`}
+            />
+          ) : null}
+        </div>
       </div>
     </div>
   );

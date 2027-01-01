@@ -185,6 +185,7 @@ export function Challenge24Screen({
             <ChatBubble playerId={p.id} />
             <PlayerChip
               name={p.name}
+              avatar={p.avatar}
               isHost={p.id === room.host}
               connected={p.connected}
               isSelf={p.id === playerId}

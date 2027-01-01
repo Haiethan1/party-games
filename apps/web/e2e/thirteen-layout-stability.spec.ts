@@ -710,8 +710,18 @@ test('keeps plays visible across a reset and honors throw origins and reduced mo
     expect(overlaps(olderBox, box)).toBe(false);
     expect(overlaps(playsBox, box)).toBe(false);
   }
+  expect(
+    overlaps(playsBox, (await page.getByTestId('thirteen-turn-indicator').boundingBox())!),
+  ).toBe(false);
   await page.getByText('Plays', { exact: true }).click();
   await expect(page.getByText('Bot 1: 4 of spades')).toBeVisible();
+  const panel = page.getByTestId('thirteen-pile-inspector');
+  await expect(panel).toBeVisible();
+  const panelBox = (await panel.boundingBox())!;
+  expect(panelBox.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox.y).toBeGreaterThanOrEqual(0);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(320);
+  expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(800);
   await renderThirteenState(
     page,
     { ...initial, version: 4, lastPlay: null, pile: [], earlierPlays: [opponent, own] },

@@ -45,11 +45,14 @@ export function OlderPlays({ view, activeWidth }: { view: ThirteenView; activeWi
 export function PileInspector({ view, playerMap }: Props) {
   if (view.earlierPlays.length + Math.max(0, view.pile.length - 1) === 0) return null;
   return (
-    <details className="shrink-0 text-left">
+    <details className="relative shrink-0 text-left">
       <summary className="flex min-h-[44px] min-w-[44px] cursor-pointer list-none items-center justify-center rounded-md border border-(--pg-overlay)/20 px-2 text-xs font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">
         Plays
       </summary>
-      <div className="absolute right-0 top-full z-50 max-h-[60vh] w-[min(300px,90vw)] overflow-y-auto rounded-lg border border-(--pg-overlay)/20 bg-(--pg-surface-2) p-2 text-xs text-(--pg-text) shadow-lg">
+      <div
+        data-testid="thirteen-pile-inspector"
+        className="absolute left-0 top-full z-50 max-h-[50vh] w-[min(300px,90vw)] overflow-y-auto rounded-lg border border-(--pg-overlay)/20 bg-(--pg-surface-2) p-2 text-xs text-(--pg-text) shadow-lg"
+      >
         {(
           [
             ['This pile', view.pile],

@@ -71,6 +71,7 @@ describe('recovery after a restart', () => {
     const host = await emit<Seat>(ann, 'room:create', {
       gameId: 'challenge24',
       name: 'Ann',
+      avatar: '🐱',
       config: { rounds: 2 },
     });
     const guest = await emit<Seat>(ben, 'room:join', { code: host.code, name: 'Ben' });
@@ -96,6 +97,10 @@ describe('recovery after a restart', () => {
     );
     await waitFor(() => after.length > 0);
     expect(after.at(-1)).toEqual(before);
+    expect(second.manager.lobbyInfo(host.code).players.map((p) => p.avatar)).toEqual([
+      '🐱',
+      undefined,
+    ]);
 
     expect((await answer(ben2, before)).ok).toBe(true);
     await waitFor(() => after.at(-1)!.view.over);
@@ -121,6 +126,10 @@ describe('recovery after a restart', () => {
     expect(third.manager.activeRoomCount).toBe(1);
     expect(third.manager.lobbyInfo(host.code).started).toBe(false);
     expect(third.manager.lobbyInfo(host.code).players.map((p) => p.score)).toEqual([0, 0]);
+    expect(third.manager.lobbyInfo(host.code).players.map((p) => p.avatar)).toEqual([
+      '🐱',
+      undefined,
+    ]);
   });
 
   it('restores a private lobby and removes it after everyone leaves', async () => {
