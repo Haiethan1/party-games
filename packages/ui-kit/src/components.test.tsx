@@ -18,11 +18,19 @@ import {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('ui-kit components', () => {
+  it('renders a name that fits as plain text', () => {
+    render(<FullName name="Alice" />);
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
   it('reveals a long name and dismisses it on Escape, blur, and outside tap', () => {
     const name = 'ABCDEFGHIJKLMNOPQRSTUVWX';
+    // jsdom has no layout, so stand in for a name wider than its box.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100);
     render(
       <>
         <FullName name={name} />
