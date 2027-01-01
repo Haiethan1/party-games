@@ -49,7 +49,9 @@ export function GameOverScreen({
           <TrophyIcon size={28} />
         </div>
         <Badge variant="accent">Game Over</Badge>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text)">{headline}</h1>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
+          {headline}
+        </h1>
         <p className="text-sm text-(--pg-text-muted)">
           Completed {view.rounds} rounds in room {room.code}
         </p>
@@ -78,6 +80,7 @@ export function GameOverScreen({
                   <ChatBubble playerId={player.id} />
                   <PlayerChip
                     name={player.name}
+                    avatar={player.avatar}
                     isHost={player.id === room.host}
                     connected={player.connected}
                     isSelf={player.id === playerId}
@@ -101,6 +104,7 @@ export function GameOverScreen({
             .map((player) => ({
               id: player.id,
               name: player.name,
+              avatar: player.avatar,
               score: player.score!,
               isSelf: player.id === playerId,
               connected: player.connected,

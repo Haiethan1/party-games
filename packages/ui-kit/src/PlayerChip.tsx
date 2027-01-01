@@ -4,6 +4,7 @@ import { CrownIcon } from './icons.js';
 
 export interface PlayerChipProps extends HTMLAttributes<HTMLDivElement> {
   name: string;
+  avatar?: string | undefined;
   isHost?: boolean;
   isBot?: boolean;
   connected?: boolean;
@@ -15,6 +16,7 @@ export interface PlayerChipProps extends HTMLAttributes<HTMLDivElement> {
 /** Compact player badge showing connection state, host crown, name, and optional score. */
 export function PlayerChip({
   name,
+  avatar,
   isHost = false,
   isBot = false,
   connected = true,
@@ -27,7 +29,7 @@ export function PlayerChip({
   return (
     <div
       className={[
-        'inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm',
+        'inline-flex min-w-0 items-center gap-2 rounded-[14px] border px-3 py-2 text-sm',
         'transition-colors duration-150',
         isSelf
           ? 'bg-(--pg-chip-selected) border-(--pg-primary)/55 text-(--pg-text)'
@@ -62,7 +64,8 @@ export function PlayerChip({
         </span>
       ) : null}
 
-      <span className="truncate font-medium max-w-[120px] sm:max-w-[160px]">{name}</span>
+      {avatar ? <span aria-hidden="true">{avatar}</span> : null}
+      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{name}</span>
 
       {isBot ? <Badge variant="primary">Bot</Badge> : null}
 

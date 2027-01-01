@@ -1,7 +1,10 @@
+import { isAvatar, type Avatar } from '@party-games/platform/avatars';
+
 export interface StoredSeat {
   seatToken: string;
   code: string;
   name: string;
+  avatar?: Avatar | undefined;
 }
 
 const SEAT_STORAGE_KEY = 'party-games:seat';
@@ -52,6 +55,11 @@ function isValidSeat(value: unknown): value is StoredSeat {
   );
 }
 
+function cleanSeat(seat: StoredSeat): StoredSeat {
+  const { avatar, ...rest } = seat;
+  return isAvatar(avatar) ? { ...rest, avatar } : rest;
+}
+
 /** Read all valid saved seats ordered newest first, honouring legacy single-seat storage. */
 export function loadSeats(): StoredSeat[] {
   try {
@@ -61,9 +69,9 @@ export function loadSeats(): StoredSeat[] {
     }
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter(isValidSeat);
+      return parsed.filter(isValidSeat).map(cleanSeat);
     }
-    return isValidSeat(parsed) ? [parsed] : [];
+    return isValidSeat(parsed) ? [cleanSeat(parsed)] : [];
   } catch {
     return [];
   }
@@ -127,17 +135,30 @@ export function getWatchName(code: string): string | null {
   }
 }
 
-export function setWatching(code: string, watching: boolean, name?: string): void {
+export function getWatchAvatar(code: string): Avatar | undefined {
+  try {
+    const value = window.sessionStorage.getItem(`party-games:watch-avatar:${normalizeCode(code)}`);
+    return isAvatar(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function setWatching(code: string, watching: boolean, name?: string, avatar?: Avatar): void {
   try {
     const key = `party-games:watch:${normalizeCode(code)}`;
     const nameKey = `party-games:watch-name:${normalizeCode(code)}`;
+    const avatarKey = `party-games:watch-avatar:${normalizeCode(code)}`;
     if (watching) {
       window.sessionStorage.setItem(key, '1');
       if (name) window.sessionStorage.setItem(nameKey, name);
       else window.sessionStorage.removeItem(nameKey);
+      if (avatar) window.sessionStorage.setItem(avatarKey, avatar);
+      else window.sessionStorage.removeItem(avatarKey);
     } else {
       window.sessionStorage.removeItem(key);
       window.sessionStorage.removeItem(nameKey);
+      window.sessionStorage.removeItem(avatarKey);
     }
   } catch {
     // Storage may be unavailable in private mode.

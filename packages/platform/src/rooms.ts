@@ -1,3 +1,4 @@
+import { isAvatar, type Avatar } from './avatars.js';
 import { randomBytes as nodeRandomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   rngFor,
@@ -97,6 +98,7 @@ export interface RoomManagerOptions {
 export interface LobbyPlayerInfo {
   id: PlayerId;
   name: string;
+  avatar?: Avatar | undefined;
   connected: boolean;
   isBot: boolean;
   steppingDown?: true;
@@ -120,7 +122,7 @@ export interface LobbyInfo {
   turnLeftMs?: number;
   players: LobbyPlayerInfo[];
   waiting?: LobbyPlayerInfo[];
-  queue?: { id: string; name: string }[];
+  queue?: { id: string; name: string; avatar?: Avatar | undefined }[];
   spectators?: string[];
 }
 
@@ -165,6 +167,7 @@ export interface GameSetup {
   players: {
     id: PlayerId;
     name: string;
+    avatar?: Avatar | undefined;
     seatToken: string | null;
     clientId?: string | undefined;
     isBot: boolean;
@@ -205,6 +208,7 @@ export interface TerminalSettlement {
 interface InternalPlayer {
   id: PlayerId;
   name: string;
+  avatar?: Avatar | undefined;
   seatToken: string | null;
   clientId?: string | undefined;
   connected: boolean;
@@ -242,9 +246,20 @@ interface InternalRoom {
   players: InternalPlayer[];
   // shortcut: waiting seats are lost on a restart during a running game.
   waiting: InternalPlayer[];
-  queue: { id: string; name: string; clientId?: string | undefined }[];
-  admitted: { id: string; playerId: string; seatToken: string; name: string }[];
-  steppedDown: { playerId: string; name: string; clientId?: string | undefined }[];
+  queue: { id: string; name: string; avatar?: Avatar | undefined; clientId?: string | undefined }[];
+  admitted: {
+    id: string;
+    playerId: string;
+    seatToken: string;
+    name: string;
+    avatar?: Avatar | undefined;
+  }[];
+  steppedDown: {
+    playerId: string;
+    name: string;
+    avatar?: Avatar | undefined;
+    clientId?: string | undefined;
+  }[];
   nextPlayerSeq: number;
   started: boolean;
   settled: boolean;
@@ -358,7 +373,10 @@ export class RoomManager {
     name: string,
     clientId?: string,
     admission = false,
+    avatar?: unknown,
   ): InternalPlayer {
+    if (avatar !== undefined && !isAvatar(avatar))
+      throw new RoomError('invalid-payload', 'Invalid avatar');
     const trimmed = normalizeName(name);
     const occupied = [...room.players.filter((x) => !x.left), ...room.waiting];
     if (
@@ -378,6 +396,7 @@ export class RoomManager {
     const player: InternalPlayer = {
       id: playerId,
       name: trimmed,
+      ...(avatar !== undefined ? { avatar: avatar as Avatar } : {}),
       seatToken,
       ...(clientId !== undefined ? { clientId } : {}),
       connected: true,
@@ -451,6 +470,7 @@ export class RoomManager {
     turnMs?: number,
     clientId?: string,
     source?: string,
+    avatar?: unknown,
   ): CreateRoomResult {
     if (typeof gameId !== 'string' || !Object.hasOwn(this.registry, gameId)) {
       throw new RoomError('unknown-game', `Unknown game '${String(gameId)}'`);
@@ -499,7 +519,7 @@ export class RoomManager {
       version: 0,
       lastActiveAt: this.now(),
     };
-    const host = this.addPlayerToRoom(room, trimmedHostName, clientId);
+    const host = this.addPlayerToRoom(room, trimmedHostName, clientId, false, avatar);
     room.hostId = host.id;
     this.rooms.set(code, room);
     return {
@@ -542,13 +562,14 @@ export class RoomManager {
     password?: string,
     source = 'local',
     clientId?: string,
+    avatar?: unknown,
   ): JoinRoomResult {
     const room = this.getRoom(code);
     if (room.password) this.checkPassword(room, password, source);
     if (clientId !== undefined && room.removedClientIds.has(clientId)) {
       throw new RoomError('removed', 'You were removed from this room');
     }
-    const player = this.addPlayerToRoom(room, name, clientId);
+    const player = this.addPlayerToRoom(room, name, clientId, false, avatar);
     if (!room.started && !room.players.some((p) => p.id === room.hostId)) {
       room.hostId = player.id;
     }
@@ -567,7 +588,9 @@ export class RoomManager {
     return room;
   }
 
-  enqueue(watched: SpectatedRoom, name: string, clientId?: string): string {
+  enqueue(watched: SpectatedRoom, name: string, clientId?: string, avatar?: unknown): string {
+    if (avatar !== undefined && !isAvatar(avatar))
+      throw new RoomError('invalid-payload', 'Invalid avatar');
     const room = this.rooms.get(watched.code);
     if (!room || room !== watched) throw new RoomError('not-found', 'Room no longer exists');
     if (clientId !== undefined && room.removedClientIds.has(clientId))
@@ -580,7 +603,12 @@ export class RoomManager {
     )
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     const id = randomUUID();
-    room.queue.push({ id, name: trimmed, clientId });
+    room.queue.push({
+      id,
+      name: trimmed,
+      clientId,
+      ...(avatar !== undefined ? { avatar: avatar as Avatar } : {}),
+    });
     this.admitQueue(room);
     if (!room.started && !room.players.some((p) => p.id === room.hostId)) {
       const heir = room.players.find((p) => !p.isBot && p.connected);
@@ -596,14 +624,23 @@ export class RoomManager {
     room.queue = room.queue.filter((entry) => entry.id !== id);
   }
 
-  takeAdmitted(code: string): { id: string; playerId: string; seatToken: string; name: string }[] {
+  takeAdmitted(code: string): {
+    id: string;
+    playerId: string;
+    seatToken: string;
+    name: string;
+    avatar?: Avatar | undefined;
+  }[] {
     const room = this.getRoom(code);
     return room.admitted.splice(0);
   }
 
-  takeSteppedDown(
-    code: string,
-  ): { playerId: string; name: string; clientId?: string | undefined }[] {
+  takeSteppedDown(code: string): {
+    playerId: string;
+    name: string;
+    avatar?: Avatar | undefined;
+    clientId?: string | undefined;
+  }[] {
     return this.getRoom(code).steppedDown.splice(0);
   }
 
@@ -622,7 +659,12 @@ export class RoomManager {
     }
     for (const p of room.players.filter((p) => p.steppingDown && !p.left)) {
       if (p.seatToken) this.seatIndex.delete(p.seatToken);
-      room.steppedDown.push({ playerId: p.id, name: p.name, clientId: p.clientId });
+      room.steppedDown.push({
+        playerId: p.id,
+        name: p.name,
+        clientId: p.clientId,
+        ...(p.avatar ? { avatar: p.avatar } : {}),
+      });
       delete room.leader;
     }
     room.players = room.players.filter((p) => !p.steppingDown || p.left);
@@ -664,12 +706,13 @@ export class RoomManager {
     while (room.queue.length && room.players.length < room.plugin.maxPlayers) {
       const entry = room.queue.shift()!;
       if (entry.clientId !== undefined && room.removedClientIds.has(entry.clientId)) continue;
-      const player = this.addPlayerToRoom(room, entry.name, entry.clientId, true);
+      const player = this.addPlayerToRoom(room, entry.name, entry.clientId, true, entry.avatar);
       room.admitted.push({
         id: entry.id,
         playerId: player.id,
         seatToken: player.seatToken!,
         name: player.name,
+        ...(player.avatar ? { avatar: player.avatar } : {}),
       });
     }
   }
@@ -1165,9 +1208,10 @@ export class RoomManager {
       ...(room.password ? { password: room.password } : {}),
       turnMs: room.turnMs,
       ...(room.removedClientIds.size > 0 ? { removedClientIds: [...room.removedClientIds] } : {}),
-      players: room.players.map(({ id, name, seatToken, clientId, isBot }) => ({
+      players: room.players.map(({ id, name, avatar, seatToken, clientId, isBot }) => ({
         id,
         name,
+        ...(avatar ? { avatar } : {}),
         seatToken,
         ...(clientId !== undefined ? { clientId } : {}),
         isBot,
@@ -1202,9 +1246,10 @@ export class RoomManager {
       password: room.password,
       turnMs: room.turnMs,
       removedClientIds: [...room.removedClientIds],
-      players: players.map(({ id, name, seatToken, clientId, isBot }) => ({
+      players: players.map(({ id, name, avatar, seatToken, clientId, isBot }) => ({
         id,
         name,
+        ...(avatar ? { avatar } : {}),
         seatToken,
         clientId,
         isBot,
@@ -1313,15 +1358,25 @@ export class RoomManager {
             waiting: room.waiting.map((p) => ({
               id: p.id,
               name: p.name,
+              ...(p.avatar ? { avatar: p.avatar } : {}),
               connected: p.connected,
               isBot: false,
             })),
           }
         : {}),
-      ...(room.queue.length ? { queue: room.queue.map(({ id, name }) => ({ id, name })) } : {}),
+      ...(room.queue.length
+        ? {
+            queue: room.queue.map(({ id, name, avatar }) => ({
+              id,
+              name,
+              ...(avatar ? { avatar } : {}),
+            })),
+          }
+        : {}),
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,
+        ...(p.avatar ? { avatar: p.avatar } : {}),
         connected: p.connected,
         isBot: p.isBot,
         ...(p.steppingDown ? { steppingDown: true as const } : {}),

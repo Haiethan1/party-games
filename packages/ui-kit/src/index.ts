@@ -83,3 +83,5 @@ export {
   type ToastVariant,
   type ToastViewportProps,
 } from './Toast.js';
+
+export { FullName } from './FullName.js';

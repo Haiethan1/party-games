@@ -101,6 +101,7 @@ export function ThirteenGameOver({
     return {
       id,
       nameOverlay: <ChatBubble playerId={id} />,
+      avatar: player?.avatar,
       name: `${player?.name ?? id}${isKo ? ' (KO)' : ''}`,
       score: player?.score ?? delta,
       delta,
@@ -120,7 +121,7 @@ export function ThirteenGameOver({
           {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
           {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
         </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text)">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
           {isInstantWin
             ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
             : `${winnerName} wins!`}
@@ -139,7 +140,7 @@ export function ThirteenGameOver({
         {koNames.length > 0 ? (
           <p
             data-testid="thirteen-ko-summary"
-            className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text)"
+            className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text) [overflow-wrap:anywhere]"
           >
             Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus held
             2s)

@@ -1,4 +1,4 @@
-import { Badge, Timer } from '@party-games/ui-kit';
+import { Badge, FullName, Timer } from '@party-games/ui-kit';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
 
@@ -44,7 +44,12 @@ export function ThirteenHeader({
               <ul>
                 {view.players.map((id) => (
                   <li key={id} className="flex min-w-0 items-center justify-between gap-3 py-0.5">
-                    <span className="truncate">{playerMap.get(id)?.name ?? id}</span>
+                    <span className="flex min-w-0 items-center gap-1">
+                      {playerMap.get(id)?.avatar ? (
+                        <span aria-hidden="true">{playerMap.get(id)?.avatar}</span>
+                      ) : null}
+                      <FullName name={playerMap.get(id)?.name ?? id} />
+                    </span>
                     <span className="shrink-0 tabular-nums">{playerMap.get(id)?.score ?? '—'}</span>
                   </li>
                 ))}
@@ -71,13 +76,13 @@ export function ThirteenHeader({
           data-testid="thirteen-turn-indicator"
           className={`min-w-0 max-w-full ${isMyTurn ? 'pg-animate-score-bump' : ''}`}
         >
-          <span className="truncate">
-            {isMyTurn
-              ? 'Your turn'
-              : currentTurnName
-                ? `${currentTurnName}'s turn`
-                : 'Round ending'}
-          </span>
+          {isMyTurn ? (
+            <span>Your turn</span>
+          ) : currentTurnName ? (
+            <FullName name={`${currentTurnName}'s turn`} />
+          ) : (
+            <span>Round ending</span>
+          )}
         </Badge>
       </div>
     </div>

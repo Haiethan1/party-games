@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  FullName,
   Badge,
   Button,
   ConnectionBanner,
@@ -20,6 +21,26 @@ afterEach(() => {
 });
 
 describe('ui-kit components', () => {
+  it('reveals a long name and dismisses it on Escape, blur, and outside tap', () => {
+    const name = 'ABCDEFGHIJKLMNOPQRSTUVWX';
+    render(
+      <>
+        <FullName name={name} />
+        <button>Outside</button>
+      </>,
+    );
+    const button = screen.getByRole('button', { name });
+    fireEvent.click(button);
+    expect(screen.getByRole('status')).toHaveTextContent(name);
+    fireEvent.keyDown(button, { key: 'Escape' });
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(button);
+    fireEvent.blur(button);
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(button);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
   it('renders Button variants, handles disabled/loading, and activates via click and keyboard', () => {
     const onClick = vi.fn();
     const { rerender } = render(

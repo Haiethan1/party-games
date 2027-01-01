@@ -18,6 +18,91 @@ function makeCounterRandomBytes(start = 0): (n: number) => Uint8Array {
 }
 
 describe('RoomManager', () => {
+  it('keeps avatars through joining, waiting, reconnecting and reopening while enforcing names', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 4 } });
+    const host = manager.createRoom(
+      'challenge24',
+      'Alice',
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      '🐱',
+    );
+    const guest = manager.join(host.code, 'Bob', undefined, undefined, undefined, '🐶');
+    expect(manager.lobbyInfo(host.code).players).toMatchObject([
+      { name: 'Alice', avatar: '🐱' },
+      { name: 'Bob', avatar: '🐶' },
+    ]);
+    manager.reconnect(guest.seatToken);
+    manager.start(host.code, host.playerId);
+    expect(manager.gameSetup(host.code).players).toMatchObject([
+      { avatar: '🐱' },
+      { avatar: '🐶' },
+    ]);
+    manager.join(host.code, 'Cara', undefined, undefined, undefined, '🦊');
+    expect(manager.lobbyInfo(host.code).waiting).toMatchObject([{ name: 'Cara', avatar: '🦊' }]);
+    expect(() => manager.enqueue(manager.watch(host.code), 'cArA')).toThrow(
+      expect.objectContaining({ code: 'duplicate-name' }),
+    );
+    manager.enqueue(manager.watch(host.code), 'Dan', undefined, '🐼');
+    expect(() => manager.join(host.code, 'dAN')).toThrow(
+      expect.objectContaining({ code: 'duplicate-name' }),
+    );
+    expect(() => manager.join(host.code, 'aLIce')).toThrow(
+      expect.objectContaining({ code: 'duplicate-name' }),
+    );
+    expect(() =>
+      manager.join(host.code, 'Eve', undefined, undefined, undefined, 'invalid'),
+    ).toThrow(expect.objectContaining({ code: 'invalid-payload' }));
+    manager.cancelGame(host.code, host.playerId);
+    expect(manager.lobbyInfo(host.code).players).toMatchObject([
+      { avatar: '🐱' },
+      { avatar: '🐶' },
+      { avatar: '🦊' },
+      { avatar: '🐼' },
+    ]);
+    manager.start(host.code, host.playerId);
+    expect(manager.gameSetup(host.code).players).toMatchObject([
+      { avatar: '🐱' },
+      { avatar: '🐶' },
+      { avatar: '🦊' },
+      { avatar: '🐼' },
+    ]);
+  });
+
+  it('carries preset avatars through queue admission, step down, and recovery', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 1 } });
+    const host = manager.createRoom(
+      'challenge24',
+      'Alice',
+      undefined,
+      false,
+      undefined,
+      'alice',
+      undefined,
+      '🐱',
+    );
+    const watched = manager.watch(host.code);
+    manager.enqueue(watched, 'Bob', 'bob', '🐶');
+    expect(manager.lobbyInfo(host.code).queue).toMatchObject([{ name: 'Bob', avatar: '🐶' }]);
+    manager.setSteppingDown(host.code, host.playerId, true);
+    expect(manager.takeSteppedDown(host.code)).toMatchObject([{ name: 'Alice', avatar: '🐱' }]);
+    expect(manager.takeAdmitted(host.code)).toMatchObject([{ name: 'Bob', avatar: '🐶' }]);
+    expect(() => manager.enqueue(watched, 'bOB', 'alice', '🐱')).toThrow(
+      expect.objectContaining({ code: 'duplicate-name' }),
+    );
+    manager.enqueue(watched, 'Alice', 'alice', '🐱');
+    expect(manager.lobbyInfo(host.code).queue).toMatchObject([{ name: 'Alice', avatar: '🐱' }]);
+    const setup = manager.lobbySnapshot(host.code)!;
+    const restored = new RoomManager({ challenge24 });
+    restored.restore({ setup, moves: [] });
+    expect(restored.lobbyInfo(host.code).players).toMatchObject([{ name: 'Bob', avatar: '🐶' }]);
+    expect(() => manager.enqueue(watched, 'Cat', undefined, 'bad')).toThrow(
+      expect.objectContaining({ code: 'invalid-payload' }),
+    );
+  });
   it('steps a host down in the lobby and admits the queue without changing room identity', () => {
     const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 1 } });
     const host = manager.createRoom('challenge24', 'Alice', undefined, false, undefined, 'alice');

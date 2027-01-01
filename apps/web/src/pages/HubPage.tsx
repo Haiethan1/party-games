@@ -1,3 +1,5 @@
+import type { Avatar } from '@party-games/platform/avatars';
+import { AvatarPicker } from '../components/AvatarPicker.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Badge, Button, Panel, TextField } from '@party-games/ui-kit';
@@ -24,6 +26,7 @@ export function HubPage() {
 
   const [selectedGame, setSelectedGame] = useState(defaultGame.id);
   const [name, setName] = useState<string>(() => loadSeats()[0]?.name ?? '');
+  const [avatar, setAvatar] = useState<Avatar | undefined>(() => loadSeats()[0]?.avatar);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [code, setCode] = useState<string>('');
   // Read once per visit: a dead seat is cleared by the room page, which sends the player back here.
@@ -70,6 +73,7 @@ export function HubPage() {
       {
         gameId: selectedGame,
         name: trimmedName,
+        ...(avatar ? { avatar } : {}),
         private: isPrivate,
         clientId: getClientId(),
         ...result.payload,
@@ -82,7 +86,12 @@ export function HubPage() {
       return;
     }
 
-    saveSeat({ seatToken: ack.seatToken, code: ack.code, name: trimmedName });
+    saveSeat({
+      seatToken: ack.seatToken,
+      code: ack.code,
+      name: trimmedName,
+      ...(avatar ? { avatar } : {}),
+    });
     void navigate(`/r/${ack.code}`);
   };
 
@@ -104,7 +113,12 @@ export function HubPage() {
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:join',
-      { code: cleanCode, name: trimmedName, clientId: getClientId() },
+      {
+        code: cleanCode,
+        name: trimmedName,
+        clientId: getClientId(),
+        ...(avatar ? { avatar } : {}),
+      },
     );
     setJoining(false);
 
@@ -113,7 +127,12 @@ export function HubPage() {
       return;
     }
 
-    saveSeat({ seatToken: ack.seatToken, code: ack.code, name: trimmedName });
+    saveSeat({
+      seatToken: ack.seatToken,
+      code: ack.code,
+      name: trimmedName,
+      ...(avatar ? { avatar } : {}),
+    });
     void navigate(`/r/${ack.code}`);
   };
 
@@ -201,6 +220,8 @@ export function HubPage() {
             }
           }}
         />
+
+        <AvatarPicker value={avatar} onChange={setAvatar} />
 
         {seats.map((seat) => (
           <Link

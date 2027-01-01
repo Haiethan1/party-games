@@ -1,5 +1,5 @@
 import { ChatBubble } from '../components/Chat.js';
-import { OpponentHand } from '@party-games/ui-kit';
+import { FullName, OpponentHand } from '@party-games/ui-kit';
 import type { LobbyInfo } from '@party-games/platform';
 import type { HandMotion, ThirteenView } from '@party-games/thirteen';
 import {
@@ -94,7 +94,7 @@ export function OpponentSeat({
         <span
           data-testid="opponent-name"
           className={[
-            'truncate rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
+            'flex items-center justify-center gap-1 overflow-hidden rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
             nameplateWidthClass,
             connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
             disconnectedClass,
@@ -102,7 +102,12 @@ export function OpponentSeat({
             .filter(Boolean)
             .join(' ')}
         >
-          {name}
+          {info?.avatar ? (
+            <span aria-hidden="true" className="shrink-0">
+              {info.avatar}
+            </span>
+          ) : null}
+          <FullName name={name} className="text-center" />
         </span>
       </span>
 
