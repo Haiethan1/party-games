@@ -1680,8 +1680,16 @@ describe('spectators', () => {
     for (const srv of servers.splice(0)) await srv.close();
   });
 
-  const start = async () => {
-    const srv = await createServer({ port: 0 });
+  const start = async (seatAckTimeoutMs?: number) => {
+    const srv = await createServer({
+      port: 0,
+      ...(seatAckTimeoutMs === undefined
+        ? {}
+        : {
+            seatAckTimeoutMs,
+            registry: { challenge24: { ...challenge24, maxPlayers: 2 } },
+          }),
+    });
     servers.push(srv);
     return async () => {
       const captured: unknown[] = [];
@@ -1694,6 +1702,96 @@ describe('spectators', () => {
       return { socket, captured, views, left };
     };
   };
+
+  it.each(['timeout', 'ack', 'reconnect'] as const)(
+    'handles a queued seat after %s',
+    async (mode) => {
+      const connect = await start(100);
+      const host = await connect();
+      const guest = await connect();
+      const first = await connect();
+      const next = await connect();
+      const room = await emitAck<{ code: string }>(host.socket, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+      });
+      await emitAck(guest.socket, 'room:join', { code: room.code, name: 'Bo' });
+      await emitAck(host.socket, 'room:start', {});
+      await emitAck(first.socket, 'room:watch', { code: room.code });
+      await emitAck(next.socket, 'room:watch', { code: room.code });
+      await emitAck(first.socket, 'queue:join', { name: 'Cy' });
+      await emitAck(next.socket, 'queue:join', { name: 'Di' });
+      let token = '';
+      let nextSeated = false;
+      first.socket.on('room:seated', (seat: { seatToken: string }, ack: () => void) => {
+        token = seat.seatToken;
+        if (mode === 'ack') ack();
+      });
+      next.socket.on('room:seated', (_seat: unknown, ack: () => void) => {
+        nextSeated = true;
+        ack();
+      });
+      await emitAck(guest.socket, 'room:leave', {});
+      await emitAck(host.socket, 'room:cancel', {});
+      await waitForCondition(() => token !== '');
+      if (mode === 'reconnect') await emitAck(first.socket, 'room:reconnect', { seatToken: token });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(nextSeated).toBe(mode === 'timeout');
+      expect(
+        ((await emitAck(first.socket, 'room:reconnect', { seatToken: token })) as { ok: boolean })
+          .ok,
+      ).toBe(mode !== 'timeout');
+    },
+  );
+
+  it('shows queue changes and sends admission credentials only to the admitted socket', async () => {
+    const connect = await start();
+    const host = await connect();
+    const guest = await connect();
+    const watcher = await connect();
+    const other = await connect();
+    const created = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    await emitAck(guest.socket, 'room:join', { code: created.code, name: 'Bo' });
+    await emitAck(host.socket, 'room:start', {});
+    await emitAck(watcher.socket, 'room:watch', { code: created.code });
+    await emitAck(other.socket, 'room:watch', { code: created.code });
+    const states: LobbyInfo[] = [];
+    host.socket.on('room:state', (state: LobbyInfo) => states.push(state));
+    await emitAck(watcher.socket, 'queue:join', { name: 'Cy' });
+    await waitForCondition(() =>
+      states.some((state) => state.queue?.some((p) => p.name === 'Cy') === true),
+    );
+    const viewsBeforeLeave = host.views.length;
+    await emitAck(watcher.socket, 'queue:leave', {});
+    await waitForCondition(() => states.length > 1 && !states.at(-1)?.queue);
+    expect(host.views).toHaveLength(viewsBeforeLeave);
+    const statesAfterLeave = states.length;
+    await emitAck(watcher.socket, 'queue:leave', {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(states).toHaveLength(statesAfterLeave);
+    await emitAck(watcher.socket, 'queue:join', { name: 'Cy' });
+    await emitAck(other.socket, 'queue:join', { name: 'Di' });
+    await waitForCondition(() => states.at(-1)?.queue?.length === 2);
+    other.socket.disconnect();
+    await waitForCondition(() => states.at(-1)?.queue?.length === 1);
+    const seated: { seatToken: string }[] = [];
+    watcher.socket.on('room:seated', (seat: { seatToken: string }, ack: () => void) => {
+      seated.push(seat);
+      ack();
+    });
+    await emitAck(guest.socket, 'room:leave', {});
+    await emitAck(host.socket, 'room:cancel', {});
+    await waitForCondition(() => seated.length === 1);
+    expect(JSON.stringify(host.captured)).not.toContain(seated[0]!.seatToken);
+    expect(JSON.stringify(other.captured)).not.toContain(seated[0]!.seatToken);
+    expect(JSON.stringify(states)).not.toContain('seatToken');
+    expect(await emitAck(watcher.socket, 'room:start', {})).toMatchObject({
+      error: { code: 'not-host' },
+    });
+  });
 
   it('broadcasts a private, distinct roster through reconnects and room changes', async () => {
     const connect = await start();

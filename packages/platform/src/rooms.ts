@@ -119,6 +119,7 @@ export interface LobbyInfo {
   turnLeftMs?: number;
   players: LobbyPlayerInfo[];
   waiting?: LobbyPlayerInfo[];
+  queue?: { id: string; name: string }[];
   spectators?: string[];
 }
 
@@ -238,6 +239,8 @@ interface InternalRoom {
   players: InternalPlayer[];
   // shortcut: waiting seats are lost on a restart during a running game.
   waiting: InternalPlayer[];
+  queue: { id: string; name: string; clientId?: string | undefined }[];
+  admitted: { id: string; playerId: string; seatToken: string; name: string }[];
   nextPlayerSeq: number;
   started: boolean;
   settled: boolean;
@@ -346,13 +349,22 @@ export class RoomManager {
     return room;
   }
 
-  private addPlayerToRoom(room: InternalRoom, name: string, clientId?: string): InternalPlayer {
+  private addPlayerToRoom(
+    room: InternalRoom,
+    name: string,
+    clientId?: string,
+    admission = false,
+  ): InternalPlayer {
     const trimmed = normalizeName(name);
     const occupied = [...room.players.filter((x) => !x.left), ...room.waiting];
-    if (occupied.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+    if (
+      [...occupied, ...(admission ? [] : room.queue)].some(
+        (p) => p.name.toLowerCase() === trimmed.toLowerCase(),
+      )
+    ) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
-    if (occupied.length >= room.plugin.maxPlayers) {
+    if (occupied.length + (admission ? 0 : room.queue.length) >= room.plugin.maxPlayers) {
       throw new RoomError('room-full', `Room '${room.code}' is full`);
     }
 
@@ -369,7 +381,6 @@ export class RoomManager {
     };
     if (room.started) room.waiting.push(player);
     else {
-      if (!room.players.some((p) => p.id === room.hostId)) room.hostId = player.id;
       room.players.push(player);
       delete room.leader;
     }
@@ -473,6 +484,8 @@ export class RoomManager {
       removedClientIds: new Set(),
       players: [],
       waiting: [],
+      queue: [],
+      admitted: [],
       nextPlayerSeq: 1,
       started: false,
       settled: false,
@@ -531,6 +544,9 @@ export class RoomManager {
       throw new RoomError('removed', 'You were removed from this room');
     }
     const player = this.addPlayerToRoom(room, name, clientId);
+    if (!room.started && !room.players.some((p) => p.id === room.hostId)) {
+      room.hostId = player.id;
+    }
     room.lastActiveAt = this.now();
     this.reopenForStrandedWaiter(room.code);
     return { playerId: player.id, seatToken: player.seatToken! };
@@ -544,6 +560,65 @@ export class RoomManager {
       throw new RoomError('removed', 'You were removed from this room');
     }
     return room;
+  }
+
+  enqueue(watched: SpectatedRoom, name: string, clientId?: string): string {
+    const room = this.rooms.get(watched.code);
+    if (!room || room !== watched) throw new RoomError('not-found', 'Room no longer exists');
+    if (clientId !== undefined && room.removedClientIds.has(clientId))
+      throw new RoomError('removed', 'You were removed from this room');
+    const trimmed = normalizeName(name);
+    if (
+      [...room.players.filter((p) => !p.left), ...room.waiting, ...room.queue].some(
+        (p) => p.name.toLowerCase() === trimmed.toLowerCase(),
+      )
+    )
+      throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
+    const id = randomUUID();
+    room.queue.push({ id, name: trimmed, clientId });
+    this.admitQueue(room);
+    if (!room.started && !room.players.some((p) => p.id === room.hostId)) {
+      const heir = room.players.find((p) => !p.isBot && p.connected);
+      if (heir) room.hostId = heir.id;
+    }
+    this.reopenForStrandedWaiter(room.code);
+    return id;
+  }
+
+  dequeue(watched: SpectatedRoom, id: string): void {
+    const room = this.rooms.get(watched.code);
+    if (room !== watched) return;
+    room.queue = room.queue.filter((entry) => entry.id !== id);
+  }
+
+  takeAdmitted(code: string): { id: string; playerId: string; seatToken: string; name: string }[] {
+    const room = this.getRoom(code);
+    return room.admitted.splice(0);
+  }
+
+  hasSeat(watched: SpectatedRoom, playerId: string, seatToken: string): boolean {
+    const room = this.rooms.get(watched.code);
+    return (
+      room === watched &&
+      [...room.players, ...room.waiting].some(
+        (player) => player.id === playerId && player.seatToken === seatToken && !player.left,
+      )
+    );
+  }
+
+  private admitQueue(room: InternalRoom): void {
+    if (room.started) return;
+    while (room.queue.length && room.players.length < room.plugin.maxPlayers) {
+      const entry = room.queue.shift()!;
+      if (entry.clientId !== undefined && room.removedClientIds.has(entry.clientId)) continue;
+      const player = this.addPlayerToRoom(room, entry.name, entry.clientId, true);
+      room.admitted.push({
+        id: entry.id,
+        playerId: player.id,
+        seatToken: player.seatToken!,
+        name: player.name,
+      });
+    }
   }
 
   /** What an onlooker may see now; null once that room has closed. */
@@ -594,7 +669,9 @@ export class RoomManager {
     if (gone.seatToken) this.seatIndex.delete(gone.seatToken);
     delete room.leader;
     room.lastActiveAt = this.now();
-    const heir = room.players.find((p) => !p.isBot);
+    this.admitQueue(room);
+    const heir =
+      room.players.find((p) => !p.isBot && p.connected) ?? room.players.find((p) => !p.isBot);
     if (!heir) {
       this.rooms.delete(room.code);
       return false;
@@ -645,6 +722,7 @@ export class RoomManager {
       throw new RoomError('invalid', 'Cannot remove a human player');
     }
     room.players.splice(idx, 1);
+    this.admitQueue(room);
     delete room.leader;
     room.lastActiveAt = this.now();
   }
@@ -663,7 +741,11 @@ export class RoomManager {
     }
     room.players.splice(idx, 1);
     if (target.seatToken) this.seatIndex.delete(target.seatToken);
-    if (target.clientId !== undefined) room.removedClientIds.add(target.clientId);
+    if (target.clientId !== undefined) {
+      room.removedClientIds.add(target.clientId);
+      room.queue = room.queue.filter((entry) => entry.clientId !== target.clientId);
+    }
+    this.admitQueue(room);
     delete room.leader;
     room.lastActiveAt = this.now();
   }
@@ -787,6 +869,8 @@ export class RoomManager {
       room.waiting = [];
       delete room.leader;
     }
+    room.started = false;
+    this.admitQueue(room);
     // A host who left or dropped cannot start the next game: a connected human takes over.
     const host = room.players.find((p) => p.id === room.hostId);
     if (!host?.connected) {
@@ -799,7 +883,6 @@ export class RoomManager {
     }
     // A new id: the old game's log may still be on its way out.
     room.id = randomUUID();
-    room.started = false;
     room.settled = false;
     room.seed = null;
     room.state = null;
@@ -812,7 +895,12 @@ export class RoomManager {
     if (
       room.started &&
       room.settled &&
-      room.waiting.some((p) => p.connected) &&
+      (room.waiting.some((p) => p.connected) ||
+        (room.queue.some(
+          (p) => p.clientId === undefined || !room.removedClientIds.has(p.clientId),
+        ) &&
+          room.players.filter((p) => !p.left).length + room.waiting.length <
+            room.plugin.maxPlayers)) &&
       !room.players.some((p) => !p.isBot && p.connected)
     ) {
       this.reopenLobby(room);
@@ -842,7 +930,9 @@ export class RoomManager {
     if (
       player.left &&
       (room.players.filter((p) => !p.left).length + room.waiting.length >= room.plugin.maxPlayers ||
-        room.waiting.some((p) => p.name.toLowerCase() === player.name.toLowerCase()))
+        [...room.waiting, ...room.queue].some(
+          (p) => p.name.toLowerCase() === player.name.toLowerCase(),
+        ))
     ) {
       this.seatIndex.delete(seatToken);
       throw new RoomError('invalid-token', 'Seat no longer available');
@@ -1121,6 +1211,8 @@ export class RoomManager {
       guesses: new Map(),
       removedClientIds: new Set(setup.removedClientIds ?? []),
       waiting: [],
+      queue: [],
+      admitted: [],
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,
@@ -1171,6 +1263,7 @@ export class RoomManager {
             })),
           }
         : {}),
+      ...(room.queue.length ? { queue: room.queue.map(({ id, name }) => ({ id, name })) } : {}),
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,

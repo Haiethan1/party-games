@@ -117,3 +117,58 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     await watcher.close();
   }
 });
+
+test('a queued spectator takes an open seat and keeps it after refresh', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const host = await browser.newContext();
+  const watcher = await browser.newContext({ viewport: { width: 320, height: 844 } });
+  const guest = await browser.newContext();
+  try {
+    const page = await host.newPage();
+    // Earlier specs share the server's per-IP room event limit.
+    await page.waitForTimeout(20_000);
+    await page.goto('/');
+    await page.getByTestId('game-card-thirteen').click();
+    await page.getByLabel('Your name').fill('Alice');
+    await page.getByRole('button', { name: 'Create room' }).click();
+    await page.waitForURL(/\/r\/[A-Z]{4}$/);
+    const guestPage = await guest.newPage();
+    guestPage.on('dialog', (dialog) => void dialog.accept());
+    await guestPage.goto(page.url());
+    await guestPage.getByLabel('Your name').fill('Bob');
+    await guestPage.getByRole('button', { name: 'Join room' }).click();
+    await expect(page.getByTestId('lobby-players')).toContainText('Bob');
+    for (let i = 1; i <= 2; i++) {
+      await page.getByRole('button', { name: 'Add bot' }).click();
+      await expect(page.getByTestId('lobby-players')).toContainText(`Bot ${i}`);
+    }
+    const table = page.getByTestId('thirteen-screen');
+    const over = page.getByTestId('thirteen-game-over');
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await expect(table.or(over)).toBeVisible();
+    while (await over.isVisible()) {
+      await page.getByRole('button', { name: 'Play again' }).click();
+      await page.getByRole('button', { name: 'Start game' }).click();
+      await expect(table.or(over)).toBeVisible();
+    }
+    const spectator = await watcher.newPage();
+    await spectator.goto(page.url());
+    await spectator.getByRole('button', { name: 'Watch' }).click();
+    await spectator.getByLabel('Queue name').fill('Sam');
+    await spectator.getByRole('button', { name: 'Join queue' }).click();
+    await expect(page.getByRole('list', { name: 'Waiting queue' })).toContainText('Sam');
+    expect(
+      await spectator.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    await guestPage.getByRole('button', { name: 'Quit to lobby' }).click();
+    await guestPage.getByRole('button', { name: 'Leave' }).click();
+    await expect(spectator.getByText('Spectating')).toHaveCount(0);
+    await spectator.reload();
+    await expect(spectator.getByTestId('lobby-players')).toContainText('Sam');
+    await expect(spectator.getByText('Spectating')).toHaveCount(0);
+  } finally {
+    await host.close();
+    await watcher.close();
+    await guest.close();
+  }
+});
