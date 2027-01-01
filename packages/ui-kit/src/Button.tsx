@@ -13,13 +13,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-b from-(--pg-primary) to-(--pg-primary-gradient-bottom) text-(--pg-on-primary) border border-(--pg-overlay)/15 shadow-(--pg-shadow-primary-button) hover:from-(--pg-primary-hover-top) hover:to-(--pg-primary-hover-bottom) active:translate-y-px',
+    'bg-(--pg-primary) text-(--pg-on-primary) border border-transparent shadow-(--pg-shadow-primary-button) hover:bg-(--pg-primary-hover-bottom) active:translate-y-px',
   secondary:
-    'bg-(--pg-surface-2) text-(--pg-text) border border-(--pg-overlay)/15 shadow-sm hover:bg-(--pg-surface-3) hover:border-(--pg-overlay)/25 active:translate-y-px',
+    'bg-(--pg-surface-2) text-(--pg-text) border border-(--pg-border) hover:bg-(--pg-surface-3) hover:border-(--pg-border-strong) active:translate-y-px',
   ghost:
     'bg-transparent text-(--pg-text) border border-transparent hover:bg-(--pg-overlay)/10 active:bg-(--pg-overlay)/15',
   danger:
-    'bg-(--pg-danger-strong) text-(--pg-on-primary) border border-(--pg-overlay)/15 shadow-(--pg-shadow-danger-button) hover:bg-(--pg-danger-hover) active:translate-y-px',
+    'bg-(--pg-danger-strong) text-(--pg-on-primary) border border-transparent shadow-(--pg-shadow-danger-button) hover:bg-(--pg-danger-hover) active:translate-y-px',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

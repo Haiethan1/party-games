@@ -35,7 +35,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
           error
             ? 'border-(--pg-danger) focus-visible:outline-(--pg-danger)'
-            : 'border-(--pg-overlay)/15 hover:border-(--pg-overlay)/25 focus:border-(--pg-primary)',
+            : 'border-(--pg-border) hover:border-(--pg-border-strong) focus:border-(--pg-primary)',
           className,
         ]
           .filter(Boolean)

@@ -77,9 +77,6 @@ export function StagingTray({
           <h3 className="truncate whitespace-nowrap font-display text-base font-semibold text-(--pg-text)">
             Staging tray
           </h3>
-          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-(--pg-text-muted) tabular-nums">
-            Board v{stateVersion}
-          </span>
         </div>
 
         <div className="shrink-0">
@@ -88,13 +85,13 @@ export function StagingTray({
           ) : stale ? (
             <Badge variant="danger">Re-check</Badge>
           ) : (
-            <Badge variant="success">Staged v{stagedAtVersion ?? stateVersion}</Badge>
+            <Badge variant="success">Staged</Badge>
           )}
         </div>
       </div>
 
       {!hasCards ? (
-        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-(--pg-overlay)/15 px-3 text-center text-xs sm:text-sm text-(--pg-text-muted)">
+        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-(--pg-border) px-3 text-center text-xs sm:text-sm text-(--pg-text-muted)">
           {emptyMessage}
         </div>
       ) : (
@@ -141,8 +138,7 @@ export function StagingTray({
             role="status"
             className="line-clamp-3 text-xs font-medium leading-snug text-(--pg-danger-text)"
           >
-            Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
-            before submitting.
+            Table changed. Re-check your staged cards before submitting.
           </p>
         ) : statusMessage ? (
           <p role="status" className="line-clamp-3 text-xs leading-snug text-(--pg-text-muted)">
