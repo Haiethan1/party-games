@@ -99,6 +99,28 @@ describe('ThirteenScreen', () => {
       /^Lead any combo with the 3 of spades$/,
     );
   });
+  it.each([false, true])('keeps the turn prompt with a chop hint (passed: %s)', (passed) => {
+    localStorage.setItem('party-games-thirteen-beginner-hints', 'true');
+    const play = { player: 'p2', cards: ['2S'], comboKind: 'single' as const, length: 1 };
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn()}
+        view={makeView({
+          hand: passed ? ['4S', '4C', '5S', '5C', '6S', '6C', '7S', '7C'] : ['2H'],
+          lastPlay: play,
+          passed: passed ? ['p1'] : [],
+        })}
+      />,
+    );
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      passed
+        ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass. Chop: 44 55 66 77'
+        : "Your turn — beat Bob's single, or pass. Chop: 44 55 66 or four of a kind",
+    );
+  });
   it('discloses hand options and keeps clear available', () => {
     render(
       <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={makeView()} />,
@@ -568,7 +590,7 @@ describe('ThirteenScreen', () => {
       'true',
     );
     expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
-      'Nothing can play, so pass. Chop a 2: 3 or 4 pairs in a row (44 55 66), or four of a kind',
+      'Nothing can play, so pass. Chop: 44 55 66 or four of a kind',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Pass — no legal play' }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));

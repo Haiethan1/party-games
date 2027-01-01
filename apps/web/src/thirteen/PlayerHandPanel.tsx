@@ -97,6 +97,18 @@ export function PlayerHandPanel({
     hintsEnabled,
     Boolean(hints?.recommendPass),
   );
+  const basePrompt =
+    isMyTurn && selfPassed
+      ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
+      : isMyTurn && view.lastPlay
+        ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
+        : isMyTurn && view.isFirstPlayOfGame
+          ? 'Your turn — lead any combo with the 3 of spades'
+          : isMyTurn
+            ? 'Your turn — lead any combo'
+            : selfPassed
+              ? 'You passed'
+              : 'Wait for your turn';
   const prompt = selfInactive
     ? ''
     : hints?.recommendPass
@@ -106,18 +118,8 @@ export function PlayerHandPanel({
         : isMyTurn && playEval.canPlay
           ? 'Ready to play'
           : hint
-            ? hint
-            : isMyTurn && selfPassed
-              ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
-              : isMyTurn && view.lastPlay
-                ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
-                : isMyTurn && view.isFirstPlayOfGame
-                  ? 'Your turn — lead any combo with the 3 of spades'
-                  : isMyTurn
-                    ? 'Your turn — lead any combo'
-                    : selfPassed
-                      ? 'You passed'
-                      : 'Wait for your turn';
+            ? `${basePrompt}. ${hint}`
+            : basePrompt;
   return (
     <div
       className={[

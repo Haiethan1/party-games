@@ -94,7 +94,7 @@ describe('thirteen logic', () => {
     const invalidCombo = evaluatePlaySelection(firstView, 'p1', ['3S', '4D']);
     expect(invalidCombo.canPlay).toBe(false);
     expect(invalidCombo.disabledReason).toBe(
-      'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or pairs in a row',
+      'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or 3 or 4 pairs in a row',
     );
   });
 
@@ -174,11 +174,14 @@ describe('beginner play guidance', () => {
     const single = pile(['2H'], 'single');
     const pair = pile(['2D', '2H'], 'pair');
     expect(evaluatePlaySelection(single, 'p1', ['3S']).disabledReason).toBe(
-      'Does not beat current play: needs a higher 2 or a chop',
+      'Does not beat current play: needs a chop',
     );
     expect(evaluatePlaySelection(pair, 'p1', ['3S', '3C']).disabledReason).toBe(
-      'Does not beat current play: needs a higher pair of 2s or a chop',
+      'Does not beat current play: needs a chop',
     );
+    expect(
+      evaluatePlaySelection(pile(['2S', '2C', '2H'], 'triple'), 'p1', ['3S']).disabledReason,
+    ).toBe('Does not beat current play: nothing beats three 2s');
     const breaker = makeBaseView({
       lastPlay: {
         player: 'p2',
@@ -194,12 +197,14 @@ describe('beginner play guidance', () => {
   it('shows valid chops, including when passing is recommended', () => {
     const single = pile(['2S'], 'single');
     const pair = pile(['2S', '2C'], 'pair');
+    expect(text(single)).toBe('Chop: 44 55 66 or four of a kind');
+    expect(text(pair)).toBe('Chop: four of a kind or 44 55 66 77');
     expect(text(single)).toContain('44 55 66');
     expect(text(single)).toContain('four of a kind');
     expect(text(pair)).toContain('four of a kind');
     expect(text(pair)).not.toContain('3 pairs');
-    expect(text({ ...single, passed: ['p1'] })).toBe('Chop a 2: 4 pairs in a row (44 55 66 77)');
-    expect(text({ ...pair, passed: ['p1'] })).toBe('Chop 2s: 4 pairs in a row (44 55 66 77)');
+    expect(text({ ...single, passed: ['p1'] })).toBe('Chop: 44 55 66 77');
+    expect(text({ ...pair, passed: ['p1'] })).toBe('Chop: 44 55 66 77');
     expect(text(pile(['2S', '2C', '2D'], 'triple'))).toBeNull();
     expect(text(single, false)).toBeNull();
     expect(text(single, true, true)).toContain('44 55 66');

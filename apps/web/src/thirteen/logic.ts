@@ -298,7 +298,7 @@ export function evaluatePlaySelection(
       action: null,
       combo: null,
       disabledReason:
-        'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or pairs in a row',
+        'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or 3 or 4 pairs in a row',
     };
   }
 
@@ -338,7 +338,17 @@ export function evaluatePlaySelection(
         if (ladder.some((kind, index) => kind === prevCombo.kind && index < ladder.length - 1)) {
           target += ' or a stronger breaker';
         }
-        reason = `Does not beat current play: needs a higher ${target}`;
+        if (prevCombo.kind === 'triple' && prevCombo.cards.every((card) => card.rank === '2')) {
+          reason = 'Does not beat current play: nothing beats three 2s';
+        } else if (
+          (prevCombo.kind === 'single' || prevCombo.kind === 'pair') &&
+          prevCombo.cards.every((card) => card.rank === '2') &&
+          prevCombo.cards.some((card) => card.id === '2H')
+        ) {
+          reason = 'Does not beat current play: needs a chop';
+        } else {
+          reason = `Does not beat current play: needs a higher ${target}`;
+        }
       }
       return { canPlay: false, action: null, combo, disabledReason: reason };
     }
@@ -376,10 +386,10 @@ export function beginnerHint(
       pile.cards.every((card) => card.rank === '2')
     ) {
       chop = view.passed.includes(playerId)
-        ? `Chop ${pile.kind === 'single' ? 'a 2' : '2s'}: 4 pairs in a row (44 55 66 77)`
+        ? 'Chop: 44 55 66 77'
         : pile.kind === 'single'
-          ? 'Chop a 2: 3 or 4 pairs in a row (44 55 66), or four of a kind'
-          : 'Chop 2s: four of a kind or 4 pairs in a row (44 55 66 77)';
+          ? 'Chop: 44 55 66 or four of a kind'
+          : 'Chop: four of a kind or 44 55 66 77';
     }
   }
   if (active && recommendPass)
