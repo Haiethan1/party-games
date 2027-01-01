@@ -18,7 +18,10 @@ export function FullName({ name, className = '' }: { name: string; className?: s
       <button
         ref={button}
         type="button"
-        className={['min-w-0 truncate text-left', className].join(' ')}
+        className={[
+          'min-w-0 truncate text-left focus-visible:outline-2 focus-visible:-outline-offset-2',
+          className,
+        ].join(' ')}
         aria-label={name}
         aria-expanded={open}
         onClick={() => setOpen(!open)}

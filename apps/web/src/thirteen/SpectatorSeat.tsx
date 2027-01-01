@@ -1,6 +1,6 @@
 import type { LobbyInfo } from '@party-games/platform';
 import type { HandMotion, ThirteenView } from '@party-games/thirteen';
-import { FullName, OpponentHand } from '@party-games/ui-kit';
+import { OpponentHand } from '@party-games/ui-kit';
 import { cardsLabel, formatOrdinalRank, getPlayerRank } from './logic.js';
 
 export function SpectatorSeat({
@@ -51,10 +51,9 @@ export function SpectatorSeat({
         {playerMap.get(anchorId)?.avatar ? (
           <span aria-hidden="true">{playerMap.get(anchorId)?.avatar} </span>
         ) : null}
-        <FullName
-          name={playerMap.get(anchorId)?.name ?? anchorId}
-          className="max-w-[120px] align-bottom"
-        />{' '}
+        <span className="[overflow-wrap:anywhere]">
+          {playerMap.get(anchorId)?.name ?? anchorId}
+        </span>{' '}
         · {cardsLabel(view.handCounts[anchorId] ?? 0)}
         {view.passed.includes(anchorId) ? ' · Passed' : ''}
         {view.knockedOut.includes(anchorId) ? ' · Knocked out' : ''}

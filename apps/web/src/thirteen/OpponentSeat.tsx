@@ -107,7 +107,7 @@ export function OpponentSeat({
               {info.avatar}
             </span>
           ) : null}
-          <FullName name={name} className="text-center" />
+          <FullName name={name} className="-my-1 -mr-2.5 py-1 pr-2.5 text-center" />
         </span>
       </span>
 
