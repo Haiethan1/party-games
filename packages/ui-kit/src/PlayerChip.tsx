@@ -65,7 +65,11 @@ export function PlayerChip({
         </span>
       ) : null}
 
-      {avatar ? <span aria-hidden="true">{avatar}</span> : null}
+      {avatar ? (
+        <span aria-hidden="true" className="shrink-0">
+          {avatar}
+        </span>
+      ) : null}
       <FullName name={name} className="font-medium max-w-[120px] sm:max-w-[160px]" />
 
       {isBot ? <Badge variant="primary">Bot</Badge> : null}

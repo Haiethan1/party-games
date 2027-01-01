@@ -1,7 +1,15 @@
 import type { Avatar } from '@party-games/platform/avatars';
 import { AvatarPicker } from '../components/AvatarPicker.js';
 import { ChatProvider } from '../components/Chat.js';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import {
@@ -88,8 +96,8 @@ export function RoomPage() {
 
   const [resolvingSeat, setResolvingSeat] = useState(true);
   const [needsJoinPrompt, setNeedsJoinPrompt] = useState(false);
-  const [avatar, setAvatar] = useState<Avatar | undefined>(
-    () => getWatchAvatar(roomCode) ?? loadSeats()[0]?.avatar,
+  const [avatar, setAvatar] = useState<Avatar | undefined>(() =>
+    isWatching(roomCode) ? getWatchAvatar(roomCode) : loadSeats()[0]?.avatar,
   );
   const [joinName, setJoinName] = useState<string>(() => loadSeats()[0]?.name ?? '');
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -1115,9 +1123,13 @@ export function RoomPage() {
               <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
               <p className="text-sm text-(--pg-text) [overflow-wrap:anywhere]">
                 Waiting:{' '}
-                {roomState.waiting
-                  ?.map((p) => (p.avatar ? `${p.avatar} ${p.name}` : p.name))
-                  .join(', ')}
+                {roomState.waiting?.map((p, i) => (
+                  <Fragment key={p.id}>
+                    {i ? ', ' : ''}
+                    {p.avatar ? <span aria-hidden="true">{p.avatar} </span> : null}
+                    {p.name}
+                  </Fragment>
+                ))}
               </p>
               <Button variant="ghost" onClick={handleLeave}>
                 Leave

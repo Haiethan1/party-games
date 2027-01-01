@@ -79,7 +79,11 @@ export function Seat({
                 : 'bg-(--pg-text-muted)/50',
             ].join(' ')}
           />
-          {avatar ? <span aria-hidden="true">{avatar}</span> : null}
+          {avatar ? (
+            <span aria-hidden="true" className="shrink-0">
+              {avatar}
+            </span>
+          ) : null}
           <FullName
             name={name}
             className="font-display text-sm sm:text-base font-semibold text-(--pg-text)"

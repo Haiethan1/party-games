@@ -1313,8 +1313,9 @@ export class RoomManager {
       queue: [],
       admitted: [],
       steppedDown: [],
-      players: setup.players.map((p) => ({
+      players: setup.players.map(({ avatar, ...p }) => ({
         ...p,
+        ...(isAvatar(avatar) ? { avatar } : {}),
         connected: p.isBot,
         ...(p.isBot ? {} : { disconnectedAt: this.now() }),
       })),

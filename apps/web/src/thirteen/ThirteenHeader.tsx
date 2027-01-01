@@ -46,7 +46,9 @@ export function ThirteenHeader({
                   <li key={id} className="flex min-w-0 items-center justify-between gap-3 py-0.5">
                     <span className="flex min-w-0 items-center gap-1">
                       {playerMap.get(id)?.avatar ? (
-                        <span aria-hidden="true">{playerMap.get(id)?.avatar}</span>
+                        <span aria-hidden="true" className="shrink-0">
+                          {playerMap.get(id)?.avatar}
+                        </span>
                       ) : null}
                       <FullName name={playerMap.get(id)?.name ?? id} />
                     </span>

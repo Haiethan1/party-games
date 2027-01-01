@@ -27,6 +27,16 @@ describe('ui-kit components', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
+  it('settles when a button would measure differently from its text', () => {
+    // WebKit leaves a button's padding out of scrollWidth; swapping the measured node looped.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.closest('button') ? 0 : 100;
+    });
+    render(<FullName name="Charlie" />);
+    expect(screen.getByRole('button', { name: 'Charlie' })).toBeInTheDocument();
+  });
   it('reveals a long name and dismisses it on Escape, blur, and outside tap', () => {
     const name = 'ABCDEFGHIJKLMNOPQRSTUVWX';
     // jsdom has no layout, so stand in for a name wider than its box.

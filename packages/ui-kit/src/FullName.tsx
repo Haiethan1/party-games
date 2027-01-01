@@ -5,66 +5,69 @@ import { createPortal } from 'react-dom';
 export function FullName({ name, className = '' }: { name: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const [truncated, setTruncated] = useState(false);
-  const element = useRef<HTMLElement | null>(null);
-  const setElement = (node: HTMLElement | null) => {
-    element.current = node;
-  };
+  const root = useRef<HTMLSpanElement>(null);
+  const text = useRef<HTMLSpanElement>(null);
 
-  // Re-observes when `truncated` swaps the element.
+  // The measured span never changes with the result: measuring a node that the result swaps out
+  // can flip forever (WebKit sizes a padded button differently from a padded span).
   useLayoutEffect(() => {
-    const node = element.current;
+    const node = text.current;
     if (!node) return;
-    const measure = () => setTruncated(node.scrollWidth > node.clientWidth);
+    const measure = () => {
+      const cut = node.scrollWidth > node.clientWidth;
+      setTruncated(cut);
+      if (!cut) setOpen(false);
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [name, truncated]);
+  }, [name]);
 
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
-      if (!element.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, [open]);
 
-  const classes = [
-    'inline-block min-w-0 truncate text-left focus-visible:outline-2 focus-visible:-outline-offset-2',
-    className,
-  ].join(' ');
-
-  if (!truncated) {
-    return (
-      <span ref={setElement} className={classes}>
-        {name}
-      </span>
-    );
-  }
-
   return (
     <>
-      <button
-        ref={setElement}
-        type="button"
-        className={classes}
-        aria-label={name}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false);
-        }}
+      <span
+        ref={root}
+        className={[
+          'relative inline-block min-w-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2',
+          className,
+        ].join(' ')}
       >
-        {name}
-      </button>
+        <span ref={text} className="block truncate" aria-hidden={truncated || undefined}>
+          {name}
+        </span>
+        {truncated ? (
+          <button
+            type="button"
+            className="absolute inset-x-0 -inset-y-2 focus-visible:outline-none"
+            aria-label={name}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            onBlur={() => setOpen(false)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !open) return;
+              // Keep this Escape from also clearing a half-built Challenge 24 answer.
+              event.stopPropagation();
+              setOpen(false);
+            }}
+          />
+        ) : null}
+      </span>
       {open
         ? createPortal(
             <div
               role="status"
-              className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-sm break-all rounded-xl border border-(--pg-primary) bg-(--pg-surface-1) p-3 text-center text-(--pg-text) shadow-lg"
+              className="pointer-events-none fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-sm break-all rounded-xl border border-(--pg-primary) bg-(--pg-surface-1) p-3 text-center text-(--pg-text) shadow-lg"
             >
               {name}
             </div>,
