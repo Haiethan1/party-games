@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { saveSeat } from '../lib/storage.js';
 import { HubPage } from './HubPage.js';
@@ -133,4 +133,32 @@ it('sends clientId when joining a room and shows removed error message', async (
     expect.any(Function),
   );
   expect(await screen.findByRole('alert')).toHaveTextContent('You were removed from this room');
+});
+
+it('puts joining friends before hosting and removes availability filler', () => {
+  renderHubPage();
+  const headings = screen
+    .getAllByRole('heading', { level: 2 })
+    .map((heading) => heading.textContent);
+  expect(headings.indexOf('Join friends')).toBeLessThan(headings.indexOf('Host a game'));
+  expect(screen.queryByText('Playable')).not.toBeInTheDocument();
+  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});
+
+it('opens the room when joining a full room by code', async () => {
+  emit.mockImplementation((_event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    ack({ ok: false, error: { code: 'room-full', message: 'full' } });
+  });
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<HubPage />} />
+        <Route path="/r/:code" element={<p>Room page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  fireEvent.change(screen.getByLabelText('Room code character 1'), { target: { value: 'ABCD' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+  expect(await screen.findByText('Room page')).toBeInTheDocument();
 });

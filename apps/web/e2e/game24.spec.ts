@@ -124,7 +124,7 @@ test('full Challenge 24 multiplayer flow with reconnect and mobile/desktop scree
     // 1. Hub
     await hostPage.goto('/');
     await expect(hostPage.getByRole('heading', { name: 'Party Games' })).toBeVisible();
-    await expect(hostPage.getByText('Coming soon')).toBeVisible();
+    await expect(hostPage.getByText('Coming soon')).toHaveCount(0);
     await captureMobileAndDesktop(hostPage, 'hub');
 
     // 2. Host creates room
