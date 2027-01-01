@@ -216,6 +216,30 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('drags an unselected raised run together in hand order', () => {
+    const cards = [
+      makeCard('3', 'spades'),
+      makeCard('4', 'clubs'),
+      makeCard('5', 'hearts'),
+      makeCard('6', 'hearts'),
+    ];
+    const onChange = vi.fn();
+    render(<Hand cards={cards} raisedIds={['4C', '5H']} onChange={onChange} />);
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY: 0, button: 0 });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+    fireEvent(screen.getByRole('button', { name: '4 of clubs' }), pointer('pointerdown', 45));
+    fireEvent(window, pointer('pointermove', 0));
+    fireEvent(window, pointer('pointerup', 0));
+    expect(onChange.mock.lastCall?.[0].map((card: PlayingCard) => card.id)).toEqual([
+      '4C',
+      '5H',
+      '3S',
+      '6H',
+    ]);
+  });
   it('keeps a short hand in its row when a sideways drag drifts down', () => {
     const cards = createDeck().slice(0, 7);
     const onChange = vi.fn();

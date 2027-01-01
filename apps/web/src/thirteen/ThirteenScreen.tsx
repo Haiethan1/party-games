@@ -60,6 +60,7 @@ export function ThirteenScreen({
     reconcileHandOrder([], view.hand),
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [raisedIds, setRaisedIds] = useState<string[]>([]);
   const [staging, setStaging] = useState<StagingState>(EMPTY_STAGING_STATE);
   const [notice, setNotice] = useState<string | null>(null);
   const stagingRef = useRef(staging);
@@ -80,6 +81,7 @@ export function ThirteenScreen({
     const handSet = new Set(view.hand);
     setHandCards((prev) => reconcileHandOrder(prev, view.hand));
     setSelectedIds((prev) => prev.filter((id) => handSet.has(id)));
+    setRaisedIds((prev) => prev.filter((id) => handSet.has(id)));
   }, [handKey]);
 
   // Clear action error when version advances.
@@ -383,6 +385,8 @@ export function ThirteenScreen({
               selfRank={selfRank}
               selectedIds={selectedIds}
               setSelectedIds={setSelectedIds}
+              raisedIds={raisedIds}
+              setRaisedIds={setRaisedIds}
               hintsEnabled={hintsEnabled}
               setHintsEnabled={setHintsEnabled}
               handCards={handCards}

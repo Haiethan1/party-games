@@ -140,6 +140,79 @@ async function findActivePage(pages: readonly Page[]): Promise<{
   throw new Error('Timed out waiting for an active Thirteen turn or game-over state');
 }
 
+test('selected cards can be dragged between rows with touch at phone width', async ({
+  browser,
+}) => {
+  const contexts = await Promise.all(
+    Array.from({ length: 4 }, () =>
+      browser.newContext({ viewport: { width: 360, height: 844 }, hasTouch: true, isMobile: true }),
+    ),
+  );
+  const pages = await Promise.all(contexts.map((context) => context.newPage()));
+  const [host, second, third, fourth] = pages as [Page, Page, Page, Page];
+  try {
+    await host.goto('/');
+    await host.getByTestId('game-card-thirteen').click();
+    await host.getByLabel('Your name').fill('Alice');
+    await host.getByRole('button', { name: 'Create room' }).click();
+    const code = ((await host.getByTestId('lobby-room-code').textContent()) ?? '').trim();
+    await joinThirteenRoom(second, 'Bob', code);
+    await joinThirteenRoom(third, 'Cara', code);
+    await joinThirteenRoom(fourth, 'Dan', code);
+    await host.getByRole('button', { name: 'Start game' }).click();
+    await expect(host.getByTestId('card-hand-track')).toBeVisible();
+    const cards = host.locator('[data-testid="card-hand-track"] button[data-card-id]');
+    await expect(cards).toHaveCount(13);
+    const before = await cards.evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute('data-card-id')),
+    );
+    await cards.nth(0).click();
+    await cards.nth(1).click();
+    const toggle = host.getByRole('button', { name: 'Raise cards' });
+    await expect(toggle).toBeVisible();
+    const positions = await host
+      .getByTestId('card-hand')
+      .locator('button')
+      .evaluateAll((elements) =>
+        elements
+          .filter((element) =>
+            ['Rank (13)', 'Suit', 'Raise cards', 'Move card left', 'Move card right'].includes(
+              element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '',
+            ),
+          )
+          .map((element) => element.getBoundingClientRect().top),
+      );
+    expect(positions).toHaveLength(5);
+    expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(2);
+    await host.evaluate(() => {
+      document.body.style.minHeight = '1800px';
+    });
+    await cards.nth(0).scrollIntoViewIfNeeded();
+    const box = await cards.nth(0).boundingBox();
+    expect(box).not.toBeNull();
+    const cdp = await host.context().newCDPSession(host);
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const delta of [15, 35, 60, 90]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y + delta }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect
+      .poll(() =>
+        cards.evaluateAll((elements) =>
+          elements.map((element) => element.getAttribute('data-card-id')),
+        ),
+      )
+      .toEqual([...before.slice(2, 8), before[0], before[1], ...before.slice(8)]);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
+
 test('full 4-player Thirteen flow with lobby 4-player gate, random legal play loop, and mobile screenshots', async ({
   browser,
 }) => {
