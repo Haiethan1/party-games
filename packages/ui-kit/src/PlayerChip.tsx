@@ -1,5 +1,6 @@
 import type { HTMLAttributes } from 'react';
 import { Badge } from './Badge.js';
+import { FullName } from './FullName.js';
 import { CrownIcon } from './icons.js';
 
 export interface PlayerChipProps extends HTMLAttributes<HTMLDivElement> {
@@ -29,7 +30,7 @@ export function PlayerChip({
   return (
     <div
       className={[
-        'inline-flex min-w-0 items-center gap-2 rounded-[14px] border px-3 py-2 text-sm',
+        'inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm',
         'transition-colors duration-150',
         isSelf
           ? 'bg-(--pg-chip-selected) border-(--pg-primary)/55 text-(--pg-text)'
@@ -65,7 +66,7 @@ export function PlayerChip({
       ) : null}
 
       {avatar ? <span aria-hidden="true">{avatar}</span> : null}
-      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{name}</span>
+      <FullName name={name} className="font-medium max-w-[120px] sm:max-w-[160px]" />
 
       {isBot ? <Badge variant="primary">Bot</Badge> : null}
 
