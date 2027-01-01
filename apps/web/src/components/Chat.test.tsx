@@ -13,35 +13,47 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('hides the preview when it overlaps a control', () => {
-  let receive: (message: { playerId: string; text: string }) => void = () => {};
-  const socket = {
-    on: vi.fn((_event, handler) => {
-      receive = handler;
-    }),
-    off: vi.fn(),
-  } as unknown as Socket;
-  let collision = true;
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.getAttribute('data-testid') === 'chat-preview')
-      return DOMRect.fromRect({ x: 10, y: 10, width: 50, height: 20 });
-    if (this.getAttribute('aria-label') === 'Other control')
-      return DOMRect.fromRect({ x: collision ? 20 : 100, y: 10, width: 20, height: 20 });
-    return DOMRect.fromRect();
-  });
-  render(
-    <ChatProvider socket={socket} room={null} enabled>
-      <ChatButton />
-      <button aria-label="Other control">Other</button>
-    </ChatProvider>,
-  );
-  act(() => receive({ playerId: 'p2', text: 'Hello' }));
-  expect(screen.getByTestId('chat-preview')).not.toBeVisible();
-  expect(screen.getByTestId('chat-unread')).toBeVisible();
-  collision = false;
-  act(() => receive({ playerId: 'p2', text: 'Hello again' }));
-  expect(screen.getByTestId('chat-preview')).toBeVisible();
-});
+it.each(['control', 'game24-turn-timer', 'round-indicator'])(
+  'hides the preview when it overlaps %s',
+  (target) => {
+    let receive: (message: { playerId: string; text: string }) => void = () => {};
+    const socket = {
+      on: vi.fn((_event, handler) => {
+        receive = handler;
+      }),
+      off: vi.fn(),
+    } as unknown as Socket;
+    let collision = true;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.getAttribute('data-testid') === 'chat-preview')
+        return DOMRect.fromRect({ x: 10, y: 10, width: 50, height: 20 });
+      if (
+        this.getAttribute('aria-label') === 'Other control' ||
+        this.getAttribute('data-testid') === target
+      )
+        return DOMRect.fromRect({ x: collision ? 20 : 100, y: 10, width: 20, height: 20 });
+      return DOMRect.fromRect();
+    });
+    render(
+      <ChatProvider socket={socket} room={null} enabled>
+        <ChatButton />
+        {target === 'control' ? (
+          <button aria-label="Other control">Other</button>
+        ) : (
+          <span data-testid={target}>Other</span>
+        )}
+      </ChatProvider>,
+    );
+    act(() => receive({ playerId: 'p2', text: 'Hello' }));
+    expect(screen.getByTestId('chat-preview')).not.toBeVisible();
+    expect(screen.getByTestId('chat-unread')).toBeVisible();
+    collision = false;
+    act(() => receive({ playerId: 'p2', text: 'Hello again' }));
+    expect(screen.getByTestId('chat-preview')).toBeVisible();
+  },
+);
 
 it('renders messages literally and persists chat mute', () => {
   let receive: (message: { playerId: string; text: string }) => void = () => {};

@@ -309,7 +309,7 @@ export function ChatButton() {
             // Keep the unread badge when the preview would cover controls or the table.
             const overlaps = Array.from(
               document.querySelectorAll(
-                'a, button, select, summary, input, [data-testid="card-table"], [data-testid="thirteen-turn-timer"], [data-testid="thirteen-turn-indicator"]',
+                'a, button, select, summary, input, [data-testid="card-table"], [data-testid="thirteen-turn-timer"], [data-testid="thirteen-turn-indicator"], [data-testid="game24-turn-timer"], [data-testid="round-indicator"]',
               ),
             ).some((target) => {
               if (chat.buttonRef.current?.contains(target)) return false;
