@@ -120,6 +120,72 @@ describe('RoomPage connection error handling', () => {
 describe('RoomPage mid-game reconnect handling', () => {
   const seat = { seatToken: 'tok-123', code: 'ABCD', name: 'Alice' };
 
+  it('resends the latest raised cards only after the reconnect ack', async () => {
+    saveSeat(seat);
+    mockSocket.connected = true;
+    let reconnectAck: ((response: unknown) => void) | undefined;
+    let calls = 0;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event !== 'room:reconnect' || typeof ack !== 'function') return;
+      if (++calls === 1) (ack as (response: unknown) => void)({ ok: true, playerId: 'p1' });
+      else reconnectAck = ack as (response: unknown) => void;
+    });
+    renderRoomPage();
+    await act(async () => {});
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'thirteen',
+        host: 'p1',
+        started: true,
+        version: 1,
+        players: [
+          { id: 'p1', name: 'Alice', connected: true, isBot: false },
+          { id: 'p2', name: 'Bob', connected: true, isBot: false },
+          { id: 'p3', name: 'Cara', connected: true, isBot: false },
+          { id: 'p4', name: 'Dan', connected: true, isBot: false },
+        ],
+      });
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2', 'p3', 'p4'],
+          hand: ['3S', '3C', '5D'],
+          handCounts: { p1: 3, p2: 3, p3: 3, p4: 3 },
+          currentTurn: 'p1',
+          trickLeader: 'p1',
+          lastPlay: null,
+          passed: [],
+          finishedOrder: [],
+          knockedOut: [],
+          hasPlayed: { p1: true, p2: true },
+          isFirstPlayOfGame: false,
+          instantWins: {},
+          rankings: null,
+          transfers: [],
+          history: [],
+          pointDeltas: null,
+          over: false,
+        },
+      });
+    });
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    act(() => vi.advanceTimersByTime(250));
+    expect(mockSocket.emit).toHaveBeenLastCalledWith('hand:motion', { count: 3, raised: [0] });
+    mockSocket.emit.mockClear();
+    mockSocket.connected = true;
+    await act(async () => mockSocket.trigger('connect'));
+    expect(reconnectAck).toBeDefined();
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === 'hand:motion')).toHaveLength(0);
+    await act(async () => reconnectAck?.({ ok: true, playerId: 'p1' }));
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === 'hand:motion')).toEqual([
+      ['hand:motion', { count: 3, raised: [0] }],
+    ]);
+  });
+
   async function enterMidGame(
     onReconnect: (payload: unknown, ack: (res: unknown) => void) => void,
   ): Promise<void> {

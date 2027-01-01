@@ -15,6 +15,7 @@ import {
   type PluginRegistry,
   type SpectatedRoom,
 } from '@party-games/platform';
+import { parseHandMotion, type HandMotion, type ThirteenView } from '@party-games/thirteen';
 import { Server as SocketIOServer, type ServerOptions, type Socket } from 'socket.io';
 import { createLogger, type Logger } from './log.js';
 import { defaultRegistry } from './registry.js';
@@ -343,6 +344,25 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
   // Kept apart from `bindings`, so every seat action rejects an onlooker as not-in-room.
   const spectators = new Map<string, SpectatedRoom>();
   const botTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Last raised slots of each seat, by room code, for those who arrive later. Never logged. */
+  const handStates = new Map<string, Map<string, HandMotion>>();
+
+  /** Cards in a seat's hand, or null unless it is playing a running Game 13. */
+  const handCount = (code: string, playerId: string): number | null => {
+    if (manager.roomGameId(code) !== 'thirteen') return null;
+    const info = manager.lobbyInfo(code);
+    if (!info.started || !info.players.some((p) => p.id === playerId)) return null;
+    const view = manager.viewFor(code, playerId).view as ThirteenView;
+    return view.over ? null : view.hand.length;
+  };
+
+  const sendHandStates = (socket: Socket, code: string): void => {
+    for (const [playerId, state] of handStates.get(code) ?? []) {
+      if (handCount(code, playerId) === state.count) {
+        socket.emit('hand:motion', { playerId, ...state });
+      }
+    }
+  };
 
   const turnTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -534,6 +554,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     // Its own, per socket only: the client does not retry a leave, so rejecting a real one would
     // strand the seat. Getting into a room is already limited per IP.
     const leaveBucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
+    // Well above the client's four a second, and apart from moves so neither can starve the other.
+    const motionBucket = new TokenBucket({ capacity: 10, refillPerSec: 10, now });
 
     socket.on('error', () => {
       // Prevent unhandled socket error events from crashing the process.
@@ -607,6 +629,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         bindings.set(socket.id, { code: normalizedCode, playerId: res.playerId });
         void socket.join(`room:${normalizedCode}`);
         emitRoomUpdate(normalizedCode);
+        sendHandStates(socket, normalizedCode);
         syncConnectedPlayers();
         logger.info('room.joined', { code: normalizedCode, playerId: res.playerId });
         sendAck(ack, { ok: true, code: normalizedCode, ...res });
@@ -636,6 +659,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         bindings.set(socket.id, { code: res.code, playerId: res.playerId });
         void socket.join(`room:${res.code}`);
         emitRoomUpdate(res.code);
+        sendHandStates(socket, res.code);
         telemetry.recordReconnect();
         syncConnectedPlayers();
         logger.info('room.reconnected', { code: res.code, playerId: res.playerId });
@@ -671,6 +695,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         spectators.set(socket.id, watched);
         void socket.join(`room:${watched.code}`);
         updateSpectator(socket, watched);
+        sendHandStates(socket, watched.code);
         logger.info('room.watched', { code: watched.code });
         sendAck(ack, { ok: true, code: watched.code });
       } catch (err) {
@@ -985,6 +1010,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           throw new RoomError('not-in-room', 'Socket is not in a room');
         }
         manager.start(binding.code, binding.playerId);
+        handStates.delete(binding.code);
         if (gameLog) {
           const setup = manager.gameSetup(binding.code);
           loggedRooms.set(setup.roomId, setup.code);
@@ -1080,6 +1106,23 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       })();
     });
 
+    // Cosmetic and short-lived, so it is not game state: no version, no log, silently dropped.
+    socket.on('hand:motion', (payload: unknown) => {
+      try {
+        const binding = bindings.get(socket.id);
+        if (!binding || !motionBucket.consume()) return;
+        const { code, playerId } = binding;
+        const count = handCount(code, playerId);
+        const motion = count === null ? null : parseHandMotion(payload, count);
+        if (!motion) return;
+        const seats = handStates.get(code) ?? new Map<string, HandMotion>();
+        handStates.set(code, seats.set(playerId, { count: motion.count, raised: motion.raised }));
+        socket.to(`room:${code}`).emit('hand:motion', { playerId, ...motion });
+      } catch {
+        // The room closed under us.
+      }
+    });
+
     socket.on('disconnect', () => {
       spectators.delete(socket.id);
       // Shutting down drops everyone one by one, which must not change the saved rooms.
@@ -1111,6 +1154,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       logger.info('room.host_passed', { code, reason: 'disconnected' });
     }
     const swept = manager.sweepIdle();
+    for (const code of handStates.keys()) {
+      if (!manager.roomGameId(code)) handStates.delete(code);
+    }
     // Also refreshes the age of saved lobbies, so an open room is never dropped as stale on load.
     for (const [, code] of alive) saveRoom(code);
     if (swept > 0) {

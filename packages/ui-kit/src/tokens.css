@@ -555,7 +555,33 @@
   animation: pg-play-to-center 260ms var(--pg-ease) both;
 }
 
+@keyframes pg-opponent-move {
+  from {
+    translate: var(--pg-motion-x) var(--pg-motion-y);
+  }
+}
+@keyframes pg-opponent-shuffle {
+  50% {
+    translate: 0 -5px;
+  }
+}
+.pg-opponent-move {
+  animation: pg-opponent-move 350ms ease-out;
+  outline: 2px solid #ffcf4a;
+  outline-offset: 1px;
+}
+.pg-opponent-shuffle {
+  animation: pg-opponent-shuffle 350ms ease-in-out;
+}
 @media (prefers-reduced-motion: reduce) {
+  .pg-opponent-move,
+  .pg-opponent-shuffle {
+    animation: none;
+  }
+  .pg-opponent-shuffle {
+    outline: 2px solid #ffcf4a;
+    outline-offset: 1px;
+  }
   *,
   *::before,
   *::after {

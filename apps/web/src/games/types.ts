@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { Challenge24View } from '@party-games/challenge24';
-import type { ThirteenAction, ThirteenView } from '@party-games/thirteen';
+import type { HandMotion, ThirteenAction, ThirteenView } from '@party-games/thirteen';
 import type { LobbyInfo } from '@party-games/platform';
 import type { PushToastInput } from '@party-games/ui-kit';
 
@@ -18,6 +18,8 @@ export interface ValuesProps {
   busy: boolean;
 }
 export interface ScreenProps<V> {
+  handMotions?: Record<string, HandMotion & { seq: number }>;
+  onHandMotion?: (motion: HandMotion) => void;
   room: LobbyInfo;
   spectating?: boolean;
   playerId: string;

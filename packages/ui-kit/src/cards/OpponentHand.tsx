@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type HTMLAttributes } from 'react';
+import type { HandMove } from './Hand.js';
 
 export type OpponentHandOrientation = 'horizontal' | 'vertical';
 export type OpponentHandSize = 'xs' | 'sm';
@@ -14,6 +15,8 @@ export interface OpponentHandProps extends HTMLAttributes<HTMLDivElement> {
   fanned?: boolean;
   /** Accessible region label (must not expose card identities or require numeric count). */
   label?: string;
+  raised?: readonly number[] | undefined;
+  motion?: (HandMove & { seq: number }) | undefined;
 }
 
 const PORTRAIT_DIMS: Record<OpponentHandSize, { width: number; height: number; radius: string }> = {
@@ -115,6 +118,8 @@ export function OpponentHand({
   size = 'sm',
   fanned,
   label = 'Opponent hand',
+  raised = [],
+  motion,
   className = '',
   ...props
 }: OpponentHandProps) {
@@ -123,6 +128,27 @@ export function OpponentHand({
 
   const normalizedCount = normalizeCount(count);
   const shouldFan = (fanned ?? true) && normalizedCount > 2;
+  const [doneSeq, setDoneSeq] = useState<number | undefined>();
+  useEffect(() => {
+    if (!motion) return;
+    const timer = window.setTimeout(() => setDoneSeq(motion.seq), 500);
+    return () => window.clearTimeout(timer);
+  }, [motion?.seq]);
+  const motionFor = (index: number, step: number) => {
+    if (!motion || doneSeq === motion.seq) return {};
+    if (motion.type === 'sort') return { 'data-motion': 'sort', className: 'pg-opponent-shuffle' };
+    const offset = index - motion.to;
+    if (offset < 0 || offset >= motion.from.length) return {};
+    const delta = (motion.from[offset]! - index) * step;
+    return {
+      'data-motion': 'move',
+      className: 'pg-opponent-move',
+      style: {
+        '--pg-motion-x': orientation === 'horizontal' ? `${delta}px` : '0px',
+        '--pg-motion-y': orientation === 'vertical' ? `${delta}px` : '0px',
+      },
+    };
+  };
 
   useEffect(() => {
     if (orientation !== 'horizontal') {
@@ -226,17 +252,20 @@ export function OpponentHand({
             const dist = index - mid;
             const angleDeg = shouldFan ? clamp(dist * 0.8, -4, 4) : 0;
             const topPx = 4 + index * step;
+            const animation = motionFor(index, step);
 
             return (
               <div
-                key={index}
+                key={`${index}-${animation['data-motion'] ? motion?.seq : ''}`}
                 role="img"
-                aria-label="Face-down card"
+                aria-label={raised.includes(index) ? 'Face-down card, raised' : 'Face-down card'}
+                data-motion={animation['data-motion']}
                 data-testid="opponent-card-back"
                 data-face-down="true"
                 className={[
                   'absolute border border-[#ffcf4a]/35 bg-[#1e1848] bg-gradient-to-br from-[#342a73] to-[#1e1848] p-[2px] shadow-[0_3px_8px_rgba(5,7,15,0.45)]',
                   dims.radius,
+                  animation.className,
                 ].join(' ')}
                 style={{
                   width: `${cardW}px`,
@@ -245,6 +274,8 @@ export function OpponentHand({
                   top: `${topPx}px`,
                   zIndex: index + 1,
                   transform: angleDeg !== 0 ? `rotate(${angleDeg}deg)` : undefined,
+                  translate: raised.includes(index) ? '5px 0' : undefined,
+                  ...animation.style,
                 }}
               >
                 <OpponentCardBack orientation="vertical" radiusClass={dims.radius} />
@@ -297,17 +328,20 @@ export function OpponentHand({
           const angleDeg = shouldFan ? clamp(dist * 1.1, -6, 6) : 0;
           const arcY = shouldFan ? Math.min(4, dist * dist * 0.14) : 0;
           const leftPx = index * step;
+          const animation = motionFor(index, step);
 
           return (
             <div
-              key={index}
+              key={`${index}-${animation['data-motion'] ? motion?.seq : ''}`}
               role="img"
-              aria-label="Face-down card"
+              aria-label={raised.includes(index) ? 'Face-down card, raised' : 'Face-down card'}
+              data-motion={animation['data-motion']}
               data-testid="opponent-card-back"
               data-face-down="true"
               className={[
                 'absolute border border-[#ffcf4a]/35 bg-[#1e1848] bg-gradient-to-br from-[#342a73] to-[#1e1848] p-[2px] shadow-[0_3px_8px_rgba(5,7,15,0.45)]',
                 dims.radius,
+                animation.className,
               ].join(' ')}
               style={{
                 width: `${cardW}px`,
@@ -316,6 +350,8 @@ export function OpponentHand({
                 top: `${arcY}px`,
                 zIndex: index + 1,
                 transform: angleDeg !== 0 ? `rotate(${angleDeg}deg)` : undefined,
+                translate: raised.includes(index) ? '0 -5px' : undefined,
+                ...animation.style,
               }}
             >
               <OpponentCardBack orientation="horizontal" radiusClass={dims.radius} />

@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Card } from './Card.js';
 import { Hand } from './Hand.js';
-import { compareThirteenByRank, createDeck, makeCard, type PlayingCard } from './model.js';
+import {
+  compareThirteenByRank,
+  compareThirteenBySuit,
+  createDeck,
+  makeCard,
+  type PlayingCard,
+} from './model.js';
 import { OpponentHand } from './OpponentHand.js';
 import { StagingTray } from './StagingTray.js';
 
@@ -97,6 +103,33 @@ describe('Card', () => {
 });
 
 describe('OpponentHand', () => {
+  it('shows raised backs and marks the destination of a move', () => {
+    render(
+      <OpponentHand count={3} raised={[1]} motion={{ type: 'move', from: [0], to: 2, seq: 1 }} />,
+    );
+    expect(screen.getByRole('img', { name: 'Face-down card, raised' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('opponent-card-back')[2]).toHaveAttribute('data-motion', 'move');
+  });
+
+  it('marks a new motion in the first committed render', () => {
+    const observed: (string | undefined)[] = [];
+    function HandWithObserver({ seq }: { seq: number }) {
+      useLayoutEffect(() => {
+        observed.push(screen.getAllByTestId('opponent-card-back')[2]?.dataset.motion);
+      }, [seq]);
+      return <OpponentHand count={3} motion={{ type: 'move', from: [0], to: 2, seq }} />;
+    }
+    const { rerender } = render(<HandWithObserver seq={1} />);
+    rerender(<HandWithObserver seq={2} />);
+    expect(observed).toEqual(['move', 'move']);
+  });
+
+  it('marks all backs for a generic sort', () => {
+    render(<OpponentHand count={3} motion={{ type: 'sort', seq: 1 }} />);
+    expect(
+      screen.getAllByTestId('opponent-card-back').every((card) => card.dataset.motion === 'sort'),
+    ).toBe(true);
+  });
   it('paints card backs on a solid color so a dropped gradient cannot leave them transparent', () => {
     render(
       <div>
@@ -216,6 +249,25 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('reports both sort buttons generically and ignores unchanged sorts', () => {
+    const cards = [makeCard('4', 'clubs'), makeCard('3', 'spades')];
+    const onChange = vi.fn();
+    const options = [
+      { id: 'rank', label: 'Rank', comparator: compareThirteenByRank },
+      { id: 'suit', label: 'Suit', comparator: compareThirteenBySuit },
+    ];
+    const { rerender } = render(<Hand cards={cards} sortOptions={options} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Rank' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Suit' }));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange.mock.calls.map((call) => call[1])).toEqual([
+      { type: 'sort' },
+      { type: 'sort' },
+    ]);
+    rerender(<Hand cards={[cards[1]!, cards[0]!]} sortOptions={options} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Rank' }));
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
   it('raises selected and unselected cards by the same offset', () => {
     const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
     const onRaisedChange = vi.fn();
@@ -323,7 +375,11 @@ describe('Hand', () => {
     fireEvent(screen.getByRole('button', { name: 'Ace of spades' }), pointer('pointerdown', 0, 0));
     fireEvent(window, pointer('pointermove', 45, 60));
     fireEvent(window, pointer('pointerup', 45, 60));
-    expect(onChange).toHaveBeenCalledWith([cards[1], cards[0], ...cards.slice(2)]);
+    expect(onChange).toHaveBeenCalledWith([cards[1], cards[0], ...cards.slice(2)], {
+      type: 'move',
+      from: [0],
+      to: 1,
+    });
   });
 
   it('does not report keyboard moves beyond either boundary', () => {
@@ -349,7 +405,11 @@ describe('Hand', () => {
     const moveLeft = screen.getByRole('button', { name: 'Move card left' });
     expect(moveLeft).toBeEnabled();
     fireEvent.click(moveLeft);
-    expect(onChange).toHaveBeenCalledWith([cards[0], cards[2], cards[1]]);
+    expect(onChange).toHaveBeenCalledWith([cards[0], cards[2], cards[1]], {
+      type: 'move',
+      from: [0, 2],
+      to: 0,
+    });
   });
 
   it('focuses a moved card after using a move button', async () => {
@@ -474,11 +534,10 @@ describe('Hand', () => {
 
     // Click Sort 13 button -> sorts 3S, AC, 2H
     fireEvent.click(screen.getByRole('button', { name: 'Sort 13' }));
-    expect(onChange).toHaveBeenCalledWith([
-      makeCard('3', 'spades'),
-      makeCard('A', 'clubs'),
-      makeCard('2', 'hearts'),
-    ]);
+    expect(onChange).toHaveBeenCalledWith(
+      [makeCard('3', 'spades'), makeCard('A', 'clubs'), makeCard('2', 'hearts')],
+      { type: 'sort' },
+    );
   });
 
   it('reorders via keyboard buttons, Shift+Arrow keys, and pointer drag', () => {

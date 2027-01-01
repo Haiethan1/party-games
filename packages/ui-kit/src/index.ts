@@ -1,7 +1,7 @@
 export { Badge, type BadgeProps, type BadgeVariant } from './Badge.js';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button.js';
 export { Card, type CardBaseProps, type CardProps, type CardSize } from './cards/Card.js';
-export { Hand, type HandProps, type HandSortOption } from './cards/Hand.js';
+export { Hand, type HandProps, type HandSortOption, type HandMove } from './cards/Hand.js';
 export {
   OpponentHand,
   type OpponentHandOrientation,

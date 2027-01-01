@@ -8,6 +8,7 @@ import {
   compareThirteenByRank,
   compareThirteenBySuit,
   type HandSortOption,
+  type HandMove,
   type PlayingCard,
 } from '@party-games/ui-kit';
 import { ChatBubble } from '../components/Chat.js';
@@ -34,7 +35,7 @@ export function PlayerHandPanel({
   hintsEnabled,
   setHintsEnabled,
   handCards,
-  setHandCards,
+  onHandOrderChange,
   hints,
   setNotice,
   submitting,
@@ -63,7 +64,7 @@ export function PlayerHandPanel({
   hintsEnabled: boolean;
   setHintsEnabled: Dispatch<SetStateAction<boolean>>;
   handCards: PlayingCard[];
-  setHandCards: Dispatch<SetStateAction<PlayingCard[]>>;
+  onHandOrderChange: (cards: PlayingCard[], move: HandMove) => void;
   hints: { disabledIds: string[]; recommendPass: boolean } | null;
   setNotice: Dispatch<SetStateAction<string | null>>;
   submitting: boolean;
@@ -141,7 +142,7 @@ export function PlayerHandPanel({
             setNotice(null);
             setSelectedIds(ids);
           }}
-          onChange={setHandCards}
+          onChange={onHandOrderChange}
           sortOptions={THIRTEEN_SORT_OPTIONS}
           disabled={submitting || selfInactive}
         />

@@ -1769,6 +1769,104 @@ describe('spectators', () => {
     expect(watcher.views).toHaveLength(count);
   });
 
+  it('relays only slot numbers of a hand, to the others and to late arrivals', async () => {
+    const connect = await start();
+    const host = await connect();
+    const created = await emitAck<{ code: string }>(host.socket, 'room:create', {
+      gameId: 'thirteen',
+      name: 'Ann',
+    });
+    const players = [host];
+    let seatToken = '';
+    for (const name of ['Bo', 'Cy', 'Di']) {
+      const player = await connect();
+      const joined = await emitAck<{ seatToken: string }>(player.socket, 'room:join', {
+        code: created.code,
+        name,
+      });
+      if (name === 'Bo') seatToken = joined.seatToken;
+      players.push(player);
+    }
+    const [, bo] = players as [typeof host, typeof host];
+    const heard = (client: typeof host) => {
+      const motions: unknown[] = [];
+      client.socket.on('hand:motion', (m: unknown) => motions.push(m));
+      return motions;
+    };
+    const atHost = heard(host);
+    const atBo = heard(bo);
+    // Some deals win instantly; redeal until there is a running game.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      for (const p of players) {
+        p.views.length = 0;
+        // A redeal's earlier cards would read as leaks below.
+        p.captured.length = 0;
+      }
+      await emitAck(host.socket, 'room:start', {});
+      await waitForCondition(() => players.every((p) => p.views.length > 0));
+      if (!host.views[0]!.view.over) break;
+      await emitAck(host.socket, 'room:playAgain', {});
+    }
+    const watcher = await connect();
+    const atWatcher = heard(watcher);
+    await emitAck(watcher.socket, 'room:watch', { code: created.code });
+
+    const card = host.views[0]!.view.hand[0]!;
+    // Handled in order, so the ack of a later event means these were already dropped.
+    const flush = (client: typeof host) => emitAck(client.socket, 'room:start', {});
+    for (const bad of [
+      { count: 13, raised: [], cards: [card] },
+      { count: 13, raised: [card] },
+      { count: 12, raised: [] },
+      { count: 13, raised: [13] },
+      { count: 13, raised: [], move: { type: 'move', from: [0], to: 1, card } },
+      { count: 13, raised: [], staged: [0] },
+      card,
+    ]) {
+      host.socket.emit('hand:motion', bad);
+    }
+    watcher.socket.emit('hand:motion', { count: 13, raised: [0] });
+    await flush(host);
+    await flush(watcher);
+    await flush(bo);
+    expect([atHost, atBo, atWatcher]).toEqual([[], [], []]);
+
+    const move = { type: 'move', from: [0, 1], to: 5 };
+    host.socket.emit('hand:motion', { count: 13, raised: [5, 6], move });
+    await waitForCondition(() => atBo.length > 0 && atWatcher.length > 0);
+    const relayed = { playerId: 'p1', count: 13, raised: [5, 6], move };
+    expect(atBo).toEqual([relayed]);
+    expect(atWatcher).toEqual([relayed]);
+    await flush(host);
+    expect(atHost).toEqual([]);
+    for (const p of [bo, watcher]) {
+      const seen = JSON.stringify(p.captured);
+      expect(host.views[0]!.view.hand.filter((id) => seen.includes(`"${id}"`))).toEqual([]);
+    }
+
+    // A late onlooker and a returning player get the raised slots, not the old movement.
+    const state = { playerId: 'p1', count: 13, raised: [5, 6] };
+    const late = await connect();
+    const atLate = heard(late);
+    await emitAck(late.socket, 'room:watch', { code: created.code });
+    await waitForCondition(() => atLate.length > 0);
+    expect(atLate).toEqual([state]);
+    const back = await connect();
+    const atBack = heard(back);
+    await emitAck(back.socket, 'room:reconnect', { seatToken });
+    await waitForCondition(() => atBack.length > 0);
+    expect(atBack).toEqual([state]);
+
+    // A new game forgets them.
+    await emitAck(host.socket, 'room:cancel', {});
+    await emitAck(host.socket, 'room:start', {});
+    const next = await connect();
+    const atNext = heard(next);
+    await emitAck(next.socket, 'room:watch', { code: created.code });
+    await flush(next);
+    expect(atNext).toEqual([]);
+  });
+
   it('gives up the seat on watching, and is sent home when the room closes', async () => {
     const connect = await start();
     const host = await connect();
