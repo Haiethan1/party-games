@@ -9,8 +9,6 @@ scripts/hooks/**
 .agents/hooks.json
 
 # The checks, what defines what they run, and the review rubric
-package.json
-apps/web/package.json
 vitest.config.ts
 apps/web/playwright.config.ts
 eslint.config.js
@@ -21,10 +19,6 @@ pnpm-workspace.yaml
 patches/**
 REVIEW.md
 
-# Screenshot baselines: the owner approves what the screens look like
-apps/web/e2e/__screenshots__/**
-
-# Game rules truth
-games/*/scenarios/**
+# Agent instructions
 AGENTS.md
 CLAUDE.md
