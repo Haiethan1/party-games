@@ -77,6 +77,48 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it.each([false, true])(
+    'shows room points to spectating=%s without applying transfers',
+    (spectating) => {
+      const room = {
+        ...ROOM,
+        players: [
+          ...ROOM.players.map((p, i) => ({ ...p, score: [0, -7, 12, 3][i]! })),
+          { id: 'waiting', name: 'Waiting', connected: true, isBot: false, score: 99 },
+        ],
+      };
+      render(
+        <ThirteenScreen
+          room={room}
+          playerId={spectating ? '' : 'p1'}
+          spectating={spectating}
+          version={1}
+          onAction={vi.fn()}
+          view={makeView({
+            transfers: [{ from: 'p2', to: 'p1', amount: 2, reason: 'breaker-on-2' }],
+          })}
+        />,
+      );
+      fireEvent.click(screen.getByText('Points', { selector: 'summary' }));
+      const panel = screen.getByTestId('thirteen-points');
+      expect(panel.closest('details')).toHaveAttribute('open');
+      const rows = panel.querySelectorAll('li');
+      expect(Array.from(rows).map((row) => row.textContent)).toEqual([
+        'Alice0',
+        'Bob-7',
+        'Cara12',
+        'Dan3',
+      ]);
+    },
+  );
+
+  it('does not show points before scores exist', () => {
+    render(
+      <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={makeView()} />,
+    );
+    expect(screen.queryByText('Points', { selector: 'summary' })).not.toBeInTheDocument();
+  });
+
   it('sends the initial hand only once after reconciliation', () => {
     vi.useFakeTimers();
     try {
