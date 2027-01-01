@@ -98,6 +98,7 @@ test('a queued spectator takes an open seat and keeps it after refresh', async (
     await page.getByRole('button', { name: 'Create room' }).click();
     await page.waitForURL(/\/r\/[A-Z]{4}$/);
     const guestPage = await guest.newPage();
+    guestPage.on('dialog', (dialog) => void dialog.accept());
     await guestPage.goto(page.url());
     await guestPage.getByLabel('Your name').fill('Bob');
     await guestPage.getByRole('button', { name: 'Join room' }).click();
@@ -121,6 +122,9 @@ test('a queued spectator takes an open seat and keeps it after refresh', async (
     await spectator.getByLabel('Queue name').fill('Sam');
     await spectator.getByRole('button', { name: 'Join queue' }).click();
     await expect(page.getByRole('list', { name: 'Waiting queue' })).toContainText('Sam');
+    expect(
+      await spectator.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
     await guestPage.getByRole('button', { name: 'Quit to lobby' }).click();
     await guestPage.getByRole('button', { name: 'Leave' }).click();
     await expect(spectator.getByText('Spectating')).toHaveCount(0);
