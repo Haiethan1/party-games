@@ -99,6 +99,7 @@ export interface LobbyPlayerInfo {
   name: string;
   connected: boolean;
   isBot: boolean;
+  steppingDown?: true;
   /** Running total in this lobby; absent until a game has finished. */
   score?: number;
 }
@@ -210,6 +211,8 @@ interface InternalPlayer {
   isBot: boolean;
   /** Left a started game on purpose: the seat is dropped when the lobby reopens. */
   left?: boolean;
+  // shortcut: pending step-downs are not saved and are cancelled by a server restart.
+  steppingDown?: true;
   /** When a human's connection dropped; unset while connected. */
   disconnectedAt?: number;
 }
@@ -241,6 +244,7 @@ interface InternalRoom {
   waiting: InternalPlayer[];
   queue: { id: string; name: string; clientId?: string | undefined }[];
   admitted: { id: string; playerId: string; seatToken: string; name: string }[];
+  steppedDown: { playerId: string; name: string; clientId?: string | undefined }[];
   nextPlayerSeq: number;
   started: boolean;
   settled: boolean;
@@ -486,6 +490,7 @@ export class RoomManager {
       waiting: [],
       queue: [],
       admitted: [],
+      steppedDown: [],
       nextPlayerSeq: 1,
       started: false,
       settled: false,
@@ -594,6 +599,54 @@ export class RoomManager {
   takeAdmitted(code: string): { id: string; playerId: string; seatToken: string; name: string }[] {
     const room = this.getRoom(code);
     return room.admitted.splice(0);
+  }
+
+  takeSteppedDown(
+    code: string,
+  ): { playerId: string; name: string; clientId?: string | undefined }[] {
+    return this.getRoom(code).steppedDown.splice(0);
+  }
+
+  private hasHumanAfterStepDown(room: InternalRoom): boolean {
+    return (
+      room.players.some((p) => !p.isBot && !p.left && !p.steppingDown) ||
+      room.waiting.some((p) => !p.left) ||
+      room.queue.some((p) => p.clientId === undefined || !room.removedClientIds.has(p.clientId))
+    );
+  }
+
+  private removeSteppingDown(room: InternalRoom): void {
+    if (!this.hasHumanAfterStepDown(room)) {
+      for (const p of room.players) delete p.steppingDown;
+      return;
+    }
+    for (const p of room.players.filter((p) => p.steppingDown && !p.left)) {
+      if (p.seatToken) this.seatIndex.delete(p.seatToken);
+      room.steppedDown.push({ playerId: p.id, name: p.name, clientId: p.clientId });
+      delete room.leader;
+    }
+    room.players = room.players.filter((p) => !p.steppingDown || p.left);
+  }
+
+  setSteppingDown(code: string, playerId: PlayerId, wanted: boolean): void {
+    const room = this.getRoom(code);
+    const player = room.players.find((p) => p.id === playerId && !p.isBot && !p.left);
+    if (!player) throw new RoomError('not-in-room', 'Only seated players can give up their seat');
+    if (wanted) player.steppingDown = true;
+    else delete player.steppingDown;
+    if (!room.started && wanted) {
+      if (!this.hasHumanAfterStepDown(room)) {
+        delete player.steppingDown;
+        throw new RoomError('invalid', 'At least one human must remain seated');
+      }
+      this.removeSteppingDown(room);
+      this.admitQueue(room);
+      if (!room.players.some((p) => p.id === room.hostId)) {
+        room.hostId = (room.players.find((p) => !p.isBot && p.connected) ??
+          room.players.find((p) => !p.isBot))!.id;
+      }
+    }
+    room.lastActiveAt = this.now();
   }
 
   hasSeat(watched: SpectatedRoom, playerId: string, seatToken: string): boolean {
@@ -859,6 +912,7 @@ export class RoomManager {
 
   /** Back to a lobby with the same room and totals; players who left lose their seat. */
   private reopenLobby(room: InternalRoom): void {
+    this.removeSteppingDown(room);
     for (const p of room.players.filter((q) => q.left)) {
       if (p.seatToken !== null) this.seatIndex.delete(p.seatToken);
       delete room.leader;
@@ -899,7 +953,7 @@ export class RoomManager {
         (room.queue.some(
           (p) => p.clientId === undefined || !room.removedClientIds.has(p.clientId),
         ) &&
-          room.players.filter((p) => !p.left).length + room.waiting.length <
+          room.players.filter((p) => !p.left && !p.steppingDown).length + room.waiting.length <
             room.plugin.maxPlayers)) &&
       !room.players.some((p) => !p.isBot && p.connected)
     ) {
@@ -1213,6 +1267,7 @@ export class RoomManager {
       waiting: [],
       queue: [],
       admitted: [],
+      steppedDown: [],
       players: setup.players.map((p) => ({
         ...p,
         connected: p.isBot,
@@ -1269,6 +1324,7 @@ export class RoomManager {
         name: p.name,
         connected: p.connected,
         isBot: p.isBot,
+        ...(p.steppingDown ? { steppingDown: true as const } : {}),
         ...(room.scores ? { score: room.scores[p.id] ?? 0 } : {}),
       })),
     };

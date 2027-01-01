@@ -73,6 +73,8 @@ export function RoomPage() {
   const [queueId, setQueueId] = useState<string | null>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
   const [queuePending, setQueuePending] = useState(false);
+  const [standDownError, setStandDownError] = useState<string | null>(null);
+  const [standDownPending, setStandDownPending] = useState(false);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<LobbyInfo | null>(null);
   const [gameView, setGameView] = useState<GameViewPayload | null>(null);
@@ -246,6 +248,24 @@ export function RoomPage() {
       }
 
       if (ack.error.code === 'invalid-token') {
+        const flagged = roomStateRef.current?.players.find(
+          (p) => p.id === playerIdRef.current && p.steppingDown,
+        );
+        if (flagged) {
+          const name = flagged.name;
+          const password = roomStateRef.current?.password;
+          if (password && !window.location.hash)
+            window.history.replaceState(null, '', `#${password}`);
+          clearSeat(roomCode);
+          setWatching(roomCode, true, name);
+          playerIdRef.current = null;
+          spectatingRef.current = true;
+          setPlayerId(null);
+          setSpectating(true);
+          setJoinName(name);
+          void attemptReconnect(0);
+          return;
+        }
         clearSeat(roomCode);
         setPlayerId(null);
         setRoomState(null);
@@ -286,6 +306,7 @@ export function RoomPage() {
     setAnnouncement('');
     setQueueId(null);
     setQueueError(null);
+    setStandDownError(null);
     setRoomState(null);
     setGameView(null);
     setHandMotions({});
@@ -310,6 +331,7 @@ export function RoomPage() {
       if (info.code !== roomCode) {
         return;
       }
+      setStandDownError(null);
       if (!info.started) {
         sawLobbyRef.current = true;
         setGameView(null);
@@ -447,7 +469,22 @@ export function RoomPage() {
       setSpectating(false);
       setQueueId(null);
       setQueueError(null);
+      setStandDownError(null);
     };
+    const onSteppedDown = (seat: { code: string; playerId: string; name: string }) => {
+      if (seat.code !== roomCode) return;
+      const password = roomStateRef.current?.password;
+      if (password && !window.location.hash) window.history.replaceState(null, '', `#${password}`);
+      clearSeat(roomCode);
+      setWatching(roomCode, true, seat.name);
+      playerIdRef.current = null;
+      spectatingRef.current = true;
+      setPlayerId(null);
+      setSpectating(true);
+      setJoinName(seat.name);
+      setStandDownError(null);
+    };
+    socket.on('room:steppedDown', onSteppedDown);
     socket.on('room:seated', onSeated);
     socket.on('room:left', onRoomLeft);
     socket.on('room:state', onRoomState);
@@ -470,6 +507,7 @@ export function RoomPage() {
       clearReconnectRetryTimer();
       reconnectSeqRef.current += 1;
       socket.off('room:seated', onSeated);
+      socket.off('room:steppedDown', onSteppedDown);
       socket.off('room:left', onRoomLeft);
       socket.off('room:state', onRoomState);
       socket.off('game:view', onGameView);
@@ -698,6 +736,42 @@ export function RoomPage() {
     });
   };
 
+  const renderStandDown = (room: LobbyInfo, compact = false) => {
+    if (spectating || isWaiting || !(room.queue?.length || room.spectators?.length || steppingDown))
+      return null;
+    const label = steppingDown
+      ? 'Keep my seat'
+      : room.started
+        ? 'Give up seat after this game'
+        : 'Give up my seat';
+    return (
+      <Button
+        size="sm"
+        variant={compact ? 'ghost' : 'primary'}
+        aria-label={
+          compact ? (steppingDown ? 'Keep seat' : 'Step down after this game') : undefined
+        }
+        disabled={standDownPending}
+        onClick={() =>
+          void (async () => {
+            setStandDownPending(true);
+            setStandDownError(null);
+            try {
+              const ack = await emitAck<Record<string, never>>(socket, 'room:standDown', {
+                down: !steppingDown,
+              });
+              if (!ack.ok) setStandDownError(formatServerError(ack.error));
+            } finally {
+              setStandDownPending(false);
+            }
+          })()
+        }
+      >
+        {compact ? (steppingDown ? 'Keep seat' : 'Step down') : label}
+      </Button>
+    );
+  };
+
   /** Quit, or skip the wait for a player who dropped: either way the game is cancelled with no points. */
   const renderCancelBar = (room: LobbyInfo, compact = false) => {
     const gone = room.players.filter((p) => !p.isBot && !p.connected).map((p) => p.name);
@@ -710,6 +784,7 @@ export function RoomPage() {
             {gone.join(', ')} disconnected. The game is cancelled if they do not come back.
           </span>
         ) : null}
+        {compact ? renderStandDown(room, true) : null}
         <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
           {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
         </Button>
@@ -769,6 +844,7 @@ export function RoomPage() {
     !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
   const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
   const isWaiting = Boolean(roomState?.waiting?.some((p) => p.id === playerId));
+  const steppingDown = Boolean(roomState?.players.find((p) => p.id === playerId)?.steppingDown);
   const isWideActive = Boolean(
     !isWaiting &&
     roomState?.started &&
@@ -886,6 +962,19 @@ export function RoomPage() {
               ))}
             </ol>
           </div>
+        ) : null}
+        {inRoom &&
+        !(isThirteenActive && !spectating) &&
+        !spectating &&
+        !isWaiting &&
+        (roomState.queue?.length || roomState.spectators?.length || steppingDown) ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {steppingDown ? <span>Giving up your seat after this game.</span> : null}
+            {renderStandDown(roomState)}
+            {standDownError ? <p role="alert">{standDownError}</p> : null}
+          </div>
+        ) : isThirteenActive && !spectating && standDownError ? (
+          <p role="alert">{standDownError}</p>
         ) : null}
         {resolvingSeat && !inRoom ? (
           <Panel variant="elevated" className="flex items-center justify-center gap-3 py-10">

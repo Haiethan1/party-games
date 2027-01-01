@@ -689,8 +689,205 @@ describe('RoomPage join-by-link', () => {
   });
 });
 
+describe('RoomPage step-down control', () => {
+  it.each([true, false])(
+    'clears step-down errors when room state changes to started=%s',
+    async (started) => {
+      saveSeat({ code: 'ABCD', seatToken: 'token', name: 'Alice' });
+      mockSocket.connected = true;
+      mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+        if (event === 'room:reconnect' && typeof ack === 'function')
+          (ack as (value: unknown) => void)({ ok: true, playerId: 'p1' });
+        if (event === 'room:standDown' && typeof ack === 'function')
+          (ack as (value: unknown) => void)({
+            ok: false,
+            error: { code: 'invalid', message: 'Cannot step down' },
+          });
+      });
+      await act(async () => renderRoomPage());
+      const room = {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: !started,
+        version: 1,
+        spectators: ['Bob'],
+        players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+      };
+      act(() => mockSocket.trigger('room:state', room));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: started ? 'Give up my seat' : 'Give up seat after this game',
+          }),
+        );
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Cannot step down');
+      act(() => mockSocket.trigger('room:state', { ...room, started }));
+      expect(screen.queryByText('Cannot step down')).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the active Thirteen control in the cancel bar, disables pending requests, and clears errors when seated', async () => {
+    saveSeat({ code: 'ABCD', seatToken: 'token', name: 'Alice' });
+    mockSocket.connected = true;
+    let standDownAck: ((value: unknown) => void) | undefined;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:reconnect' && typeof ack === 'function')
+        (ack as (value: unknown) => void)({ ok: true, playerId: 'p1' });
+      if (event === 'room:standDown') standDownAck = ack as (value: unknown) => void;
+    });
+    await act(async () => {
+      renderRoomPage();
+    });
+    const room = {
+      code: 'ABCD',
+      gameId: 'thirteen',
+      host: 'p1',
+      started: true,
+      version: 1,
+      spectators: ['Bob'],
+      players: ['p1', 'p2', 'p3', 'p4'].map((id) => ({
+        id,
+        name: id,
+        connected: true,
+        isBot: false,
+      })),
+    };
+    act(() => {
+      mockSocket.trigger('room:state', room);
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: {
+          players: ['p1', 'p2', 'p3', 'p4'],
+          hand: ['3S'],
+          handCounts: { p1: 1, p2: 1, p3: 1, p4: 1 },
+          currentTurn: 'p1',
+          trickLeader: 'p1',
+          lastPlay: null,
+          passed: [],
+          finishedOrder: [],
+          knockedOut: [],
+          hasPlayed: {},
+          isFirstPlayOfGame: false,
+          instantWins: {},
+          rankings: null,
+          transfers: [],
+          history: [],
+          pointDeltas: null,
+          over: false,
+        },
+      });
+    });
+    const button = screen.getByRole('button', { name: 'Step down after this game' });
+    expect(button).toHaveTextContent('Step down');
+    expect(button.parentElement).toBe(
+      screen.getByRole('button', { name: 'Quit to lobby' }).parentElement,
+    );
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    await act(async () =>
+      standDownAck?.({ ok: false, error: { code: 'invalid', message: 'Cannot step down' } }),
+    );
+    expect(button).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot step down');
+    act(() =>
+      mockSocket.trigger(
+        'room:seated',
+        { code: 'ABCD', playerId: 'p1', seatToken: 'token', name: 'Alice' },
+        vi.fn(),
+      ),
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    act(() =>
+      mockSocket.trigger('room:state', {
+        ...room,
+        players: room.players.map((player) =>
+          player.id === 'p1' ? { ...player, steppingDown: true } : player,
+        ),
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Keep seat' })).toHaveTextContent('Keep seat');
+    expect(screen.queryByText('Giving up your seat after this game.')).not.toBeInTheDocument();
+  });
+});
+
 describe('RoomPage spectating', () => {
   beforeEach(() => window.sessionStorage.clear());
+
+  it('offers step-down only with spectators and converts a seat to watching', async () => {
+    saveSeat({ code: 'ABCD', seatToken: 'token', name: 'Alice' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:reconnect' && typeof ack === 'function')
+        (ack as (v: unknown) => void)({ ok: true, playerId: 'p1' });
+    });
+    await act(async () => {
+      renderRoomPage();
+    });
+    const room = {
+      code: 'ABCD',
+      gameId: 'challenge24',
+      host: 'p1',
+      started: false,
+      version: 0,
+      players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+    };
+    act(() => mockSocket.trigger('room:state', room));
+    expect(screen.queryByRole('button', { name: 'Give up my seat' })).not.toBeInTheDocument();
+    act(() =>
+      mockSocket.trigger('room:state', { ...room, spectators: ['Bob'], password: 'secret' }),
+    );
+    expect(screen.getByRole('button', { name: 'Give up my seat' })).toBeInTheDocument();
+    act(() =>
+      mockSocket.trigger('room:steppedDown', { code: 'ABCD', playerId: 'p1', name: 'Alice' }),
+    );
+    expect(loadSeat('ABCD')).toBeNull();
+    expect(window.sessionStorage.getItem('party-games:watch:ABCD')).toBe('1');
+    expect(window.location.hash).toBe('#secret');
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+
+  it('watches with the room password when a flagged seat was swapped while offline', async () => {
+    saveSeat({ code: 'ABCD', seatToken: 'token', name: 'Alice' });
+    mockSocket.connected = true;
+    let reconnects = 0;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (typeof ack !== 'function') return;
+      if (event === 'room:reconnect') {
+        (ack as (v: unknown) => void)(
+          ++reconnects === 1
+            ? { ok: true, playerId: 'p1' }
+            : { ok: false, error: { code: 'invalid-token', message: 'Unknown token' } },
+        );
+      }
+      if (event === 'room:watch') (ack as (v: unknown) => void)({ ok: true, code: 'ABCD' });
+    });
+    await act(async () => {
+      renderRoomPage();
+    });
+    act(() =>
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: true,
+        version: 0,
+        password: 'private',
+        players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false, steppingDown: true }],
+      }),
+    );
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:watch',
+      expect.objectContaining({ password: 'private', name: 'Alice' }),
+      expect.any(Function),
+    );
+    expect(screen.queryByText('Hub page')).not.toBeInTheDocument();
+    window.history.replaceState(null, '', window.location.pathname);
+  });
 
   it('saves an admitted seat before acknowledging it and ignores other rooms', () => {
     renderRoomPage();
