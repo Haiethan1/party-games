@@ -690,6 +690,44 @@ describe('RoomPage join-by-link', () => {
 });
 
 describe('RoomPage step-down control', () => {
+  it.each([true, false])(
+    'clears step-down errors when room state changes to started=%s',
+    async (started) => {
+      saveSeat({ code: 'ABCD', seatToken: 'token', name: 'Alice' });
+      mockSocket.connected = true;
+      mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+        if (event === 'room:reconnect' && typeof ack === 'function')
+          (ack as (value: unknown) => void)({ ok: true, playerId: 'p1' });
+        if (event === 'room:standDown' && typeof ack === 'function')
+          (ack as (value: unknown) => void)({
+            ok: false,
+            error: { code: 'invalid', message: 'Cannot step down' },
+          });
+      });
+      await act(async () => renderRoomPage());
+      const room = {
+        code: 'ABCD',
+        gameId: 'challenge24',
+        host: 'p1',
+        started: !started,
+        version: 1,
+        spectators: ['Bob'],
+        players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+      };
+      act(() => mockSocket.trigger('room:state', room));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', {
+            name: started ? 'Give up my seat' : 'Give up seat after this game',
+          }),
+        );
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Cannot step down');
+      act(() => mockSocket.trigger('room:state', { ...room, started }));
+      expect(screen.queryByText('Cannot step down')).not.toBeInTheDocument();
+    },
+  );
+
   it('keeps the active Thirteen control in the cancel bar, disables pending requests, and clears errors when seated', async () => {
     saveSeat({ code: 'ABCD', seatToken: 'token', name: 'Alice' });
     mockSocket.connected = true;
@@ -741,7 +779,7 @@ describe('RoomPage step-down control', () => {
         },
       });
     });
-    const button = screen.getByRole('button', { name: 'Give up seat after this game' });
+    const button = screen.getByRole('button', { name: 'Step down after this game' });
     expect(button).toHaveTextContent('Step down');
     expect(button.parentElement).toBe(
       screen.getByRole('button', { name: 'Quit to lobby' }).parentElement,
@@ -769,7 +807,7 @@ describe('RoomPage step-down control', () => {
         ),
       }),
     );
-    expect(screen.getByRole('button', { name: 'Keep my seat' })).toHaveTextContent('Keep seat');
+    expect(screen.getByRole('button', { name: 'Keep seat' })).toHaveTextContent('Keep seat');
     expect(screen.queryByText('Giving up your seat after this game.')).not.toBeInTheDocument();
   });
 });

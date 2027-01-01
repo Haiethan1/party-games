@@ -32,7 +32,7 @@ test('a player gives up a seat to the queue and both refresh at 320px', async ({
     await spectator.getByLabel('Queue name').fill('Sam');
     await spectator.getByRole('button', { name: 'Join queue' }).click();
     await expect(page.getByRole('list', { name: 'Waiting queue' })).toContainText('Sam');
-    await page.getByRole('button', { name: 'Give up seat after this game' }).click();
+    await page.getByRole('button', { name: 'Step down after this game' }).click();
     page.on('dialog', (dialog) => void dialog.accept());
     await page.getByRole('button', { name: 'Quit to lobby' }).click();
     await expect(page.getByText('Spectating')).toBeVisible();
@@ -86,7 +86,7 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     await spectator.getByLabel('Your name').fill('Viewer');
     await spectator.getByRole('button', { name: 'Watch' }).click();
     await expect(page.getByText('1 spectator', { exact: true })).toBeVisible();
-    const stepDown = page.getByRole('button', { name: 'Give up seat after this game' });
+    const stepDown = page.getByRole('button', { name: 'Step down after this game' });
     const quit = page.getByRole('button', { name: 'Quit to lobby' });
     const stepBox = (await stepDown.boundingBox())!;
     const quitBox = (await quit.boundingBox())!;

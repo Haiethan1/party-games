@@ -331,6 +331,7 @@ export function RoomPage() {
       if (info.code !== roomCode) {
         return;
       }
+      setStandDownError(null);
       if (!info.started) {
         sawLobbyRef.current = true;
         setGameView(null);
@@ -747,7 +748,9 @@ export function RoomPage() {
       <Button
         size="sm"
         variant={compact ? 'ghost' : 'primary'}
-        aria-label={compact ? label : undefined}
+        aria-label={
+          compact ? (steppingDown ? 'Keep seat' : 'Step down after this game') : undefined
+        }
         disabled={standDownPending}
         onClick={() =>
           void (async () => {
