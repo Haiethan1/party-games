@@ -174,6 +174,7 @@ describe('RoomPage mid-game reconnect handling', () => {
     mockSocket.connected = false;
     act(() => mockSocket.trigger('disconnect'));
     fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
     act(() => vi.advanceTimersByTime(250));
     expect(mockSocket.emit).toHaveBeenLastCalledWith('hand:motion', { count: 3, raised: [0] });

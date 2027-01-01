@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useId, useState, type Dispatch, type SetStateAction } from 'react';
 import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
@@ -82,6 +82,8 @@ export function PlayerHandPanel({
   staging: StagingState;
   cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsId = useId();
   return (
     <div
       className={[
@@ -120,20 +122,32 @@ export function PlayerHandPanel({
             ) : null}
             <button
               type="button"
-              aria-label="Beginner hints"
-              aria-pressed={hintsEnabled}
-              onClick={() => {
-                const next = !hintsEnabled;
-                setHintsEnabled(next);
-                setBeginnerHints(next);
-              }}
-              className={`min-h-[44px] w-[64px] sm:w-[76px] shrink-0 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+              aria-expanded={optionsOpen}
+              aria-controls={optionsId}
+              aria-description={hintsEnabled ? 'Beginner hints on' : 'Beginner hints off'}
+              onClick={() => setOptionsOpen((open) => !open)}
+              className="min-h-[44px] shrink-0 rounded-lg border border-(--pg-overlay)/30 px-2 text-xs text-(--pg-text)"
             >
-              Hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+              Options {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
             </button>
           </div>
         </div>
 
+        <div id={optionsId} hidden={!optionsOpen}>
+          <button
+            type="button"
+            aria-label="Beginner hints"
+            aria-pressed={hintsEnabled}
+            onClick={() => {
+              const next = !hintsEnabled;
+              setHintsEnabled(next);
+              setBeginnerHints(next);
+            }}
+            className={`min-h-[44px] rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+          >
+            Beginner hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+          </button>
+        </div>
         <Hand
           cards={handCards}
           selectedIds={selectedIds}
@@ -146,6 +160,7 @@ export function PlayerHandPanel({
           }}
           onChange={onHandOrderChange}
           sortOptions={THIRTEEN_SORT_OPTIONS}
+          hideControls={!optionsOpen}
           disabled={submitting || selfInactive}
         />
 

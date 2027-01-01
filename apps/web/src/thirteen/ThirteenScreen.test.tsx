@@ -81,6 +81,64 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('discloses hand options and keeps clear available', () => {
+    render(
+      <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={makeView()} />,
+    );
+    const options = screen.getByRole('button', { name: /Options/ });
+    expect(options).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Rank (13)' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /3 of spades/i }));
+    expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
+    fireEvent.click(options);
+    expect(options).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Rank (13)' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
+    expect(options).toHaveAccessibleDescription(/hints on/i);
+  });
+
+  it('clears only when pointerdown and click are on empty felt', () => {
+    const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn()}
+        view={makeView({ lastPlay: play, earlierPlays: [play] })}
+      />,
+    );
+    const card = screen.getByRole('button', { name: /3 of spades/i });
+    const felt = screen.getByTestId('thirteen-table');
+    fireEvent.click(card);
+    for (const target of [
+      screen.getByTestId('thirteen-last-play').querySelector('[data-card-id]')!,
+      screen.getByText('Plays'),
+      screen.getAllByTestId('player-seat')[0]!,
+      screen.getByTestId('staging-tray'),
+    ]) {
+      fireEvent.pointerDown(target);
+      fireEvent.click(target);
+      expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
+    }
+    const opponents = screen.getByTestId('thirteen-opponents');
+    const seat = screen.getAllByTestId('player-seat')[0]!;
+    fireEvent.pointerDown(seat.firstElementChild!);
+    fireEvent.click(seat.firstElementChild!);
+    expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
+    for (const wrapper of [opponents, seat.parentElement!, felt.parentElement!]) {
+      fireEvent.pointerDown(wrapper);
+      fireEvent.click(wrapper);
+      expect(screen.queryByRole('button', { name: 'Clear (1)' })).not.toBeInTheDocument();
+      fireEvent.click(card);
+    }
+    fireEvent.pointerDown(card);
+    fireEvent.click(felt);
+    expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
+    fireEvent.pointerDown(felt);
+    fireEvent.click(felt);
+    expect(screen.queryByRole('button', { name: 'Clear (1)' })).not.toBeInTheDocument();
+  });
   it('throws a play that ends the trick but not a pass reset', () => {
     const old = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
     const final = { player: 'p1', cards: ['5S'], comboKind: 'single' as const, length: 1 };
@@ -236,6 +294,7 @@ describe('ThirteenScreen', () => {
       );
       send.mockClear();
       fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Options' }));
       fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
       fireEvent.click(screen.getByRole('button', { name: 'Lower cards' }));
       act(() => vi.advanceTimersByTime(1000));
@@ -267,6 +326,7 @@ describe('ThirteenScreen', () => {
       act(() => vi.advanceTimersByTime(250));
       expect(send).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Options' }));
       fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
       expect(send).toHaveBeenCalledTimes(1);
       send.mockClear();
@@ -336,6 +396,7 @@ describe('ThirteenScreen', () => {
     fireEvent(first, pointer('pointerdown', 0));
     fireEvent(window, pointer('pointermove', 100));
     fireEvent(window, pointer('pointerup', 100));
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
     const order = Array.from(screen.getByTestId('card-hand-track').querySelectorAll('button')).map(
       (card) => card.dataset.cardId,
@@ -380,6 +441,7 @@ describe('ThirteenScreen', () => {
     fireEvent(window, pointer('pointermove', 135));
     fireEvent(window, pointer('pointerup', 135));
     fireEvent.focus(card);
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
     fireEvent.click(screen.getByRole('button', { name: 'Move card right' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lower cards' }));
@@ -391,6 +453,7 @@ describe('ThirteenScreen', () => {
     const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
     const { rerender } = render(<ThirteenScreen {...props} view={makeView()} />);
     fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
     rerender(<ThirteenScreen {...props} view={makeView({ hand: ['3C', '5D'] })} />);
     rerender(<ThirteenScreen {...props} view={makeView()} />);
@@ -409,6 +472,7 @@ describe('ThirteenScreen', () => {
         })}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
     const card = screen.getByRole('button', { name: '3 of spades' });
     expect(card).toHaveAttribute('aria-disabled', 'true');
@@ -424,6 +488,7 @@ describe('ThirteenScreen', () => {
       <ThirteenScreen {...props} view={makeView({ currentTurn: 'p2', lastPlay })} />,
     );
     const card = screen.getByRole('button', { name: '3 of spades' });
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
       'aria-pressed',
       'false',
@@ -452,9 +517,11 @@ describe('ThirteenScreen', () => {
     const { unmount } = render(<ThirteenScreen {...props} />);
     expect(screen.getByRole('button', { name: /^Pass$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Play$/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
     unmount();
     render(<ThirteenScreen {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
       'aria-pressed',
       'true',

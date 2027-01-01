@@ -35,6 +35,7 @@ export interface HandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onChang
   sortLabel?: string;
   /** Optional multiple sort comparator buttons. */
   sortOptions?: readonly HandSortOption[];
+  hideControls?: boolean;
   disabled?: boolean;
   label?: string;
 }
@@ -70,6 +71,7 @@ export function Hand({
   comparator,
   sortLabel = 'Sort',
   sortOptions,
+  hideControls = false,
   disabled = false,
   label = 'Your hand',
   className = '',
@@ -356,7 +358,7 @@ export function Hand({
       className={['flex w-full min-w-0 flex-col gap-2', className].filter(Boolean).join(' ')}
       {...props}
     >
-      {showControls ? (
+      {showControls && !hideControls ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {resolvedSortOptions.map((option) => (

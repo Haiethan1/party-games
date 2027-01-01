@@ -155,6 +155,7 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
         )
         .toBe(true);
     await page.getByTestId('card-hand-track').getByRole('button').first().click();
+    await page.getByRole('button', { name: 'Options' }).click();
     await page.getByRole('button', { name: 'Raise cards' }).click();
     await expect(raised).toHaveCount(1);
     await page.getByRole('button', { name: 'Move card right' }).click();

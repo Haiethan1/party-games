@@ -367,7 +367,7 @@ test('passed hand header remains stable and fits when all cards are selected', a
   const title = page.getByRole('heading', { name: 'Your hand (13)' });
   const row = title.locator('../..');
   await row.evaluate((node) => ((node as HTMLElement).style.maxWidth = '320px'));
-  const toggle = page.getByRole('button', { name: 'Beginner hints' });
+  const toggle = page.getByRole('button', { name: 'Options' });
   const before = (await toggle.boundingBox())!;
   const toggleYBefore = await toggle.evaluate(
     (node) => node.getBoundingClientRect().y + window.scrollY,

@@ -181,10 +181,12 @@ for (const screenshot of [
     await expect(page.getByTestId(screenshot.screen.ready)).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', screenshot.theme);
     if (screenshot.hints) {
+      await page.getByRole('button', { name: 'Options' }).click();
       await expect(page.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
         'aria-pressed',
         'true',
       );
+      await page.getByRole('button', { name: 'Options' }).click();
       const card = page.getByRole('button', { name: '3 of clubs' });
       await expect(card).toHaveAttribute('aria-disabled', 'true');
       await expect(card).toHaveCSS('opacity', '0.45');
