@@ -176,7 +176,7 @@ export function Challenge24Screen({
       <div className="flex flex-wrap items-center gap-2">
         <Pool points={view.pool} />
         <div
-          className="flex flex-1 flex-wrap items-center gap-2 min-w-0"
+          className="flex basis-full flex-wrap items-center gap-2 min-w-0 sm:flex-1 sm:basis-0"
           aria-label="Scoreboard"
           data-testid="scoreboard"
         >

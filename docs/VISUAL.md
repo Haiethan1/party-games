@@ -3,7 +3,7 @@
 A warm, contemporary card room, shared by the hub, rooms, both games and results (#302).
 
 - **Default theme:** `warm-dark`. A saved choice always wins; all four themes stay.
-- **Type:** Fredoka (`font-display`) for titles only. Inter for names, card ranks, numbers and scores, with tabular numerals.
+- **Type:** Fredoka (`font-display`) for titles, room codes and the countdown timer. Inter for names, card ranks, numbers and scores, with tabular numerals.
 - **Focus of the screen:** the deck in Game 13, the puzzle in Challenge 24. Chrome around them stays quiet.
 - **Hierarchy:** spacing and type size before panel outlines, glows or pills. One surface level per section; rows inside use spacing or dividers, not nested outlined boxes.
 - **Accent:** solid gold only for actionable states ("your turn"). Room codes, scores, pools and counters use neutral text. Primary buttons use the primary colour, without a glow.

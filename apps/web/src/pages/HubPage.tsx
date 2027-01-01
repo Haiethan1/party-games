@@ -281,7 +281,7 @@ export function HubPage() {
                 loading={creating}
                 disabled={busy}
                 onClick={() => void handleCreateRoom()}
-                className="mt-auto pt-2"
+                className="mt-auto"
               >
                 Create room
               </Button>
