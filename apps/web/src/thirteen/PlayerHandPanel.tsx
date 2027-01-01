@@ -12,7 +12,12 @@ import {
   type PlayingCard,
 } from '@party-games/ui-kit';
 import { ChatBubble } from '../components/Chat.js';
-import { formatComboName, type PlayEvaluation, type PassEvaluation } from './logic.js';
+import {
+  beginnerHint,
+  formatComboName,
+  type PlayEvaluation,
+  type PassEvaluation,
+} from './logic.js';
 import { setBeginnerHints } from './hints.js';
 import type { StagingState } from './staging.js';
 
@@ -85,25 +90,36 @@ export function PlayerHandPanel({
   cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const hint = beginnerHint(
+    view,
+    playerId,
+    selectedIds,
+    hintsEnabled,
+    Boolean(hints?.recommendPass),
+  );
+  const basePrompt =
+    isMyTurn && selfPassed
+      ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
+      : isMyTurn && view.lastPlay
+        ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
+        : isMyTurn && view.isFirstPlayOfGame
+          ? 'Your turn — lead any combo with the 3 of spades'
+          : isMyTurn
+            ? 'Your turn — lead any combo'
+            : selfPassed
+              ? 'You passed'
+              : 'Wait for your turn';
   const prompt = selfInactive
     ? ''
     : hints?.recommendPass
-      ? 'Nothing in your hand can play, so pass'
+      ? (hint ?? 'Nothing in your hand can play, so pass')
       : isMyTurn && selectedIds.length > 0 && !playEval.canPlay
         ? playEval.disabledReason
         : isMyTurn && playEval.canPlay
           ? 'Ready to play'
-          : isMyTurn && selfPassed
-            ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
-            : isMyTurn && view.lastPlay
-              ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
-              : isMyTurn && view.isFirstPlayOfGame
-                ? 'Your turn — lead any combo with the 3 of spades'
-                : isMyTurn
-                  ? 'Your turn — lead any combo'
-                  : selfPassed
-                    ? 'You passed'
-                    : 'Wait for your turn';
+          : hint
+            ? `${basePrompt}. ${hint}`
+            : basePrompt;
   return (
     <div
       className={[
