@@ -10,6 +10,7 @@ import type { Values } from '../games/types.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck, formatServerError } from '../lib/socket.js';
 import { getClientId, loadSeats, saveSeat } from '../lib/storage.js';
+import { enableBeginnerHintsIfUnset } from '../thirteen/hints.js';
 
 const MAX_NAME_LENGTH = 24;
 
@@ -35,6 +36,7 @@ export function HubPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [errorAction, setErrorAction] = useState<'join' | 'create'>('join');
   const [creating, setCreating] = useState(false);
+  const [practicing, setPracticing] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
   const [optionsByGame, setOptionsByGame] = useState<Record<string, Values>>(() =>
     Object.fromEntries(games.map((game) => [game.id, game.hub.initialOptions])),
@@ -55,7 +57,7 @@ export function HubPage() {
     return trimmed;
   };
 
-  const handleCreateRoom = async () => {
+  const handleCreateRoom = async (practice = false) => {
     setErrorAction('create');
     setFormError(null);
     setCodeError(undefined);
@@ -63,12 +65,13 @@ export function HubPage() {
     if (!trimmedName) {
       return;
     }
-    const result = selected.hub.createPayload(options);
+    const result = selected.hub.createPayload(practice ? selected.hub.initialOptions : options);
     if (result.error) {
       setFormError(result.error);
       return;
     }
-    setCreating(true);
+    if (practice) setPracticing(true);
+    else setCreating(true);
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
       socket,
       'room:create',
@@ -81,10 +84,10 @@ export function HubPage() {
         ...result.payload,
       },
     );
-    setCreating(false);
-
     if (!ack.ok) {
       setFormError(formatServerError(ack.error));
+      setCreating(false);
+      setPracticing(false);
       return;
     }
 
@@ -94,6 +97,20 @@ export function HubPage() {
       name: trimmedName,
       ...(avatar ? { avatar } : {}),
     });
+    if (practice) {
+      enableBeginnerHintsIfUnset();
+      let added = true;
+      for (let i = 1; i < selected.minPlayers; i++) {
+        const bot = await emitAck(socket, 'room:addBot', {});
+        if (!bot.ok) {
+          added = false;
+          break;
+        }
+      }
+      if (added) await emitAck(socket, 'room:start', {});
+    }
+    setCreating(false);
+    setPracticing(false);
     void navigate(`/r/${ack.code}`);
   };
 
@@ -143,7 +160,7 @@ export function HubPage() {
     void navigate(`/r/${ack.code}`);
   };
 
-  const busy = creating || joining;
+  const busy = creating || practicing || joining;
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-3.5 py-6 sm:px-6 sm:py-10">
@@ -323,6 +340,18 @@ export function HubPage() {
           >
             Create room
           </Button>
+          {selected.supportsBots ? (
+            <Button
+              variant="secondary"
+              size="lg"
+              fullWidth
+              loading={practicing}
+              disabled={busy}
+              onClick={() => void handleCreateRoom(true)}
+            >
+              Practice with bots
+            </Button>
+          ) : null}
         </section>
       </Panel>
     </main>

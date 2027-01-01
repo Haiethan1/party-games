@@ -229,8 +229,14 @@ for (const width of [320, 390, 640, 1280]) {
     await expect(recPassBtn).toBeEnabled();
     await expect(recPlayBtn).toBeDisabled();
     await expect(page.getByTestId('play-disabled-reason')).toHaveText(
-      'Nothing in your hand can play, so pass',
+      'Nothing can play, so pass. Chop: 44 55 66 or four of a kind',
     );
+
+    expect(
+      await page
+        .getByTestId('play-disabled-reason')
+        .evaluate((el) => el.scrollHeight <= el.clientHeight),
+    ).toBe(true);
 
     const recPassStyle = await recPassBtn.evaluate((el) => {
       const cs = getComputedStyle(el);
@@ -265,6 +271,20 @@ for (const width of [320, 390, 640, 1280]) {
       await recPassBtn.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       `recommended-pass@${width}: label not clipped horizontally`,
     ).toBe(true);
+    await mountMockedThirteen(
+      page,
+      makeView({
+        hand: ['2H'],
+        handCounts: { p1: 1, p2: 8, p3: 9, p4: 7 },
+        lastPlay: { player: 'p3', cards: ['2S'], comboKind: 'single', length: 1 },
+      }),
+      { hints: true },
+    );
+    const status = page.getByTestId('play-disabled-reason');
+    await expect(status).toHaveText(
+      "Your turn — beat Cara's single, or pass. Chop: 44 55 66 or four of a kind",
+    );
+    expect(await status.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   });
 }
 
