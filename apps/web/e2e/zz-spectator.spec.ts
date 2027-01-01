@@ -1,5 +1,57 @@
 import { expect, test } from '@playwright/test';
 
+test('a player gives up a seat to the queue and both refresh at 320px', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const host = await browser.newContext({ viewport: { width: 320, height: 844 } });
+  const watcher = await browser.newContext({ viewport: { width: 320, height: 844 } });
+  try {
+    const page = await host.newPage();
+    // Earlier specs share the server's per-IP room event limit.
+    await page.waitForTimeout(20_000);
+    await page.goto('/');
+    await page.getByTestId('game-card-thirteen').click();
+    await page.getByLabel('Your name').fill('Alice');
+    await page.getByRole('button', { name: 'Create room' }).click();
+    await page.waitForURL(/\/r\/[A-Z]{4}$/);
+    for (let i = 1; i <= 3; i++) {
+      await page.getByRole('button', { name: 'Add bot' }).click();
+      await expect(page.getByTestId('lobby-players')).toContainText(`Bot ${i}`);
+    }
+    await page.getByRole('button', { name: 'Start game' }).click();
+    const table = page.getByTestId('thirteen-screen');
+    const over = page.getByTestId('thirteen-game-over');
+    await expect(table.or(over)).toBeVisible();
+    while (await over.isVisible()) {
+      await page.getByRole('button', { name: 'Play again' }).click();
+      await page.getByRole('button', { name: 'Start game' }).click();
+      await expect(table.or(over)).toBeVisible();
+    }
+    const spectator = await watcher.newPage();
+    await spectator.goto(page.url());
+    await spectator.getByRole('button', { name: 'Watch' }).click();
+    await spectator.getByLabel('Queue name').fill('Sam');
+    await spectator.getByRole('button', { name: 'Join queue' }).click();
+    await expect(page.getByRole('list', { name: 'Waiting queue' })).toContainText('Sam');
+    await page.getByRole('button', { name: 'Give up seat after this game' }).click();
+    page.on('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Quit to lobby' }).click();
+    await expect(page.getByText('Spectating')).toBeVisible();
+    await expect(spectator.getByTestId('lobby-players')).toContainText('Sam');
+    await page.reload();
+    await spectator.reload();
+    await expect(page.getByText('Spectating')).toBeVisible();
+    await expect(spectator.getByTestId('lobby-players')).toContainText('Sam');
+    for (const current of [page, spectator]) {
+      expect(
+        await current.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(320);
+    }
+  } finally {
+    await host.close();
+    await watcher.close();
+  }
+});
+
 test('watch a running Thirteen game across a refresh', async ({ browser }) => {
   test.setTimeout(60_000);
   const host = await browser.newContext();

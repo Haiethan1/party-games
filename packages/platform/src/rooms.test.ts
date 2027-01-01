@@ -18,6 +18,92 @@ function makeCounterRandomBytes(start = 0): (n: number) => Uint8Array {
 }
 
 describe('RoomManager', () => {
+  it('steps a host down in the lobby and admits the queue without changing room identity', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 1 } });
+    const host = manager.createRoom('challenge24', 'Alice', undefined, false, undefined, 'alice');
+    const watched = manager.watch(host.code);
+    manager.enqueue(watched, 'Bob');
+    manager.setSteppingDown(host.code, host.playerId, true);
+    expect(manager.takeSteppedDown(host.code)).toEqual([
+      { playerId: host.playerId, name: 'Alice', clientId: 'alice' },
+    ]);
+    const [bob] = manager.takeAdmitted(host.code);
+    expect(manager.lobbyInfo(host.code).host).toBe(bob?.playerId);
+    expect(manager.spectate(watched)).not.toBeNull();
+    expect(() => manager.reconnect(host.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+  });
+
+  it('keeps a flagged seat through reconnect, supports undo, and swaps on cancellation', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.enqueue(manager.watch(host.code), 'Cat');
+    manager.setSteppingDown(host.code, bob.playerId, true);
+    manager.setConnected(host.code, bob.playerId, false);
+    manager.reconnect(bob.seatToken);
+    expect(
+      manager.lobbyInfo(host.code).players.find((p) => p.id === bob.playerId)?.steppingDown,
+    ).toBe(true);
+    manager.setSteppingDown(host.code, bob.playerId, false);
+    expect(
+      manager.lobbyInfo(host.code).players.find((p) => p.id === bob.playerId)?.steppingDown,
+    ).toBeUndefined();
+    manager.setSteppingDown(host.code, bob.playerId, true);
+    manager.cancelGame(host.code, host.playerId);
+    expect(manager.takeSteppedDown(host.code).map((p) => p.name)).toEqual(['Bob']);
+    const [cat] = manager.takeAdmitted(host.code);
+    expect(manager.reconnect(cat!.seatToken).playerId).toBe(cat!.playerId);
+    expect(() => manager.reconnect(bob.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+  });
+
+  it('does not remove the last human and rejects bots', () => {
+    const manager = new RoomManager({
+      challenge24: { ...challenge24, bot: () => ({ type: 'move' }) },
+    });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bot = manager.addBot(host.code, host.playerId);
+    expect(() => manager.setSteppingDown(host.code, bot.id, true)).toThrow();
+    expect(() => manager.setSteppingDown(host.code, host.playerId, true)).toThrow();
+    manager.start(host.code, host.playerId);
+    manager.setSteppingDown(host.code, host.playerId, true);
+    manager.cancelGame(host.code, host.playerId);
+    expect(
+      manager.lobbyInfo(host.code).players.find((p) => p.id === host.playerId)?.steppingDown,
+    ).toBeUndefined();
+  });
+
+  it('applies a disconnected player’s request when the game expires', () => {
+    let now = 1000;
+    const manager = new RoomManager(
+      { challenge24: { ...challenge24, maxPlayers: 2 } },
+      { now: () => now },
+    );
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.enqueue(manager.watch(host.code), 'Cat');
+    manager.setSteppingDown(host.code, bob.playerId, true);
+    manager.setConnected(host.code, bob.playerId, false);
+    now += 2000;
+    expect(manager.expireDisconnected(1000)).toHaveLength(1);
+    expect(manager.takeSteppedDown(host.code).map((p) => p.name)).toEqual(['Bob']);
+    expect(manager.takeAdmitted(host.code).map((p) => p.name)).toEqual(['Cat']);
+  });
+
+  it('rejects waiting seats', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.leave(host.code, bob.playerId);
+    const waiting = manager.join(host.code, 'Waiter');
+    expect(() => manager.setSteppingDown(host.code, waiting.playerId, true)).toThrow();
+  });
   it('admits queued spectators in order only when seats open at the boundary', () => {
     const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 3 } });
     const host = manager.createRoom('challenge24', 'Alice');
@@ -869,6 +955,57 @@ describe('RoomManager leaving a lobby', () => {
 });
 
 describe('RoomManager play again', () => {
+  it('reopens for a queued spectator when the disconnected flagged player leaves a vacancy', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
+    const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.enqueue(manager.watch(host.code), 'Cat');
+    manager.setSteppingDown(host.code, bob.playerId, true);
+    const { hand } = manager.viewFor(host.code, host.playerId).view as { hand: number[] };
+    manager.setConnected(host.code, host.playerId, false);
+    manager.setConnected(host.code, bob.playerId, false);
+    manager.submit(
+      host.code,
+      host.playerId,
+      { type: 'answer', expression: solve(hand as never) },
+      0,
+    );
+    manager.settleIfTerminal(host.code);
+    expect(manager.reopenForStrandedWaiter(host.code)).toBe(true);
+    expect(manager.takeSteppedDown(host.code).map((p) => p.name)).toEqual(['Bob']);
+    expect(manager.takeAdmitted(host.code).map((p) => p.name)).toEqual(['Cat']);
+  });
+  it('preserves scoring when a player steps down and resets the replacement total', () => {
+    const run = (down: boolean) => {
+      const manager = new RoomManager(
+        { challenge24: { ...challenge24, maxPlayers: 2 } },
+        { randomBytes: makeCounterRandomBytes() },
+      );
+      const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+      const bob = manager.join(host.code, 'Bob');
+      manager.start(host.code, host.playerId);
+      manager.enqueue(manager.watch(host.code), 'Cat');
+      if (down) manager.setSteppingDown(host.code, bob.playerId, true);
+      const { hand } = manager.viewFor(host.code, host.playerId).view as { hand: number[] };
+      manager.submit(
+        host.code,
+        host.playerId,
+        { type: 'answer', expression: solve(hand as never) },
+        0,
+      );
+      const settlement = manager.settleIfTerminal(host.code);
+      manager.playAgain(host.code, host.playerId);
+      return { settlement, info: manager.lobbyInfo(host.code) };
+    };
+    const normal = run(false);
+    const swapped = run(true);
+    expect(swapped.settlement?.deltas).toEqual(normal.settlement?.deltas);
+    expect(swapped.info.players.map((p) => [p.name, p.score])).toEqual([
+      ['Ann', 1],
+      ['Cat', 0],
+    ]);
+  });
   function finished() {
     const manager = new RoomManager({ challenge24 });
     const a = manager.createRoom('challenge24', 'Ann', { rounds: 1 });

@@ -441,6 +441,20 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
 
   const emitRoomUpdate = (code: string): void => {
     const roomIdentity = manager.watch(code, manager.lobbyInfo(code).password);
+    for (const player of manager.takeSteppedDown(code)) {
+      for (const socketId of socketsOfSeat(code, player.playerId)) {
+        const target = io.sockets.sockets.get(socketId);
+        bindings.delete(socketId);
+        if (!target) continue;
+        spectators.set(socketId, {
+          room: roomIdentity,
+          key: player.clientId ?? socketId,
+          clientId: player.clientId,
+          name: player.name,
+        });
+        target.emit('room:steppedDown', { code, playerId: player.playerId, name: player.name });
+      }
+    }
     for (const admitted of manager.takeAdmitted(code)) {
       const socketId = [...queueEntries].find(([, id]) => id === admitted.id)?.[0];
       const target = socketId ? io.sockets.sockets.get(socketId) : undefined;
@@ -875,6 +889,26 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       } catch (err) {
         const errorAck = toErrorAck(err);
         logger.warn('room.error', { event: 'room:leave', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
+    socket.on('room:standDown', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!botBucket.consume() || !consumeIp(socket))
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        const body = assertPlainObject(payload);
+        if (typeof body['down'] !== 'boolean')
+          throw new RoomError('invalid-payload', 'down must be a boolean');
+        const binding = bindings.get(socket.id);
+        if (!binding) throw new RoomError('not-in-room', 'Socket is not in a room');
+        manager.setSteppingDown(binding.code, binding.playerId, body['down']);
+        emitRoomUpdate(binding.code);
+        logger.info('room.stand_down', { code: binding.code, playerId: binding.playerId });
+        sendAck(ack, { ok: true });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:standDown', reason: errorAck.error.code });
         sendAck(ack, errorAck);
       }
     });

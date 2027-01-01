@@ -2,13 +2,14 @@ import type { AddressInfo } from 'node:net';
 import { createLogger } from './log.js';
 import { createNoopTelemetry } from './telemetry.js';
 import { challenge24, solve, type Challenge24View } from '@party-games/challenge24';
-import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
+import { RoomManager, type LobbyInfo, type LobbyPlayerInfo } from '@party-games/platform';
 import {
   DEFAULT_THIRTEEN_CONFIG,
   THREE_OF_SPADES,
   classifyCombo,
   enumerateLegalPlays,
   parseCardId,
+  thirteen,
   type Card,
   type ThirteenAction,
   type ThirteenView,
@@ -87,6 +88,117 @@ describe('Socket.IO room server', () => {
       await srv.close();
     }
   });
+
+  it('restores the 3S opening rule after a seat swap, but carries the winner without one', () => {
+    const nextDeal = (swap: boolean) => {
+      let counter = 7;
+      const manager = new RoomManager(
+        { thirteen },
+        {
+          randomBytes: (n) => Uint8Array.from({ length: n }, () => counter++ & 255),
+        },
+      );
+      const host = manager.createRoom('thirteen', 'Alice');
+      for (const name of ['Bob', 'Cat', 'Dan']) manager.join(host.code, name);
+      manager.start(host.code, host.playerId);
+      for (let i = 0; i < 500; i++) {
+        const { view, version } = manager.viewFor(host.code, host.playerId) as {
+          view: ThirteenView;
+          version: number;
+        };
+        if (view.over) break;
+        manager.submitTimeout(host.code, view.currentTurn!, version);
+      }
+      const finished = manager.viewFor(host.code, host.playerId).view as ThirteenView;
+      expect(finished.over).toBe(true);
+      const winner = finished.rankings![0]!;
+      const departing = manager
+        .lobbyInfo(host.code)
+        .players.find((p) => p.id !== host.playerId && p.id !== winner)!;
+      manager.enqueue(manager.watch(host.code), 'Eve');
+      manager.setSteppingDown(host.code, departing.id, true);
+      if (!swap) manager.setSteppingDown(host.code, departing.id, false);
+      expect(manager.settleIfTerminal(host.code)).not.toBeNull();
+      manager.playAgain(host.code, host.playerId);
+      expect(manager.takeSteppedDown(host.code).map((p) => p.playerId)).toEqual(
+        swap ? [departing.id] : [],
+      );
+      expect(manager.takeAdmitted(host.code).map((p) => p.name)).toEqual(swap ? ['Eve'] : []);
+      manager.start(host.code, host.playerId);
+      const players = manager.lobbyInfo(host.code).players;
+      const views = players.map((p) => ({
+        id: p.id,
+        ...(manager.viewFor(host.code, p.id) as { view: ThirteenView; version: number }),
+      }));
+      const holder = views.find((v) => v.view.hand.includes(THREE_OF_SPADES))!;
+      expect(holder.id).not.toBe(winner);
+      expect(holder.view.over).toBe(false);
+      return { manager, host, winner, holder, views };
+    };
+    const control = nextDeal(false);
+    expect(control.holder.view.currentTurn).toBe(control.winner);
+    expect(control.holder.view.isFirstPlayOfGame).toBe(false);
+    const swapped = nextDeal(true);
+    expect(swapped.holder.view.currentTurn).toBe(swapped.holder.id);
+    expect(swapped.holder.view.isFirstPlayOfGame).toBe(true);
+    const otherCard = swapped.holder.view.hand.find((card) => card !== THREE_OF_SPADES)!;
+    expect(() =>
+      swapped.manager.submit(
+        swapped.host.code,
+        swapped.holder.id,
+        { type: 'play', cards: [otherCard] },
+        swapped.holder.version,
+      ),
+    ).toThrow(expect.objectContaining({ code: 'invalid', message: 'First play must include 3S' }));
+  });
+
+  it('preserves bot and turn timers when a player stands down', async () => {
+    type State = { n: number };
+    const timed = {
+      id: 'challenge24',
+      turnTimeout: true,
+      minPlayers: 2,
+      maxPlayers: 2,
+      init: (): State => ({ n: 0 }),
+      validate: () => ({ ok: true as const }),
+      apply: (state: State): State => ({ n: state.n + 1 }),
+      legalActions: (state: State, actor: string) =>
+        (state.n === 0 && actor === 'p2') || (state.n === 1 && actor === 'p1')
+          ? [{ type: 'move' }]
+          : [],
+      bot: () => ({ type: 'move' }),
+      isTerminal: (state: State) => state.n >= 2,
+      viewFor: (state: State) => state,
+      settle: () => ({ p1: 0, p2: 0 }),
+      secretsOf: () => [],
+    };
+    const srv = await createServer({
+      port: 0,
+      botDelayMs: 300,
+      registry: { challenge24: timed as never },
+    });
+    servers.push(srv);
+    const alice = await connectClient(serverUrl(srv), []);
+    sockets.push(alice);
+    const room = await emitAck<{ code: string }>(alice, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Alice',
+      turnSeconds: 5,
+    });
+    expect(await emitAck(alice, 'room:addBot', {})).toMatchObject({ ok: true });
+    expect(await emitAck(alice, 'room:start', {})).toEqual({ ok: true });
+    expect(await emitAck(alice, 'room:standDown', { down: true })).toEqual({ ok: true });
+    await waitForCondition(() => srv.manager.lobbyInfo(room.code).version === 1, 1500);
+    const startedAt = Date.now();
+    const initial = srv.manager.lobbyInfo(room.code).turnLeftMs!;
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    expect(await emitAck(alice, 'room:standDown', { down: false })).toEqual({ ok: true });
+    const remaining = srv.manager.lobbyInfo(room.code).turnLeftMs!;
+    expect(remaining).toBeLessThan(initial - 1500);
+    expect(remaining).toBeGreaterThan(initial - 2400);
+    await waitForCondition(() => srv.manager.lobbyInfo(room.code).version === 2, 4000);
+    expect(Date.now() - startedAt).toBeLessThan(6000);
+  }, 10000);
 
   it('accepts seated reports with isolated per-visitor limits and safe structured logs', async () => {
     const lines: string[] = [];
@@ -1702,6 +1814,40 @@ describe('spectators', () => {
       return { socket, captured, views, left };
     };
   };
+
+  it('converts both tabs of a stepped-down seat without sending them home', async () => {
+    const connect = await start(1000);
+    const host = await connect();
+    const tab = await connect();
+    const guest = await connect();
+    const watcher = await connect();
+    const room = await emitAck<{ code: string; seatToken: string }>(host.socket, 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    await emitAck(tab.socket, 'room:reconnect', { seatToken: room.seatToken });
+    await emitAck(guest.socket, 'room:join', { code: room.code, name: 'Bob' });
+    await emitAck(host.socket, 'room:start', {});
+    await emitAck(watcher.socket, 'room:watch', { code: room.code });
+    await emitAck(watcher.socket, 'queue:join', { name: 'Cat' });
+    let seated = false;
+    watcher.socket.on('room:seated', (_seat: unknown, ack: () => void) => {
+      seated = true;
+      ack();
+    });
+    const stepped: unknown[] = [];
+    host.socket.on('room:steppedDown', (v: unknown) => stepped.push(v));
+    tab.socket.on('room:steppedDown', (v: unknown) => stepped.push(v));
+    await emitAck(host.socket, 'room:standDown', { down: true });
+    await emitAck(guest.socket, 'room:cancel', {});
+    await waitForCondition(() => stepped.length === 2 && seated);
+    expect(host.left).toEqual([]);
+    expect(tab.left).toEqual([]);
+    expect(await emitAck(host.socket, 'room:cancel', {})).toMatchObject({
+      ok: false,
+      error: { code: 'not-in-room' },
+    });
+  });
 
   it.each(['timeout', 'ack', 'reconnect'] as const)(
     'handles a queued seat after %s',
