@@ -103,6 +103,7 @@ type ScreenState = (typeof SCREEN_STATES)[number] & {
   passed?: string[];
   pile?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
   earlierPlays?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
+  playerNames?: Record<string, string>;
 };
 
 async function renderThirteenState(
@@ -187,7 +188,7 @@ async function renderThirteenState(
         turnLeftMs: s.turnLeftMs,
         players: [
           { id: 'p1', name: 'Alice', connected: true, isBot: false },
-          { id: 'p2', name: 'Bot 1', connected: true, isBot: true },
+          { id: 'p2', name: s.playerNames?.p2 ?? 'Bot 1', connected: true, isBot: true },
           { id: 'p3', name: 'Bot 2', connected: true, isBot: true },
           { id: 'p4', name: 'Christopher', connected: true, isBot: true },
         ],
@@ -660,6 +661,58 @@ for (const viewport of [
     }
   });
 }
+
+test('open plays panel stays above the hand across its entire surface', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const cards = ['5S', '6C', '7D', '8H', '9S'];
+  const play = { player: 'p2', cards, comboKind: 'run' as const, length: cards.length };
+  await renderThirteenState(
+    page,
+    {
+      ...SCREEN_STATES[4]!,
+      playerNames: { p2: 'WWWWWWWWWWWWWWWWWWWWWWWW' },
+      lastPlay: play,
+      pile: [play],
+      earlierPlays: Array.from({ length: 13 }, () => play),
+    },
+    true,
+  );
+  const handCards = page.locator('[data-testid="card-hand-track"] button[data-card-id]');
+  await expect(handCards).toHaveCount(13);
+  await page.getByText('Plays', { exact: true }).click();
+  const panel = page.getByTestId('thirteen-pile-inspector');
+  await expect(panel).toBeVisible();
+  const result = await panel.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const cards = Array.from(
+      document.querySelectorAll('[data-testid="card-hand-track"] button[data-card-id]'),
+    ).slice(9);
+    const overlapsHand = cards.some((card) => {
+      const r = card.getBoundingClientRect();
+      return (
+        Math.min(rect.right, r.right) > Math.max(rect.left, r.left) &&
+        Math.min(rect.bottom, r.bottom) > Math.max(rect.top, r.top)
+      );
+    });
+    const misses: string[] = [];
+    const inCorner = (x: number, y: number) =>
+      (x < rect.left + 8 || x > rect.right - 8) && (y < rect.top + 8 || y > rect.bottom - 8);
+    for (let y = rect.top + 1; y < Math.min(rect.bottom, window.innerHeight); y += 2) {
+      for (let x = rect.left + 1; x < rect.right; x += 2) {
+        if (inCorner(x, y)) continue;
+        if (!el.contains(document.elementFromPoint(x, y))) misses.push(`${x},${y}`);
+      }
+      if (
+        !inCorner(rect.right - 1, y) &&
+        !el.contains(document.elementFromPoint(rect.right - 1, y))
+      )
+        misses.push(`right edge,${y}`);
+    }
+    return { overlapsHand, misses: misses.slice(0, 5) };
+  });
+  expect(result.overlapsHand).toBe(true);
+  expect(result.misses).toEqual([]);
+});
 
 test('keeps plays visible across a reset and honors throw origins and reduced motion', async ({
   page,

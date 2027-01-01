@@ -27,7 +27,7 @@ export function OlderPlays({
     <div
       aria-hidden="true"
       data-testid="thirteen-older-plays"
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      className="pointer-events-none absolute inset-0 isolate overflow-hidden"
     >
       {older.map(({ play, current }, i) => (
         <div
