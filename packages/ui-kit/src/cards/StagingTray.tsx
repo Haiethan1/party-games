@@ -60,12 +60,12 @@ export function StagingTray({
       data-testid="staging-tray"
       data-stale={stale ? 'true' : 'false'}
       className={[
-        'flex flex-col justify-between gap-2 rounded-[16px] border p-3 transition-colors duration-150',
+        'flex flex-col justify-between gap-2 rounded-[16px] p-3 transition-colors duration-150',
         stale
-          ? 'border-(--pg-danger)/60 bg-(--pg-danger)/10'
+          ? 'border border-(--pg-danger)/60 bg-(--pg-danger)/10'
           : hasCards
-            ? 'border-(--pg-primary)/55 bg-(--pg-seat-surface)'
-            : 'border-(--pg-overlay)/12 bg-(--pg-inset)/80',
+            ? 'border border-(--pg-border-strong) bg-(--pg-surface-1)'
+            : 'bg-(--pg-inset)/65',
         className,
       ]
         .filter(Boolean)
@@ -74,7 +74,7 @@ export function StagingTray({
     >
       <div className="flex h-[28px] flex-nowrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="truncate whitespace-nowrap font-display text-base font-semibold text-(--pg-text)">
+          <h3 className="truncate whitespace-nowrap font-sans text-sm font-semibold text-(--pg-text)">
             Staging tray
           </h3>
         </div>
@@ -122,9 +122,9 @@ export function StagingTray({
                     aria-label={`Remove stage ${index + 1}`}
                     disabled={disabled}
                     onClick={() => onRemoveStage?.(index)}
-                    className="min-h-[44px] min-w-[44px] text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
                   >
-                    ×
+                    <CloseIcon size={16} />
                   </button>
                 </div>
               ))

@@ -120,4 +120,58 @@ for (const vp of VIEWPORTS) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await expectVisibleFocusOnTab(page, 4);
   });
+
+  test(`thirteen in-game layout basics at ${vp.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.goto('/');
+    await page.getByTestId('game-card-thirteen').click();
+    await page.getByLabel('Your name').fill('Alice');
+    await page.getByRole('button', { name: 'Create room' }).click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+
+    const addBot = page.getByRole('button', { name: 'Add bot' });
+    for (let i = 0; i < 3; i++) {
+      await expect(addBot).toBeEnabled();
+      await addBot.click();
+      await expect(page.locator('[data-testid="lobby-players"] > li')).toHaveCount(i + 2);
+    }
+
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await expect(
+      page.locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]').first(),
+    ).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expectNoHorizontalOverflow(page);
+
+    if (await page.getByTestId('thirteen-screen').isVisible()) {
+      const playBtn = page.getByRole('button', { name: /^Play/ });
+      const passBtn = page.getByRole('button', { name: /^Pass/ });
+      await playBtn.scrollIntoViewIfNeeded();
+      await expect(playBtn).toBeVisible();
+      await expect(passBtn).toBeVisible();
+    }
+  });
+
+  test(`challenge24 in-game layout basics at ${vp.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await page.goto('/');
+    await page.getByTestId('game-card-challenge24').click();
+    await page.getByLabel('Your name').fill('Alice');
+    await page.getByRole('button', { name: 'Create room' }).click();
+    await expect(page.getByTestId('lobby-room-code')).toBeVisible();
+
+    const addBot = page.getByRole('button', { name: 'Add bot' });
+    await expect(addBot).toBeEnabled();
+    await addBot.click();
+    await expect(page.locator('[data-testid="lobby-players"] > li')).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await expect(page.getByTestId('number-tile-0')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expectNoHorizontalOverflow(page);
+
+    const submitBtn = page.getByRole('button', { name: 'Submit' });
+    await submitBtn.scrollIntoViewIfNeeded();
+    await expect(submitBtn).toBeVisible();
+  });
 }

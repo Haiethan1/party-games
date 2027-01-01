@@ -3,6 +3,8 @@ import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
   Button,
+  CheckIcon,
+  ChevronRightIcon,
   Hand,
   StagingTray,
   compareThirteenByRank,
@@ -92,12 +94,12 @@ export function PlayerHandPanel({
     >
       <div
         data-hand-origin
-        className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-(--pg-overlay)/12 bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5"
+        className="flex w-full min-w-0 flex-col gap-1.5 rounded-[16px] bg-(--pg-success-inset)/55 p-2 max-sm:px-0.5"
       >
         <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
           <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
             <ChatBubble playerId={playerId} />
-            <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
+            <h2 className="font-sans text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text) tabular-nums">
               Your hand ({view.hand.length})
             </h2>
             {selfPassed ? (
@@ -124,9 +126,10 @@ export function PlayerHandPanel({
               aria-expanded={optionsOpen}
               aria-description={hintsEnabled ? 'Beginner hints on' : 'Beginner hints off'}
               onClick={() => setOptionsOpen((open) => !open)}
-              className="min-h-[44px] shrink-0 rounded-lg border border-(--pg-overlay)/30 px-2 text-xs text-(--pg-text)"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-(--pg-border) px-2 text-xs text-(--pg-text)"
             >
-              Options {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+              <span>Options</span>
+              {hintsEnabled ? <CheckIcon size={14} /> : null}
             </button>
           </div>
         </div>
@@ -141,9 +144,10 @@ export function PlayerHandPanel({
               setHintsEnabled(next);
               setBeginnerHints(next);
             }}
-            className={`min-h-[44px] rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+            className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-border) text-(--pg-text)'}`}
           >
-            Beginner hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+            <span>Beginner hints</span>
+            {hintsEnabled ? <CheckIcon size={14} /> : null}
           </button>
         </div>
         <Hand
@@ -179,21 +183,10 @@ export function PlayerHandPanel({
               ].join(' ')}
             >
               {hints?.recommendPass && submitting ? null : (
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
+                <ChevronRightIcon
+                  size={16}
                   className={hints?.recommendPass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
-                >
-                  <path d="M3 3l5 5-5 5" />
-                  <path d="M12 3v10" />
-                </svg>
+                />
               )}
               {hints?.recommendPass ? 'Pass — no legal play' : 'Pass'}
             </Button>
@@ -203,19 +196,10 @@ export function PlayerHandPanel({
               disabled={Boolean(hints?.recommendPass) || !playEval.canPlay || submitting}
               loading={Boolean(!hints?.recommendPass && submitting)}
               onClick={handlePlay}
-              className="col-span-2 min-w-0 border-2! border-solid! border-(--pg-overlay)/20! font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
+              className="col-span-2 min-w-0 font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs disabled:opacity-100! disabled:bg-(--pg-surface-2)! disabled:text-(--pg-text-secondary)! disabled:border-(--pg-border)!"
             >
               {!hints?.recommendPass && submitting ? null : (
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                  aria-hidden="true"
-                  className="shrink-0"
-                >
-                  <path d="M4 3.5v9l8-4.5z" />
-                </svg>
+                <ChevronRightIcon size={16} className="shrink-0" />
               )}
               {playEval.combo
                 ? `Play ${formatComboName(playEval.combo.kind, playEval.combo.length)}`

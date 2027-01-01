@@ -4,7 +4,6 @@ import type { ThirteenView } from '@party-games/thirteen';
 
 export function ThirteenHeader({
   room,
-  version,
   view,
   playerMap,
   turnDeadline,
@@ -12,7 +11,7 @@ export function ThirteenHeader({
   currentTurnName,
 }: {
   room: LobbyInfo;
-  version: number;
+  version?: number;
   view: ThirteenView;
   playerMap: Map<string, LobbyInfo['players'][number]>;
   turnDeadline: number;
@@ -22,12 +21,9 @@ export function ThirteenHeader({
   return (
     <div className="relative flex min-h-[44px] min-w-0 items-center justify-between gap-2">
       <div className="flex shrink-0 items-center gap-2">
-        <Badge variant="primary">13</Badge>
-        <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
+        <Badge variant="default">13</Badge>
+        <span className="font-sans text-xs font-medium tracking-wider text-(--pg-text-muted) tabular-nums">
           {room.code}
-        </span>
-        <span className="text-xs text-(--pg-text-muted) tabular-nums max-[359px]:hidden">
-          v{version}
         </span>
       </div>
       <div className="flex min-h-[44px] min-w-0 items-center gap-2">

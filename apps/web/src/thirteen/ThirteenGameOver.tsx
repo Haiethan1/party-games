@@ -49,7 +49,7 @@ function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: strin
               aria-label={formatCardLabel(card)}
               data-card-id={card.id}
               className={[
-                'inline-flex items-center gap-0.5 rounded-[5px] border border-(--pg-card-border) bg-(--pg-card-face) px-1.5 py-0.5 font-display text-xs font-bold leading-none shadow-xs',
+                'inline-flex items-center gap-0.5 rounded-[5px] border border-(--pg-card-border) bg-(--pg-card-face) px-1.5 py-0.5 font-sans text-xs font-bold leading-none tabular-nums shadow-xs',
                 isRedSuit(card.suit) ? 'text-(--pg-card-red)' : 'text-(--pg-card-ink)',
               ].join(' ')}
             >
@@ -111,83 +111,92 @@ export function ThirteenGameOver({
   });
 
   return (
-    <div data-testid="thirteen-game-over" className="flex flex-col gap-4 pg-animate-fade-in">
-      <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-(--pg-accent)/40 bg-(--pg-accent)/15 text-(--pg-accent-text)">
-          <TrophyIcon size={28} />
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Badge variant="accent">Game Over</Badge>
-          {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
-          {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
-        </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
-          {isInstantWin
-            ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
-            : `${winnerName} wins!`}
-        </h1>
-        {isInstantWin ? (
-          <p
-            data-testid="thirteen-instant-win-summary"
-            className="text-sm text-(--pg-success-text-bright)"
-          >
-            Dealt {instantWins.map(([, reason]) => formatInstantWinReason(reason)).join(' and ')} in
-            room {room.code}
-          </p>
-        ) : (
-          <p className="text-sm text-(--pg-text-muted)">Hand complete in room {room.code}</p>
-        )}
-        {koNames.length > 0 ? (
-          <p
-            data-testid="thirteen-ko-summary"
-            className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text) [overflow-wrap:anywhere]"
-          >
-            Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus held
-            2s)
-          </p>
-        ) : null}
-      </Panel>
-
-      <Scoreboard title="Rankings and point stacks" entries={entries} sortByScore={false} />
-
-      {view.history.length > 0 ? (
-        <Panel data-testid="thirteen-round-history" className="min-w-0">
-          <details className="group min-w-0">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-(--pg-text) select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center gap-2 min-w-0">
-                <ChevronRightIcon
-                  size={16}
-                  className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 group-open:rotate-90"
-                />
-                <span>Round History</span>
-              </span>
-              <span className="shrink-0 text-xs font-normal text-(--pg-text-muted)">
-                {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
-              </span>
-            </summary>
-            <ol
-              tabIndex={0}
-              aria-label="Moves in order"
-              className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-(--pg-text-muted) marker:font-mono marker:text-xs marker:text-(--pg-text-muted)"
+    <div
+      data-testid="thirteen-game-over"
+      className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-start lg:gap-6 pg-animate-fade-in"
+    >
+      <div className="flex flex-col gap-4">
+        <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-(--pg-border) bg-(--pg-surface-2) text-(--pg-text)">
+            <TrophyIcon size={24} />
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Badge variant="default">Game Over</Badge>
+            {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
+            {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
+            {isInstantWin
+              ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
+              : `${winnerName} wins!`}
+          </h1>
+          {isInstantWin ? (
+            <p
+              data-testid="thirteen-instant-win-summary"
+              className="text-sm text-(--pg-success-text-bright)"
             >
-              {view.history.map((entry, idx) => (
-                <HistoryRow key={idx} entry={entry} nameOf={nameOf} />
-              ))}
-            </ol>
-          </details>
+              Dealt {instantWins.map(([, reason]) => formatInstantWinReason(reason)).join(' and ')}{' '}
+              in room {room.code}
+            </p>
+          ) : (
+            <p className="text-sm text-(--pg-text-muted) tabular-nums">
+              Hand complete in room {room.code}
+            </p>
+          )}
+          {koNames.length > 0 ? (
+            <p
+              data-testid="thirteen-ko-summary"
+              className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text) [overflow-wrap:anywhere]"
+            >
+              Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus
+              held 2s)
+            </p>
+          ) : null}
         </Panel>
-      ) : null}
 
-      {!spectating && (
-        <GameOverActions
-          room={room}
-          playerId={playerId}
-          onPlayAgain={onPlayAgain}
-          playingAgain={playingAgain}
-          playAgainError={playAgainError}
-          onBackToHub={onBackToHub}
-        />
-      )}
+        {!spectating && (
+          <GameOverActions
+            room={room}
+            playerId={playerId}
+            onPlayAgain={onPlayAgain}
+            playingAgain={playingAgain}
+            playAgainError={playAgainError}
+            onBackToHub={onBackToHub}
+          />
+        )}
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <Scoreboard title="Rankings and point stacks" entries={entries} sortByScore={false} />
+
+        {view.history.length > 0 ? (
+          <Panel data-testid="thirteen-round-history" className="min-w-0">
+            <details className="group min-w-0">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-sans text-base font-semibold text-(--pg-text) select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-2 min-w-0">
+                  <ChevronRightIcon
+                    size={16}
+                    className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 group-open:rotate-90"
+                  />
+                  <span>Round History</span>
+                </span>
+                <span className="shrink-0 text-xs font-normal text-(--pg-text-muted) tabular-nums">
+                  {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
+                </span>
+              </summary>
+              <ol
+                tabIndex={0}
+                aria-label="Moves in order"
+                className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-(--pg-text-muted) marker:font-mono marker:text-xs marker:text-(--pg-text-muted)"
+              >
+                {view.history.map((entry, idx) => (
+                  <HistoryRow key={idx} entry={entry} nameOf={nameOf} />
+                ))}
+              </ol>
+            </details>
+          </Panel>
+        ) : null}
+      </div>
     </div>
   );
 }

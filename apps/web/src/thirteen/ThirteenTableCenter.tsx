@@ -58,11 +58,11 @@ export function ThirteenTableCenter({
         view.lastPlay.comboKind,
         view.lastPlay.length,
       ).toLowerCase();
-      turnPrompt = `Your turn — beat ${lastPlayPlayerName}'s ${comboLabel}`;
+      turnPrompt = `Beat ${lastPlayPlayerName}'s ${comboLabel}`;
     } else if (view.isFirstPlayOfGame) {
-      turnPrompt = 'Your turn — lead any combo including 3 of spades';
+      turnPrompt = 'Lead any combo including 3 of spades';
     } else {
-      turnPrompt = 'Your turn — lead any combo';
+      turnPrompt = 'Pick any combo to lead';
     }
   } else {
     turnPrompt = currentTurnName ? `${currentTurnName}'s turn` : 'Round ending';
@@ -142,9 +142,9 @@ export function ThirteenTableCenter({
           ) : (
             <div
               data-testid="thirteen-last-play"
-              className={`relative mx-auto flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 px-4 py-2 ${view.earlierPlays.length ? '' : 'bg-(--pg-success-inset)/55'}`}
+              className={`relative mx-auto flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 px-4 py-2 ${view.earlierPlays.length ? '' : 'bg-(--pg-success-inset)/45'}`}
             >
-              <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
+              <p className="font-sans text-sm sm:text-base font-semibold text-(--pg-text)">
                 Lead any combo
               </p>
             </div>
@@ -177,10 +177,8 @@ export function ThirteenTableCenter({
       <p
         data-table-info
         className={[
-          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
-          isMyTurn
-            ? 'border-(--pg-highlight-border) bg-(--pg-highlight-fill) font-semibold text-(--pg-on-accent) shadow-(--pg-shadow-highlight)'
-            : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 font-medium text-(--pg-success-text-pale)',
+          'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden px-3 py-1 text-center font-sans text-xs sm:text-sm leading-tight',
+          isMyTurn ? 'font-semibold text-(--pg-text)' : 'font-medium text-(--pg-success-text-pale)',
         ].join(' ')}
       >
         {turnPrompt}
