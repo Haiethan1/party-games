@@ -137,6 +137,8 @@ test.describe('hand controls on touch', () => {
     await page.getByTestId('thirteen-table').tap({ position: { x: 5, y: 5 } });
     await expect(page.getByRole('button', { name: 'Clear (1)' })).toHaveCount(0);
     await cards.first().tap();
+    await page.getByTestId('thirteen-older-plays').locator('[data-card-id]').first().tap();
+    await expect(page.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
     await page.getByRole('button', { name: 'Options' }).tap();
     await page.getByRole('button', { name: 'Suit' }).tap();
     await page.getByRole('button', { name: 'Raise cards' }).tap();

@@ -1,4 +1,4 @@
-import { useId, useState, type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
@@ -83,7 +83,6 @@ export function PlayerHandPanel({
   cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const optionsId = useId();
   return (
     <div
       className={[
@@ -123,7 +122,6 @@ export function PlayerHandPanel({
             <button
               type="button"
               aria-expanded={optionsOpen}
-              aria-controls={optionsId}
               aria-description={hintsEnabled ? 'Beginner hints on' : 'Beginner hints off'}
               onClick={() => setOptionsOpen((open) => !open)}
               className="min-h-[44px] shrink-0 rounded-lg border border-(--pg-overlay)/30 px-2 text-xs text-(--pg-text)"
@@ -133,7 +131,7 @@ export function PlayerHandPanel({
           </div>
         </div>
 
-        <div id={optionsId} hidden={!optionsOpen}>
+        <div hidden={!optionsOpen}>
           <button
             type="button"
             aria-label="Beginner hints"

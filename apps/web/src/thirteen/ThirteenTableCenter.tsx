@@ -118,7 +118,7 @@ export function ThirteenTableCenter({
           {view.lastPlay ? (
             <div
               data-testid="thirteen-last-play"
-              className="relative flex h-[80px] w-full min-w-0 items-center justify-center py-1"
+              className="pointer-events-none relative flex h-[80px] w-full min-w-0 items-center justify-center py-1"
               style={{ paddingLeft: reserve }}
             >
               {lastPlayCards.map((card, index) => (
@@ -127,7 +127,7 @@ export function ThirteenTableCenter({
                   card={card}
                   size="sm"
                   interactive={false}
-                  className="pg-animate-play-to-center"
+                  className="pointer-events-auto pg-animate-play-to-center"
                   style={
                     {
                       zIndex: index + 1,
@@ -175,6 +175,7 @@ export function ThirteenTableCenter({
       </div>
 
       <p
+        data-table-info
         className={[
           'flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border px-3 py-1 text-center text-xs sm:text-sm leading-tight',
           isMyTurn
@@ -213,10 +214,12 @@ export function ThirteenTableCenter({
               You finished #{selfRank}! Waiting for remaining players...
             </p>
           ) : latestTransfer ? (
-            <FullName
-              className="max-w-full rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)"
-              name={`Breaker bonus: ${playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +${latestTransfer.amount} pts from ${playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}`}
-            />
+            <span data-table-info className="contents">
+              <FullName
+                className="max-w-full rounded-full bg-(--pg-success-inset)/75 px-3 py-0.5 text-xs font-medium text-(--pg-accent-text)"
+                name={`Breaker bonus: ${playerMap.get(latestTransfer.to)?.name ?? latestTransfer.to} +${latestTransfer.amount} pts from ${playerMap.get(latestTransfer.from)?.name ?? latestTransfer.from}`}
+              />
+            </span>
           ) : null}
         </div>
       </div>

@@ -139,6 +139,29 @@ describe('ThirteenScreen', () => {
     fireEvent.click(felt);
     expect(screen.queryByRole('button', { name: 'Clear (1)' })).not.toBeInTheDocument();
   });
+  it('preserves selection on table information and clears it on the lead box', async () => {
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn().mockResolvedValue({ ok: false, errorMessage: 'Rejected' })}
+        view={makeView()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+    const alert = await screen.findByTestId('thirteen-action-error');
+    for (const target of [screen.getByText('Your turn — lead any combo'), alert]) {
+      fireEvent.pointerDown(target);
+      fireEvent.click(target);
+      expect(screen.getByRole('button', { name: 'Clear (1)' })).toBeVisible();
+    }
+    const lead = screen.getByText('Lead any combo', { exact: true });
+    fireEvent.pointerDown(lead);
+    fireEvent.click(lead);
+    expect(screen.queryByRole('button', { name: 'Clear (1)' })).not.toBeInTheDocument();
+  });
   it('throws a play that ends the trick but not a pass reset', () => {
     const old = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
     const final = { player: 'p1', cards: ['5S'], comboKind: 'single' as const, length: 1 };

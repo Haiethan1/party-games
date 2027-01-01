@@ -54,7 +54,9 @@ function isEmptyFelt(target: EventTarget | null, root: HTMLElement, table: HTMLE
   }
   return Boolean(
     table?.contains(target) &&
-    !target.closest('button, a, summary, details, dialog, [data-card-id], [data-face-down]'),
+    !target.closest(
+      'button, a, summary, details, dialog, [data-card-id], [data-face-down], [role="alert"], [role="status"], [data-table-info]',
+    ),
   );
 }
 
