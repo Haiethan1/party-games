@@ -1,6 +1,7 @@
 import { Badge, Timer } from '@party-games/ui-kit';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
+import { PileInspector } from './ThirteenPile.js';
 
 export function ThirteenHeader({
   room,
@@ -20,7 +21,7 @@ export function ThirteenHeader({
   currentTurnName: string | null;
 }) {
   return (
-    <div className="relative flex min-h-[44px] min-w-0 items-center justify-between gap-2">
+    <div className="relative z-10 flex min-h-[44px] min-w-0 items-center justify-between gap-2">
       <div className="flex shrink-0 items-center gap-2">
         <Badge variant="primary">13</Badge>
         <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
@@ -31,6 +32,7 @@ export function ThirteenHeader({
         </span>
       </div>
       <div className="flex min-h-[44px] min-w-0 items-center gap-2">
+        <PileInspector view={view} playerMap={playerMap} />
         {room.players.some((player) => player.score !== undefined) ? (
           <details className="shrink-0">
             <summary className="flex min-h-[44px] min-w-[44px] cursor-pointer list-none items-center justify-center rounded-md border border-(--pg-overlay)/20 px-2 text-xs font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden">

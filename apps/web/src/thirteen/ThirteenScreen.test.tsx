@@ -70,13 +70,76 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     rankings: null,
     transfers: [],
     history: [],
+    earlierPlays: [],
     pointDeltas: null,
     over: false,
     ...overrides,
+    pile:
+      overrides.pile ??
+      (overrides.lastPlay === undefined ? [] : overrides.lastPlay ? [overrides.lastPlay] : []),
   };
 }
 
 describe('ThirteenScreen', () => {
+  it('throws a play that ends the trick but not a pass reset', () => {
+    const old = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const final = { player: 'p1', cards: ['5S'], comboKind: 'single' as const, length: 1 };
+    const before = makeView({ currentTurn: 'p1', lastPlay: old, pile: [old] });
+    const props = { room: ROOM, playerId: 'p1', version: 1, onAction: async () => ({ ok: true }) };
+    const rendered = render(<ThirteenScreen {...props} view={before} />);
+    rendered.rerender(
+      <ThirteenScreen
+        {...props}
+        version={2}
+        view={makeView({
+          lastPlay: null,
+          pile: [],
+          earlierPlays: [old, final],
+          handCounts: { ...before.handCounts, p1: 5 },
+        })}
+      />,
+    );
+    expect(
+      screen.getByTestId('thirteen-ending-throw').querySelector('.pg-animate-play-to-center'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('thirteen-last-play').querySelectorAll('[data-card-id]'),
+    ).toHaveLength(0);
+    rendered.unmount();
+    const next = render(<ThirteenScreen {...props} view={before} />);
+    next.rerender(
+      <ThirteenScreen
+        {...props}
+        version={2}
+        view={makeView({ lastPlay: null, pile: [], earlierPlays: [old] })}
+      />,
+    );
+    expect(screen.queryByTestId('thirteen-ending-throw')).not.toBeInTheDocument();
+  });
+
+  it('shows older plays and separates current and earlier tricks in the inspector', () => {
+    const earlier = { player: 'p4', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const old = { player: 'p2', cards: ['5S'], comboKind: 'single' as const, length: 1 };
+    const active = { player: 'p1', cards: ['6S'], comboKind: 'single' as const, length: 1 };
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ lastPlay: active, pile: [old, active], earlierPlays: [earlier] })}
+        version={1}
+        onAction={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.getByTestId('thirteen-older-plays').children).toHaveLength(2);
+    expect(
+      screen.getByTestId('thirteen-last-play').querySelectorAll('[data-card-id]'),
+    ).toHaveLength(1);
+    expect(screen.getByText('This pile')).toBeInTheDocument();
+    expect(screen.getByText('Earlier plays')).toBeInTheDocument();
+    expect(screen.getByText(/Bob: 5 of spades/)).toBeInTheDocument();
+    expect(screen.getByText(/Dan: 4 of spades/)).toBeInTheDocument();
+  });
+
   it.each([false, true])(
     'shows room points to spectating=%s without applying transfers',
     (spectating) => {
@@ -1564,10 +1627,14 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
       .querySelector('[data-card-id="3S"]') as HTMLElement;
     expect(firstCardEl).toHaveClass('pg-animate-play-to-center');
     expect(
-      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+      screen
+        .getByTestId('thirteen-last-play')
+        .parentElement!.style.getPropertyValue('--pg-play-from-x'),
     ).toBe('0px');
     expect(
-      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+      screen
+        .getByTestId('thirteen-last-play')
+        .parentElement!.style.getPropertyValue('--pg-play-from-y'),
     ).toBe('200px');
 
     // Selecting a card in hand must not remount the center card element
@@ -1597,10 +1664,14 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
     expect(leftPlayCards).toHaveLength(2);
     expect(leftPlayCards[0]).toHaveClass('pg-animate-play-to-center');
     expect(
-      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-x'),
+      screen
+        .getByTestId('thirteen-last-play')
+        .parentElement!.style.getPropertyValue('--pg-play-from-x'),
     ).toBe('-90px');
     expect(
-      screen.getByTestId('thirteen-last-play').style.getPropertyValue('--pg-play-from-y'),
+      screen
+        .getByTestId('thirteen-last-play')
+        .parentElement!.style.getPropertyValue('--pg-play-from-y'),
     ).toBe('0px');
     expect(leftPlayCards[0]!.style.animationDelay).toBe('0ms');
     expect(leftPlayCards[1]!.style.animationDelay).toBe('24ms');

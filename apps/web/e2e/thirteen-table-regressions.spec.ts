@@ -174,6 +174,15 @@ test('768x1024 narrow-desktop keeps 12-card lastPlay within center without overl
         rankings: null,
         transfers: [],
         history: [],
+        pile: [
+          {
+            player: 'p2',
+            cards: ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH'],
+            comboKind: 'run' as const,
+            length: 12,
+          },
+        ],
+        earlierPlays: [],
         pointDeltas: null,
         over: false,
       };
@@ -354,6 +363,8 @@ test('selecting a card and showing Clear (n) does not shift or expand the hand p
           rankings: null,
           transfers: [],
           history: [],
+          pile: [],
+          earlierPlays: [],
           pointDeltas: null,
           over: false,
         };

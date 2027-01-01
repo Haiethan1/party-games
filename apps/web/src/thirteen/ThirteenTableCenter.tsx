@@ -2,11 +2,14 @@ import type { CSSProperties, RefObject } from 'react';
 import type { LobbyInfo } from '@party-games/platform';
 import type { ThirteenView } from '@party-games/thirteen';
 import { Badge, Card, type PlayingCard } from '@party-games/ui-kit';
-import { formatComboName } from './logic.js';
+import { OlderPlays } from './ThirteenPile.js';
+import { formatComboName, toPlayingCards } from './logic.js';
 
 const LAST_PLAY_CARD_WIDTH = 50;
 
 export function ThirteenTableCenter({
+  endingPlay,
+  clearEndingPlay,
   tableRef,
   playRef,
   view,
@@ -22,6 +25,8 @@ export function ThirteenTableCenter({
   latestTransfer,
   playerMap,
 }: {
+  endingPlay: ThirteenView['lastPlay'];
+  clearEndingPlay: () => void;
   tableRef: RefObject<HTMLDivElement | null>;
   playRef: RefObject<HTMLDivElement | null>;
   view: ThirteenView;
@@ -55,7 +60,11 @@ export function ThirteenTableCenter({
   }
 
   const lastPlayCount = lastPlayCards.length;
-  const usableLastPlayWidth = Math.max(LAST_PLAY_CARD_WIDTH, tableWidth ?? 292);
+  const hasOlderPlays = view.earlierPlays.length > 0 || view.pile.length > 1;
+  const usableLastPlayWidth = Math.max(
+    LAST_PLAY_CARD_WIDTH,
+    (tableWidth ?? 292) - (hasOlderPlays ? 48 : 0),
+  );
   const desiredLastPlayStep = lastPlayCount <= 5 ? 56 : lastPlayCount <= 7 ? 36 : 26;
   const maxLastPlayStep =
     lastPlayCount <= 1
@@ -70,8 +79,11 @@ export function ThirteenTableCenter({
       data-testid="thirteen-table"
       className="flex w-full min-w-0 flex-col items-center gap-1.5 text-center"
     >
-      <div className="flex min-h-[100px] w-full min-w-0 flex-col items-center justify-center gap-0.5">
-        <div className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm">
+      <div className="relative flex min-h-[100px] w-full min-w-0 flex-col items-center justify-center gap-0.5">
+        <div
+          data-testid="thirteen-played-line"
+          className="flex h-[22px] w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs sm:text-sm"
+        >
           {view.lastPlay ? (
             <>
               <span className="truncate font-semibold text-(--pg-text)">{lastPlayPlayerName}</span>
@@ -87,40 +99,68 @@ export function ThirteenTableCenter({
           ) : null}
         </div>
 
-        {view.lastPlay ? (
-          <div
-            ref={playRef}
-            data-testid="thirteen-last-play"
-            className="flex h-[80px] w-full min-w-0 items-center justify-center py-1"
-          >
-            {lastPlayCards.map((card, index) => (
-              <Card
-                key={`${lastPlayKey}-${card.id}`}
-                card={card}
-                size="sm"
-                interactive={false}
-                className="pg-animate-play-to-center"
-                style={
-                  {
-                    zIndex: index + 1,
-                    marginLeft:
-                      index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
-                    animationDelay: `${Math.min(index, 6) * 24}ms`,
-                  } as CSSProperties
-                }
-              />
-            ))}
-          </div>
-        ) : (
-          <div
-            data-testid="thirteen-last-play"
-            className="flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 bg-(--pg-success-inset)/55 px-4 py-2"
-          >
-            <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
-              Lead any combo
-            </p>
-          </div>
-        )}
+        <div ref={playRef} className="relative h-[80px] w-full min-w-0">
+          <OlderPlays
+            view={view}
+            activeWidth={
+              view.lastPlay
+                ? LAST_PLAY_CARD_WIDTH + Math.max(0, lastPlayCount - 1) * lastPlayStep
+                : 0
+            }
+          />
+          {view.lastPlay ? (
+            <div
+              data-testid="thirteen-last-play"
+              className="relative flex h-[80px] w-full min-w-0 items-center justify-center py-1"
+              style={{ paddingLeft: hasOlderPlays ? 48 : 0 }}
+            >
+              {lastPlayCards.map((card, index) => (
+                <Card
+                  key={`${lastPlayKey}-${card.id}`}
+                  card={card}
+                  size="sm"
+                  interactive={false}
+                  className="pg-animate-play-to-center"
+                  style={
+                    {
+                      zIndex: index + 1,
+                      marginLeft:
+                        index === 0 ? undefined : `${lastPlayStep - LAST_PLAY_CARD_WIDTH}px`,
+                      animationDelay: `${Math.min(index, 6) * 24}ms`,
+                    } as CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              data-testid="thirteen-last-play"
+              className={`relative mx-auto flex h-[80px] w-full max-w-md flex-col items-center justify-center rounded-[14px] border border-dashed border-(--pg-overlay)/25 px-4 py-2 ${view.earlierPlays.length ? '' : 'bg-(--pg-success-inset)/55'}`}
+            >
+              <p className="font-display text-sm sm:text-base font-semibold text-(--pg-text)">
+                Lead any combo
+              </p>
+            </div>
+          )}
+          {!view.lastPlay && endingPlay ? (
+            <div
+              data-testid="thirteen-ending-throw"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[80px] items-center justify-center"
+              onAnimationEnd={clearEndingPlay}
+            >
+              {toPlayingCards(endingPlay.cards).map((card) => (
+                <Card
+                  key={card.id}
+                  card={card}
+                  size="sm"
+                  interactive={false}
+                  className="pg-animate-play-to-center"
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <p

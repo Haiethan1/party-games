@@ -54,6 +54,8 @@ async function renderGame(page: Page, spectating: boolean, currentTurn = 'p2') {
         rankings: null,
         transfers: [],
         history: [],
+        pile: [],
+        earlierPlays: [],
         pointDeltas: null,
         over: false,
       };
