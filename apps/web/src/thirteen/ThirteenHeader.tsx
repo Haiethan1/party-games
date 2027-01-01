@@ -26,7 +26,9 @@ export function ThirteenHeader({
         <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
           {room.code}
         </span>
-        <span className="text-xs text-(--pg-text-muted) tabular-nums">v{version}</span>
+        <span className="text-xs text-(--pg-text-muted) tabular-nums max-[359px]:hidden">
+          v{version}
+        </span>
       </div>
       <div className="flex min-h-[44px] min-w-0 items-center gap-2">
         {room.players.some((player) => player.score !== undefined) ? (

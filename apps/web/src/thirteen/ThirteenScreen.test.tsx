@@ -100,7 +100,9 @@ describe('ThirteenScreen', () => {
         />,
       );
       fireEvent.click(screen.getByText('Points', { selector: 'summary' }));
-      const rows = screen.getByTestId('thirteen-points').querySelectorAll('li');
+      const panel = screen.getByTestId('thirteen-points');
+      expect(panel.closest('details')).toHaveAttribute('open');
+      const rows = panel.querySelectorAll('li');
       expect(Array.from(rows).map((row) => row.textContent)).toEqual([
         'Alice0',
         'Bob-7',
