@@ -428,15 +428,19 @@ export function RoomPage() {
       });
     };
 
-    const onSeated = (seat: {
-      code: string;
-      playerId: string;
-      seatToken: string;
-      name: string;
-    }) => {
+    const onSeated = (
+      seat: {
+        code: string;
+        playerId: string;
+        seatToken: string;
+        name: string;
+      },
+      ack: () => void,
+    ) => {
       if (seat.code !== roomCode) return;
       setWatching(roomCode, false);
       saveSeat(seat);
+      ack();
       playerIdRef.current = seat.playerId;
       spectatingRef.current = false;
       setPlayerId(seat.playerId);
@@ -461,6 +465,7 @@ export function RoomPage() {
     }
 
     return () => {
+      if (spectatingRef.current) socket.emit('queue:leave', {});
       clearConnectTimer();
       clearReconnectRetryTimer();
       reconnectSeqRef.current += 1;

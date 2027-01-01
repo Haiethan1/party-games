@@ -596,6 +596,16 @@ export class RoomManager {
     return room.admitted.splice(0);
   }
 
+  hasSeat(watched: SpectatedRoom, playerId: string, seatToken: string): boolean {
+    const room = this.rooms.get(watched.code);
+    return (
+      room === watched &&
+      [...room.players, ...room.waiting].some(
+        (player) => player.id === playerId && player.seatToken === seatToken && !player.left,
+      )
+    );
+  }
+
   private admitQueue(room: InternalRoom): void {
     if (room.started) return;
     while (room.queue.length && room.players.length < room.plugin.maxPlayers) {

@@ -692,6 +692,31 @@ describe('RoomPage join-by-link', () => {
 describe('RoomPage spectating', () => {
   beforeEach(() => window.sessionStorage.clear());
 
+  it('saves an admitted seat before acknowledging it and ignores other rooms', () => {
+    renderRoomPage();
+    const seat = { code: 'ABCD', playerId: 'p2', seatToken: 'seat-token', name: 'Cy' };
+    const ack = vi.fn(() => expect(loadSeat('ABCD')).toMatchObject(seat));
+    act(() => mockSocket.trigger('room:seated', { ...seat, code: 'OTHER' }, ack));
+    expect(ack).not.toHaveBeenCalled();
+    act(() => mockSocket.trigger('room:seated', seat, ack));
+    expect(ack).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the queue when the spectator page unmounts', async () => {
+    window.sessionStorage.setItem('party-games:watch:ABCD', '1');
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:watch' && typeof ack === 'function')
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD' });
+    });
+    let page: ReturnType<typeof renderRoomPage>;
+    await act(async () => {
+      page = renderRoomPage();
+    });
+    page!.unmount();
+    expect(mockSocket.emit).toHaveBeenCalledWith('queue:leave', {});
+  });
+
   it('shows an expandable roster and resends the saved watch name', async () => {
     window.sessionStorage.setItem('party-games:watch:ABCD', '1');
     window.sessionStorage.setItem('party-games:watch-name:ABCD', 'Casey');
