@@ -783,6 +783,37 @@ describe('round history', () => {
     }
   });
 
+  it('shows every viewer the played cards, split at the trick still on the table', () => {
+    let endedByPlay = 0;
+    for (let game = 0; game < 50; game++) {
+      const rng = createRng(`pile-${game}`);
+      let state = thirteen.init(`pile-${game}`, undefined, [...PLAYERS]);
+      let steps = 0;
+      while (!state.over) {
+        const legal = thirteen.legalActions(state, state.currentTurn!);
+        const action = legal[rng.int(legal.length)]!;
+        state = playStep(state, state.currentTurn!, action, steps++);
+        const { pile, earlierPlays, lastPlay } = thirteen.viewFor(state, 'p1');
+        if (action.type === 'play' && !lastPlay) endedByPlay++;
+        expect(pile.at(-1) ?? null).toEqual(lastPlay);
+        const plays = state.history.flatMap((e) =>
+          e.type === 'play'
+            ? [{ player: e.player, cards: e.cards, comboKind: e.comboKind, length: e.length }]
+            : [],
+        );
+        expect([...earlierPlays, ...pile]).toEqual(plays);
+        const held = new Set(Object.values(state.hands).flat());
+        expect(plays.flatMap((e) => e.cards).filter((id) => held.has(id))).toEqual([]);
+        for (const viewer of [...PLAYERS, 'spectator']) {
+          const view = thirteen.viewFor(state, viewer);
+          expect([view.pile, view.earlierPlays]).toEqual([pile, earlierPlays]);
+        }
+      }
+    }
+    // The case where a play is only ever visible among the earlier ones.
+    expect(endedByPlay).toBeGreaterThan(0);
+  });
+
   it('records the move a timeout makes', () => {
     const state = thirteen.init('history-timeout', undefined, [...PLAYERS]);
     const next = thirteen.apply(state, { type: 'system/timeout' }, 'system', ctxAt(state.seed, 1));
