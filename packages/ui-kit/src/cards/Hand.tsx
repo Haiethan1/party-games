@@ -463,7 +463,7 @@ export function Hand({
                   style={{
                     position: 'absolute',
                     left: `${leftPx}px`,
-                    top: `${topPx - (isRaised && !isSelected ? 7 : 0)}px`,
+                    top: `${topPx - (isRaised ? 6 : 0)}px`,
                     zIndex: isDraggingThis ? 50 : visualIndex + 1,
                     transition: isDraggingThis
                       ? 'none'

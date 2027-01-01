@@ -8,8 +8,11 @@ import {
   parseCardId,
   type Card,
   type Combo,
+  type ThirteenView,
 } from '@party-games/thirteen';
+import type { LobbyInfo } from '@party-games/platform';
 import { expect, test, type Page } from '@playwright/test';
+import type { GameViewPayload } from '../src/games/types.js';
 
 const SCREENSHOT_DIR = path.resolve(import.meta.dirname, 'screenshots');
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
@@ -143,23 +146,83 @@ async function findActivePage(pages: readonly Page[]): Promise<{
 test('selected cards can be dragged between rows with touch at phone width', async ({
   browser,
 }) => {
-  const contexts = await Promise.all(
-    Array.from({ length: 4 }, () =>
-      browser.newContext({ viewport: { width: 360, height: 844 }, hasTouch: true, isMobile: true }),
-    ),
-  );
-  const pages = await Promise.all(contexts.map((context) => context.newPage()));
-  const [host, second, third, fourth] = pages as [Page, Page, Page, Page];
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const host = await context.newPage();
   try {
-    await host.goto('/');
-    await host.getByTestId('game-card-thirteen').click();
-    await host.getByLabel('Your name').fill('Alice');
-    await host.getByRole('button', { name: 'Create room' }).click();
-    const code = ((await host.getByTestId('lobby-room-code').textContent()) ?? '').trim();
-    await joinThirteenRoom(second, 'Bob', code);
-    await joinThirteenRoom(third, 'Cara', code);
-    await joinThirteenRoom(fourth, 'Dan', code);
-    await host.getByRole('button', { name: 'Start game' }).click();
+    const room: LobbyInfo = {
+      code: 'ABCD',
+      gameId: 'thirteen',
+      host: 'p1',
+      started: true,
+      version: 2,
+      players: ['Alice', 'Bob', 'Cara', 'Dan'].map((name, i) => ({
+        id: `p${i + 1}`,
+        name,
+        connected: true,
+        isBot: false,
+      })),
+    };
+    const view: ThirteenView = {
+      players: ['p1', 'p2', 'p3', 'p4'],
+      hand: ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH', '2S'],
+      handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
+      currentTurn: 'p1',
+      trickLeader: null,
+      lastPlay: null,
+      passed: [],
+      finishedOrder: [],
+      knockedOut: [],
+      hasPlayed: { p1: false, p2: false, p3: false, p4: false },
+      isFirstPlayOfGame: true,
+      instantWins: {},
+      rankings: null,
+      transfers: [],
+      history: [],
+      pointDeltas: null,
+      over: false,
+    };
+    await host.routeWebSocket(/\/socket\.io\//, (socket) => {
+      socket.send(
+        '0' +
+          JSON.stringify({
+            sid: 'engine-id',
+            upgrades: [],
+            pingInterval: 25000,
+            pingTimeout: 20000,
+            maxPayload: 1000000,
+          }),
+      );
+      socket.onMessage((message) => {
+        if (typeof message !== 'string') return;
+        if (message === '40') {
+          socket.send('40' + JSON.stringify({ sid: 'socket-id' }));
+          return;
+        }
+        if (message === '2') {
+          socket.send('3');
+          return;
+        }
+        const match = /^42(\d+)(\[.*\])$/.exec(message);
+        if (!match) return;
+        const event: unknown = JSON.parse(match[2]!);
+        if (!Array.isArray(event) || event[0] !== 'room:reconnect') return;
+        const payload: GameViewPayload = { version: room.version, view };
+        socket.send('42' + JSON.stringify(['room:state', room]));
+        socket.send('42' + JSON.stringify(['game:view', payload]));
+        socket.send('43' + match[1] + JSON.stringify([{ ok: true, code: 'ABCD', playerId: 'p1' }]));
+      });
+    });
+    await host.addInitScript(() => {
+      localStorage.setItem(
+        'party-games:seat',
+        JSON.stringify([{ code: 'ABCD', name: 'Alice', seatToken: 'fixture-seat' }]),
+      );
+    });
+    await host.goto('/r/ABCD');
     await expect(host.getByTestId('card-hand-track')).toBeVisible();
     const cards = host.locator('[data-testid="card-hand-track"] button[data-card-id]');
     await expect(cards).toHaveCount(13);
@@ -209,7 +272,7 @@ test('selected cards can be dragged between rows with touch at phone width', asy
       )
       .toEqual([...before.slice(2, 8), before[0], before[1], ...before.slice(8)]);
   } finally {
-    await Promise.all(contexts.map((context) => context.close()));
+    await context.close();
   }
 });
 

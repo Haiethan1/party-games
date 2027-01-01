@@ -216,6 +216,37 @@ describe('OpponentHand', () => {
 });
 
 describe('Hand', () => {
+  it('raises selected and unselected cards by the same offset', () => {
+    const cards = [makeCard('3', 'spades'), makeCard('4', 'clubs')];
+    const onRaisedChange = vi.fn();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Hand
+        cards={cards}
+        selectedIds={['3S']}
+        onChange={onChange}
+        onRaisedChange={onRaisedChange}
+      />,
+    );
+    const selected = screen.getByRole('button', { name: '3 of spades' }).parentElement;
+    const unselected = screen.getByRole('button', { name: '4 of clubs' }).parentElement;
+    expect(selected).toHaveStyle({ top: '0px' });
+    expect(unselected).toHaveStyle({ top: '0px' });
+    fireEvent.click(screen.getByRole('button', { name: 'Raise cards' }));
+    expect(onRaisedChange).toHaveBeenCalledWith(['3S']);
+    rerender(
+      <Hand
+        cards={cards}
+        selectedIds={['3S']}
+        raisedIds={['3S', '4C']}
+        onChange={onChange}
+        onRaisedChange={onRaisedChange}
+      />,
+    );
+    expect(selected).toHaveStyle({ top: '-6px' });
+    expect(unselected).toHaveStyle({ top: '-6px' });
+  });
+
   it('only prevents touch scrolling on selected or raised cards when dragging is enabled', () => {
     const cards = [makeCard('3', 'spades')];
     const onChange = vi.fn();
