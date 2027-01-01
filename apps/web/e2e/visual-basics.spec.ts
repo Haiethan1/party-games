@@ -20,7 +20,9 @@ async function expectVisibleFocusOnTab(page: Page, minFocusableCount = 3) {
     const info = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el || el === document.body) return null;
-      const style = getComputedStyle(el);
+      // Some controls draw the ring on their wrapper (has-[:focus-visible]), e.g. a truncated name.
+      const own = getComputedStyle(el);
+      const style = own.outlineStyle === 'none' ? getComputedStyle(el.parentElement!) : own;
       return {
         tag: el.tagName,
         label:
@@ -30,13 +32,11 @@ async function expectVisibleFocusOnTab(page: Page, minFocusableCount = 3) {
           el.tagName,
         outlineStyle: style.outlineStyle,
         outlineWidth: parseFloat(style.outlineWidth) || 0,
-        boxShadow: style.boxShadow,
       };
     });
     expect(info, `Tab stop ${i + 1} should focus a control`).not.toBeNull();
-    const hasVisibleIndicator =
-      (info!.outlineStyle !== 'none' && info!.outlineWidth > 0) ||
-      (info!.boxShadow !== '' && info!.boxShadow !== 'none');
+    // Outline only: many controls carry a permanent box-shadow, which would pass without focus.
+    const hasVisibleIndicator = info!.outlineStyle !== 'none' && info!.outlineWidth > 0;
     expect(
       hasVisibleIndicator,
       `Focused element "${info!.label}" should have a visible focus ring`,
@@ -150,6 +150,7 @@ for (const vp of VIEWPORTS) {
       await expect(playBtn).toBeVisible();
       await expect(passBtn).toBeVisible();
     }
+    await expectVisibleFocusOnTab(page);
   });
 
   test(`challenge24 in-game layout basics at ${vp.name}`, async ({ page, browser }) => {
@@ -161,21 +162,25 @@ for (const vp of VIEWPORTS) {
     const code = (await page.getByTestId('lobby-room-code').textContent())!.trim();
 
     const guestContext = await browser.newContext();
-    const guest = await guestContext.newPage();
-    await guest.goto('/');
-    await guest.getByLabel('Your name').fill('Bob');
-    await guest.getByLabel('Room code character 1').pressSequentially(code);
-    await guest.getByRole('button', { name: 'Join room' }).click();
-    await expect(page.locator('[data-testid="lobby-players"] > li')).toHaveCount(2);
+    try {
+      const guest = await guestContext.newPage();
+      await guest.goto('/');
+      await guest.getByLabel('Your name').fill('Bob');
+      await guest.getByLabel('Room code character 1').pressSequentially(code);
+      await guest.getByRole('button', { name: 'Join room' }).click();
+      await expect(page.locator('[data-testid="lobby-players"] > li')).toHaveCount(2);
 
-    await page.getByRole('button', { name: 'Start game' }).click();
-    await expect(page.getByTestId('number-tile-0')).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    await expectNoHorizontalOverflow(page);
+      await page.getByRole('button', { name: 'Start game' }).click();
+      await expect(page.getByTestId('number-tile-0')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expectNoHorizontalOverflow(page);
 
-    const submitBtn = page.getByRole('button', { name: 'Submit' });
-    await submitBtn.scrollIntoViewIfNeeded();
-    await expect(submitBtn).toBeVisible();
-    await guestContext.close();
+      const submitBtn = page.getByRole('button', { name: 'Submit' });
+      await submitBtn.scrollIntoViewIfNeeded();
+      await expect(submitBtn).toBeVisible();
+      await expectVisibleFocusOnTab(page);
+    } finally {
+      await guestContext.close();
+    }
   });
 }

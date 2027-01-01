@@ -8,7 +8,7 @@ export interface PanelProps extends HTMLAttributes<HTMLDivElement> {
 
 const PANEL_CLASSES: Record<PanelVariant, string> = {
   default: 'bg-(--pg-surface-1) border border-(--pg-border) shadow-(--pg-shadow-panel)',
-  elevated: 'bg-(--pg-surface-2) border border-(--pg-border) shadow-(--pg-shadow-panel-elevated)',
+  elevated: 'bg-(--pg-surface-1) border border-(--pg-border) shadow-(--pg-shadow-panel-elevated)',
   inset: 'bg-(--pg-inset) border border-(--pg-border)',
 };
 
