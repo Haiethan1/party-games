@@ -50,6 +50,7 @@ export function PlayerHandPanel({
   version,
   staging,
   cancelPreMove,
+  onRemoveStage,
 }: {
   selfInactive: boolean;
   playerId: string;
@@ -74,7 +75,8 @@ export function PlayerHandPanel({
   handlePlay: () => void;
   notice: string | null;
   isMyTurn: boolean;
-  handleStageSelected: () => void;
+  handleStageSelected: (when: 'follow' | 'lead') => void;
+  onRemoveStage: (index: number) => void;
   stagedCards: PlayingCard[];
   version: number;
   staging: StagingState;
@@ -219,10 +221,21 @@ export function PlayerHandPanel({
                 size="sm"
                 variant="ghost"
                 disabled={selectedIds.length === 0 || submitting}
-                onClick={handleStageSelected}
+                onClick={() => handleStageSelected('follow')}
                 className="shrink-0 border border-(--pg-overlay)/20!"
               >
                 Stage pre-move
+              </Button>
+            ) : null}
+            {!isMyTurn && !selfInactive ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={selectedIds.length === 0 || submitting}
+                onClick={() => handleStageSelected('lead')}
+                className="shrink-0 border border-(--pg-overlay)/20!"
+              >
+                Stage lead
               </Button>
             ) : null}
           </div>
@@ -233,13 +246,20 @@ export function PlayerHandPanel({
       {!selfInactive ? (
         <StagingTray
           cards={stagedCards}
+          stages={staging.stages.map((stage) => ({
+            when: stage.when,
+            cards: stagedCards.filter((card) => stage.cardIds.includes(card.id)),
+          }))}
+          onRemoveStage={onRemoveStage}
           stateVersion={version}
           stagedAtVersion={null}
           statusMessage={
             notice ??
-            (staging.cardIds.length
-              ? 'Waiting for your turn — plays automatically when your turn arrives'
-              : undefined)
+            (staging.stages[0]?.when === 'lead'
+              ? 'Plays only if you lead the next pile; otherwise the queue stops'
+              : staging.stages[0]?.when === 'follow'
+                ? 'Waiting for your turn — plays automatically when your turn arrives'
+                : undefined)
           }
           emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
           onClear={() => cancelPreMove('cleared by player')}

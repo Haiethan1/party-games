@@ -7,6 +7,8 @@ import { isStagingStale, type PlayingCard } from './model.js';
 
 export interface StagingTrayProps extends HTMLAttributes<HTMLDivElement> {
   cards: readonly PlayingCard[];
+  stages?: readonly { cards: readonly PlayingCard[]; when: 'follow' | 'lead' }[];
+  onRemoveStage?: (index: number) => void;
   stateVersion: number;
   stagedAtVersion: number | null | undefined;
   onSubmit?: () => void;
@@ -24,6 +26,8 @@ export interface StagingTrayProps extends HTMLAttributes<HTMLDivElement> {
 /** Pre-move staging tray that marks queued cards stale when board stateVersion advances and blocks stale submit. */
 export function StagingTray({
   cards,
+  stages,
+  onRemoveStage,
   stateVersion,
   stagedAtVersion,
   onSubmit,
@@ -104,9 +108,30 @@ export function StagingTray({
             .filter(Boolean)
             .join(' ')}
         >
-          {cards.map((card) => (
-            <Card key={card.id} card={card} size="sm" interactive={false} />
-          ))}
+          {stages
+            ? stages.map((stage, index) => (
+                <div
+                  key={stage.cards.map((card) => card.id).join(',')}
+                  className="flex shrink-0 items-center gap-1"
+                >
+                  <span className="text-xs text-(--pg-text)">
+                    {index + 1}. {stage.when}
+                  </span>
+                  {stage.cards.map((card) => (
+                    <Card key={card.id} card={card} size="sm" interactive={false} />
+                  ))}
+                  <button
+                    type="button"
+                    aria-label={`Remove stage ${index + 1}`}
+                    disabled={disabled}
+                    onClick={() => onRemoveStage?.(index)}
+                    className="min-h-[44px] min-w-[44px] text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))
+            : cards.map((card) => <Card key={card.id} card={card} size="sm" interactive={false} />)}
         </div>
       )}
 

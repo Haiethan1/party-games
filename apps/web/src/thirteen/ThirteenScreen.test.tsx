@@ -521,6 +521,135 @@ describe('ThirteenScreen', () => {
     });
   });
 
+  it.each(['success', 'reject', 'throw'] as const)(
+    'defers a queued lead until the first auto action settles: %s',
+    async (outcome) => {
+      let settle!: (value: { ok: boolean }) => void;
+      let reject!: (reason: Error) => void;
+      const onAction = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, fail) => {
+              settle = resolve;
+              reject = fail;
+            }),
+        )
+        .mockResolvedValue({ ok: true });
+      const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const initial = makeView({ currentTurn: 'p2', lastPlay });
+      const { rerender } = render(
+        <ThirteenScreen room={ROOM} playerId="p1" view={initial} version={4} onAction={onAction} />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: '2 of hearts' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+      fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={{ ...initial, currentTurn: 'p1' }}
+          version={5}
+          onAction={onAction}
+        />,
+      );
+      expect(onAction).toHaveBeenCalledTimes(1);
+      const next = makeView({
+        currentTurn: 'p1',
+        lastPlay: null,
+        hand: initial.hand.filter((id) => id !== '2H'),
+      });
+      rerender(
+        <ThirteenScreen room={ROOM} playerId="p1" view={next} version={6} onAction={onAction} />,
+      );
+      expect(onAction).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('lead');
+      await act(async () => {
+        if (outcome === 'throw') reject(new Error('failed'));
+        else settle({ ok: outcome === 'success' });
+      });
+      if (outcome === 'success') {
+        await waitFor(() => expect(onAction).toHaveBeenCalledTimes(2));
+        expect(onAction).toHaveBeenLastCalledWith({ type: 'play', cards: ['3S'] }, 6);
+        rerender(
+          <ThirteenScreen
+            room={ROOM}
+            playerId="p1"
+            view={{ ...next }}
+            version={6}
+            onAction={onAction}
+          />,
+        );
+        expect(onAction).toHaveBeenCalledTimes(2);
+      } else {
+        expect(onAction).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+      }
+    },
+  );
+
+  it('keeps the selection and shows a notice when a card is already queued', () => {
+    const onAction = vi.fn();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2' })}
+        version={1}
+        onAction={onAction}
+      />,
+    );
+    const card = screen.getByRole('button', { name: '3 of spades' });
+    fireEvent.click(card);
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+    fireEvent.click(card);
+    fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Already queued');
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '3 of clubs' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('staging-tray')).not.toHaveTextContent('lead');
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('stages, removes and clears without actions or hand motion', () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn();
+      const onHandMotion = vi.fn();
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2' })}
+          version={1}
+          onAction={onAction}
+          onHandMotion={onHandMotion}
+        />,
+      );
+      onHandMotion.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+      fireEvent.click(screen.getByRole('button', { name: '3 of clubs' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove stage 1' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent(
+        'Plays only if you lead the next pile; otherwise the queue stops',
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      act(() => vi.advanceTimersByTime(250));
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onHandMotion).not.toHaveBeenCalled();
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('automatically plays a staged pre-move when the turn arrives', async () => {
     const onAction = vi.fn(async () => ({ ok: true }));
     const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
