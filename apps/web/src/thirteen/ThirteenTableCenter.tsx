@@ -32,6 +32,11 @@ export function ThirteenTableCenter({
   selfRank,
   latestTransfer,
   playerMap,
+  currentTurnName,
+  canNudge = false,
+  nudgeDisabled = false,
+  nudged = false,
+  onNudge,
 }: {
   endingPlay: ThirteenView['lastPlay'];
   clearEndingPlay: () => void;
@@ -48,6 +53,11 @@ export function ThirteenTableCenter({
   selfRank: number | undefined;
   latestTransfer: ThirteenView['transfers'][number] | undefined;
   playerMap: Map<string, LobbyInfo['players'][number]>;
+  currentTurnName: string | null;
+  canNudge?: boolean;
+  nudgeDisabled?: boolean;
+  nudged?: boolean;
+  onNudge?: () => void;
 }) {
   const explanation = explainTableState(
     view,
@@ -200,6 +210,18 @@ export function ThirteenTableCenter({
             </span>
           ) : null}
         </div>
+        {/* Kept in the 44px status row so it never covers the explanation bar above. */}
+        {canNudge && currentTurnName ? (
+          <button
+            type="button"
+            aria-label={nudged ? `Nudged ${currentTurnName}` : `Nudge ${currentTurnName}`}
+            disabled={nudgeDisabled}
+            onClick={onNudge}
+            className="inline-flex h-[44px] min-w-[72px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-(--pg-overlay)/20 bg-(--pg-surface-2) px-3 text-xs font-semibold text-(--pg-text) hover:bg-(--pg-surface-3) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--pg-focus-ring) disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {nudged ? 'Nudged' : 'Nudge'}
+          </button>
+        ) : null}
       </div>
     </div>
   );

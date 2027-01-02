@@ -100,6 +100,7 @@ async function prepare(page: Page, screen: Screen): Promise<void> {
         host: 'p1',
         started: screen !== 'lobby',
         version: 2,
+        gameNumber: screen === 'lobby' ? 0 : 1,
         players:
           screen === 'challenge24'
             ? players.map((player) => ({ ...player, isBot: false }))

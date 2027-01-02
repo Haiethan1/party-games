@@ -2287,3 +2287,235 @@ describe('spectators', () => {
     expect(watcher.captured).toEqual([]);
   });
 });
+
+describe('game:nudge', () => {
+  const servers: ServerInstance[] = [];
+  const sockets: ClientSocket[] = [];
+
+  afterEach(async () => {
+    for (const s of sockets.splice(0)) {
+      if (s.connected) s.disconnect();
+      s.close();
+    }
+    for (const srv of servers.splice(0)) {
+      await srv.close();
+    }
+  });
+
+  function makeTurnPlugin() {
+    return {
+      id: 'turns',
+      minPlayers: 2,
+      maxPlayers: 4,
+      init: (_seed: string, _config: unknown, players: string[]) => ({
+        players: [...players],
+        turnIndex: 0,
+        over: false,
+      }),
+      validate: (
+        state: { players: string[]; turnIndex: number; over: boolean },
+        action: { type: string },
+        actor: string,
+      ) => {
+        if (state.over) return { ok: false as const, reason: 'over' };
+        if (action.type !== 'pass') return { ok: false as const, reason: 'invalid' };
+        if (state.players[state.turnIndex] !== actor) {
+          return { ok: false as const, reason: 'not your turn' };
+        }
+        return { ok: true as const };
+      },
+      apply: (state: { players: string[]; turnIndex: number; over: boolean }) => ({
+        ...state,
+        turnIndex: (state.turnIndex + 1) % state.players.length,
+      }),
+      legalActions: (
+        state: { players: string[]; turnIndex: number; over: boolean },
+        actor: string,
+      ) => (!state.over && state.players[state.turnIndex] === actor ? [{ type: 'pass' }] : []),
+      isTerminal: (state: { over: boolean }) => state.over,
+      viewFor: (state: unknown) => state,
+      settle: (state: { players: string[] }) =>
+        Object.fromEntries(state.players.map((p) => [p, 0])),
+      secretsOf: () => [],
+    };
+  }
+
+  async function setup(initialNow = 10_000) {
+    let clock = initialNow;
+    const srv = await createServer({
+      registry: { turns: makeTurnPlugin() },
+      now: () => clock,
+    });
+    servers.push(srv);
+    const url = serverUrl(srv);
+    const connect = async () => {
+      const nudges: { playerId: string; version: number; gameNumber: number }[] = [];
+      const captured: unknown[] = [];
+      const socket = await connectClient(url, captured);
+      socket.on('nudge', (msg: { playerId: string; version: number; gameNumber: number }) =>
+        nudges.push(msg),
+      );
+      sockets.push(socket);
+      return { socket, nudges, captured };
+    };
+    const p1 = await connect();
+    const p2 = await connect();
+    const p3 = await connect();
+    const p4 = await connect();
+    const watcher = await connect();
+
+    const created = await emitAck<{ ok: true; code: string; playerId: string; seatToken: string }>(
+      p1.socket,
+      'room:create',
+      { gameId: 'turns', name: 'Alice' },
+    );
+    const j2 = await emitAck<{ ok: true; playerId: string; seatToken: string }>(
+      p2.socket,
+      'room:join',
+      { code: created.code, name: 'Bob' },
+    );
+    const j3 = await emitAck<{ ok: true; playerId: string; seatToken: string }>(
+      p3.socket,
+      'room:join',
+      { code: created.code, name: 'Cara' },
+    );
+    const j4 = await emitAck<{ ok: true; playerId: string; seatToken: string }>(
+      p4.socket,
+      'room:join',
+      { code: created.code, name: 'Dan' },
+    );
+    await emitAck(watcher.socket, 'room:watch', { code: created.code });
+    await emitAck(p1.socket, 'room:start', {});
+
+    return {
+      connect,
+      code: created.code,
+      p1: { ...p1, ...created },
+      p2: { ...p2, ...j2 },
+      p3: { ...p3, ...j3 },
+      p4: { ...p4, ...j4 },
+      watcher,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it('rejects spectators, emits only to the recipient, and preserves limits across reconnects', async () => {
+    const { connect, code, p1, p2, p3, p4, watcher, advance } = await setup();
+
+    // Spectator is rejected.
+    expect(
+      await emitAck(watcher.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'not-in-room' },
+    });
+
+    // Invalid payload rejected.
+    expect(
+      await emitAck(p2.socket, 'game:nudge', { expectedVersion: '0', expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-payload' },
+    });
+    expect(
+      await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0, expectedGame: '1' }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-payload' },
+    });
+    expect(await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-payload' },
+    });
+
+    // p2 nudges p1: only p1 receives the event, including gameNumber.
+    expect(
+      await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: true,
+    });
+    await waitForCondition(() => p1.nudges.length === 1);
+    expect(p1.nudges).toEqual([{ playerId: p2.playerId, version: 0, gameNumber: 1 }]);
+    expect(p2.nudges).toEqual([]);
+    expect(p3.nudges).toEqual([]);
+    expect(p4.nudges).toEqual([]);
+    expect(watcher.nudges).toEqual([]);
+
+    // Sender reconnecting on a new socket is still rate-limited.
+    p2.socket.disconnect();
+    const p2Reconnected = await connect();
+    await emitAck(p2Reconnected.socket, 'room:reconnect', { seatToken: p2.seatToken });
+    advance(15_000);
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
+
+    // Recipient reconnecting on a new socket is still protected by recipient cooldown.
+    p1.socket.disconnect();
+    const p1Reconnected = await connect();
+    await emitAck(p1Reconnected.socket, 'room:reconnect', { seatToken: p1.seatToken });
+    expect(
+      await emitAck(p3.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: true,
+    });
+    await waitForCondition(() => p1Reconnected.nudges.length === 1);
+    expect(p1Reconnected.nudges).toEqual([{ playerId: p3.playerId, version: 0, gameNumber: 1 }]);
+
+    // Reconnect p1 immediately after being nudged: recipient cooldown still holds.
+    p1Reconnected.socket.disconnect();
+    const p1Reconnected2 = await connect();
+    await emitAck(p1Reconnected2.socket, 'room:reconnect', { seatToken: p1.seatToken });
+    expect(
+      await emitAck(p4.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
+
+    // After recipient cooldown, 3rd nudge succeeds.
+    advance(10_000);
+    expect(
+      await emitAck(p4.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: true,
+    });
+    await waitForCondition(() => p1Reconnected2.nudges.length === 1);
+
+    // Per-turn cap still holds after reconnects and cooldown expiry.
+    advance(30_000);
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
+
+    // Cancel and restart: old expectedGame is rejected with stale and consumes nothing.
+    expect(await emitAck(p1Reconnected2.socket, 'room:cancel', {})).toMatchObject({ ok: true });
+    expect(await emitAck(p1Reconnected2.socket, 'room:start', {})).toMatchObject({ ok: true });
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'stale' },
+    });
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 2 }),
+    ).toMatchObject({
+      ok: true,
+    });
+    await waitForCondition(() => p1Reconnected2.nudges.length === 2);
+    expect(p1Reconnected2.nudges[1]).toEqual({
+      playerId: p2.playerId,
+      version: 0,
+      gameNumber: 2,
+    });
+    expect(code).toHaveLength(4);
+  });
+});

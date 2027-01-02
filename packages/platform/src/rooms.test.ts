@@ -345,6 +345,7 @@ describe('RoomManager', () => {
       host: 'p1',
       started: false,
       version: 0,
+      gameNumber: 0,
       players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
     });
   });
@@ -1930,6 +1931,377 @@ describe('RoomManager.peek', () => {
     manager.kick(host.code, host.playerId, ben.playerId);
     expect(() => manager.peek(host.code, password, 'local', 'b-id')).toThrow(
       expect.objectContaining({ code: 'removed' }),
+    );
+  });
+});
+
+describe('nudge', () => {
+  interface TurnState {
+    players: string[];
+    turnIndex: number;
+    over: boolean;
+  }
+
+  function makeTurnPlugin(
+    opts: { multiActive?: boolean; turnTimeout?: boolean } = {},
+  ): GamePlugin<TurnState, { type: 'pass' | 'end' }, TurnState, Record<string, unknown>> {
+    return {
+      id: opts.multiActive ? 'multi' : 'turns',
+      minPlayers: 2,
+      maxPlayers: 4,
+      ...(opts.turnTimeout ? { turnTimeout: true } : {}),
+      init: (_seed, _config, players) => ({ players: [...players], turnIndex: 0, over: false }),
+      validate: (state, action, actor) => {
+        if (state.over) return { ok: false, reason: 'Game is over' };
+        if (action.type !== 'pass' && action.type !== 'end') {
+          return { ok: false, reason: 'Unknown action' };
+        }
+        if (!opts.multiActive && state.players[state.turnIndex] !== actor) {
+          return { ok: false, reason: 'Not your turn' };
+        }
+        return { ok: true };
+      },
+      apply: (state, action) => {
+        if (action.type === 'end') return { ...state, over: true };
+        return { ...state, turnIndex: (state.turnIndex + 1) % state.players.length };
+      },
+      legalActions: (state, actor) => {
+        if (state.over) return [];
+        if (opts.multiActive || state.players[state.turnIndex] === actor) {
+          return [{ type: 'pass' }];
+        }
+        return [];
+      },
+      isTerminal: (state) => state.over,
+      viewFor: (state) => state,
+      settle: (state) => Object.fromEntries(state.players.map((p) => [p, 0])),
+      secretsOf: () => [],
+      bot: () => ({ type: 'pass' }),
+    };
+  }
+
+  function setup(initialNow = 0, turnMs?: number) {
+    let clock = initialNow;
+    const manager = new RoomManager(
+      {
+        turns: makeTurnPlugin({ turnTimeout: turnMs !== undefined }),
+        multi: makeTurnPlugin({ multiActive: true }),
+      },
+      { now: () => clock, randomBytes: makeCounterRandomBytes(1) },
+    );
+    const p1 = manager.createRoom('turns', 'Alice', undefined, false, turnMs);
+    const p2 = manager.join(p1.code, 'Bob');
+    const p3 = manager.join(p1.code, 'Cara');
+    const p4 = manager.join(p1.code, 'Dan');
+    manager.start(p1.code, p1.playerId);
+    return {
+      manager,
+      code: p1.code,
+      p1,
+      p2,
+      p3,
+      p4,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+      setClock: (ms: number) => {
+        clock = ms;
+      },
+    };
+  }
+
+  it('derives the recipient and enforces sender cooldown (including clock=0) without changing version or turnStartedAt', () => {
+    const { manager, code, p1, p2, advance } = setup(0, 60_000);
+    const beforeInfo = manager.lobbyInfo(code);
+    expect(beforeInfo.turnLeftMs).toBe(60_000);
+    expect(manager.turnTimer(code)).toEqual({ playerId: p1.playerId, version: 0, ms: 60_000 });
+    const res = manager.nudge(code, p2.playerId, 0, beforeInfo.gameNumber);
+    expect(res).toEqual({ targetId: p1.playerId, version: 0, gameNumber: 1 });
+    expect(manager.lobbyInfo(code).version).toBe(beforeInfo.version);
+    expect(manager.lobbyInfo(code).turnLeftMs).toBe(60_000);
+    expect(manager.turnTimer(code)).toEqual({ playerId: p1.playerId, version: 0, ms: 60_000 });
+
+    // Advance mid-turn and verify nudge does not reset the turn deadline.
+    advance(12_000);
+    expect(manager.lobbyInfo(code).turnLeftMs).toBe(48_000);
+    expect(() => manager.nudge(code, p2.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'rate-limited' }),
+    );
+    expect(manager.lobbyInfo(code).turnLeftMs).toBe(48_000);
+
+    // Same sender within 30s is rejected.
+    advance(17_999);
+    expect(manager.lobbyInfo(code).turnLeftMs).toBe(30_001);
+    expect(() => manager.nudge(code, p2.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'rate-limited' }),
+    );
+
+    // At 30s, sender can nudge again and deadline stays unchanged.
+    advance(1);
+    expect(manager.lobbyInfo(code).turnLeftMs).toBe(30_000);
+    expect(manager.nudge(code, p2.playerId, 0, 1)).toEqual({
+      targetId: p1.playerId,
+      version: 0,
+      gameNumber: 1,
+    });
+    expect(manager.lobbyInfo(code).turnLeftMs).toBe(30_000);
+    expect(manager.turnTimer(code)).toEqual({ playerId: p1.playerId, version: 0, ms: 60_000 });
+  });
+
+  it('enforces recipient cooldown from any sender independently of sender cooldown', () => {
+    const { manager, code, p1, p2, p3, advance } = setup(1_000);
+    expect(manager.nudge(code, p2.playerId, 0, 1)).toEqual({
+      targetId: p1.playerId,
+      version: 0,
+      gameNumber: 1,
+    });
+
+    // Different sender within 10s hits recipient cooldown.
+    advance(9_999);
+    expect(() => manager.nudge(code, p3.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'rate-limited' }),
+    );
+
+    // Rejected nudge did not consume p3's sender cooldown: at 10s p3 succeeds.
+    advance(1);
+    expect(manager.nudge(code, p3.playerId, 0, 1)).toEqual({
+      targetId: p1.playerId,
+      version: 0,
+      gameNumber: 1,
+    });
+  });
+
+  it('enforces per-turn cap of 3 and resets on a new turn', () => {
+    const { manager, code, p1, p2, p3, p4, advance } = setup(1_000);
+    // 3 different senders nudge p1 on turn 0 (spaced by recipient cooldown 10s).
+    expect(manager.nudge(code, p2.playerId, 0, 1).targetId).toBe(p1.playerId);
+    advance(10_000);
+    expect(manager.nudge(code, p3.playerId, 0, 1).targetId).toBe(p1.playerId);
+    advance(10_000);
+    expect(manager.nudge(code, p4.playerId, 0, 1).targetId).toBe(p1.playerId);
+
+    // 4th nudge on the same turn is rejected even after both cooldowns expire.
+    advance(30_000);
+    expect(() => manager.nudge(code, p2.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'rate-limited' }),
+    );
+
+    // Advancing to a new turn resets the per-turn cap.
+    manager.submit(code, p1.playerId, { type: 'pass' }, 0);
+    expect(manager.nudge(code, p3.playerId, 1, 1)).toEqual({
+      targetId: p2.playerId,
+      version: 1,
+      gameNumber: 1,
+    });
+  });
+
+  it('resets per-turn cap in a new game at the same version without nudging at version 1', () => {
+    const { manager, code, p1, p2, p3, p4, advance } = setup(1_000);
+    expect(manager.nudge(code, p2.playerId, 0, 1).targetId).toBe(p1.playerId);
+    advance(10_000);
+    expect(manager.nudge(code, p3.playerId, 0, 1).targetId).toBe(p1.playerId);
+    advance(10_000);
+    expect(manager.nudge(code, p4.playerId, 0, 1).targetId).toBe(p1.playerId);
+
+    advance(30_000);
+    expect(() => manager.nudge(code, p2.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'rate-limited' }),
+    );
+
+    // Cancel and restart WITHOUT nudging at version 1.
+    manager.cancelGame(code, p1.playerId);
+    manager.start(code, p1.playerId);
+    expect(manager.lobbyInfo(code).gameNumber).toBe(2);
+    advance(30_000);
+    expect(manager.nudge(code, p2.playerId, 0, 2)).toEqual({
+      targetId: p1.playerId,
+      version: 0,
+      gameNumber: 2,
+    });
+  });
+
+  it('increments gameNumber per room on start and rejects a nudge from a previous game without consuming limits', () => {
+    const manager = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 1_000, randomBytes: makeCounterRandomBytes(1) },
+    );
+    const p1 = manager.createRoom('turns', 'Alice');
+    const p2 = manager.join(p1.code, 'Bob');
+    expect(manager.lobbyInfo(p1.code).gameNumber).toBe(0);
+
+    // Failed start does not increment gameNumber.
+    manager.leave(p1.code, p2.playerId);
+    expect(() => manager.start(p1.code, p1.playerId)).toThrow(
+      expect.objectContaining({ code: 'not-enough-players' }),
+    );
+    expect(manager.lobbyInfo(p1.code).gameNumber).toBe(0);
+
+    const bob = manager.join(p1.code, 'Bob');
+    manager.start(p1.code, p1.playerId);
+    expect(manager.lobbyInfo(p1.code).gameNumber).toBe(1);
+
+    manager.cancelGame(p1.code, p1.playerId);
+    expect(manager.lobbyInfo(p1.code).gameNumber).toBe(1);
+
+    manager.start(p1.code, p1.playerId);
+    expect(manager.lobbyInfo(p1.code).gameNumber).toBe(2);
+
+    // Old game number rejected with stale.
+    expect(() => manager.nudge(p1.code, bob.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
+    );
+
+    // Nothing was consumed: current game number succeeds immediately.
+    expect(manager.nudge(p1.code, bob.playerId, 0, 2)).toEqual({
+      targetId: p1.playerId,
+      version: 0,
+      gameNumber: 2,
+    });
+  });
+
+  it('does not persist nudge timestamps in gameSetup or lobbySnapshot and does not expose them in lobbyInfo', () => {
+    const { manager, code, p1, p2 } = setup(1_000);
+    manager.nudge(code, p2.playerId, 0, 1);
+    const setupData = manager.gameSetup(code);
+    for (const p of setupData.players) {
+      expect(p).not.toHaveProperty('lastNudgeSentAt');
+      expect(p).not.toHaveProperty('lastNudgeReceivedAt');
+    }
+    for (const p of manager.lobbyInfo(code).players) {
+      expect(p).not.toHaveProperty('lastNudgeSentAt');
+      expect(p).not.toHaveProperty('lastNudgeReceivedAt');
+    }
+    manager.cancelGame(code, p1.playerId);
+    const snapshot = manager.lobbySnapshot(code);
+    for (const p of snapshot!.players) {
+      expect(p).not.toHaveProperty('lastNudgeSentAt');
+      expect(p).not.toHaveProperty('lastNudgeReceivedAt');
+    }
+  });
+
+  it('rejects self, bot, disconnected, waiting, spectator, stale, not-started, game-over, and multi-active games without consuming limits', () => {
+    let clock = 5_000;
+    const manager = new RoomManager(
+      { turns: makeTurnPlugin(), multi: makeTurnPlugin({ multiActive: true }) },
+      { now: () => clock, randomBytes: makeCounterRandomBytes(1) },
+    );
+
+    // Not started
+    const host = manager.createRoom('turns', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    const bot = manager.addBot(host.code, host.playerId);
+    expect(() => manager.nudge(host.code, bob.playerId, 0, 0)).toThrow(
+      expect.objectContaining({ code: 'not-started' }),
+    );
+
+    manager.start(host.code, host.playerId);
+    const waiter = manager.join(host.code, 'Waiter');
+
+    // Spectator / unknown player
+    expect(() => manager.nudge(host.code, 'spectator', 0, 1)).toThrow(
+      expect.objectContaining({ code: 'not-in-room' }),
+    );
+    // Waiting player
+    expect(() => manager.nudge(host.code, waiter.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'not-in-room' }),
+    );
+    // Stale version
+    expect(() => manager.nudge(host.code, bob.playerId, 99, 1)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
+    );
+    // Stale game number
+    expect(() => manager.nudge(host.code, bob.playerId, 0, 99)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
+    );
+    // Self
+    expect(() => manager.nudge(host.code, host.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    // Disconnected target
+    manager.setConnected(host.code, host.playerId, false);
+    expect(() => manager.nudge(host.code, bob.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    manager.setConnected(host.code, host.playerId, true);
+
+    // Rejected nudges consumed nothing: bob can still nudge Alice now.
+    expect(manager.nudge(host.code, bob.playerId, 0, 1)).toEqual({
+      targetId: host.playerId,
+      version: 0,
+      gameNumber: 1,
+    });
+
+    // Advance to bot's turn (p1 -> p2 -> bot)
+    manager.submit(host.code, host.playerId, { type: 'pass' }, 0);
+    manager.submit(host.code, bob.playerId, { type: 'pass' }, 1);
+    clock += 30_000;
+    expect(bot.isBot).toBe(true);
+    expect(() => manager.nudge(host.code, host.playerId, 2, 1)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+
+    // Game over
+    manager.submit(host.code, bot.id, { type: 'end' }, 2);
+    expect(() => manager.nudge(host.code, host.playerId, 3, 1)).toThrow(
+      expect.objectContaining({ code: 'over' }),
+    );
+
+    // Multi-active game (like Challenge 24)
+    const multi = manager.createRoom('multi', 'A');
+    const multiBob = manager.join(multi.code, 'B');
+    manager.start(multi.code, multi.playerId);
+    expect(() => manager.nudge(multi.code, multiBob.playerId, 0, 1)).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+  });
+
+  it('rejects a nudge carrying a pre-restart gameNumber after restoring a started or unstarted room', () => {
+    const preRestart = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 1_000, randomBytes: makeCounterRandomBytes(1) },
+    );
+    const p1 = preRestart.createRoom('turns', 'Alice');
+    const p2 = preRestart.join(p1.code, 'Bob');
+    preRestart.start(p1.code, p1.playerId);
+    const preRestartGame = preRestart.lobbyInfo(p1.code).gameNumber;
+    expect(preRestartGame).toBe(1);
+    const startedSetup = preRestart.gameSetup(p1.code);
+
+    const restored = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 10_000, randomBytes: makeCounterRandomBytes(2) },
+    );
+    restored.restore({ setup: startedSetup, moves: [] });
+    restored.reconnect(p1.seatToken);
+    restored.reconnect(p2.seatToken);
+    expect(restored.lobbyInfo(p1.code).gameNumber).not.toBe(preRestartGame);
+    expect(() => restored.nudge(p1.code, p2.playerId, 0, preRestartGame)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
+    );
+    expect(restored.nudge(p1.code, p2.playerId, 0, restored.lobbyInfo(p1.code).gameNumber)).toEqual(
+      {
+        targetId: p1.playerId,
+        version: 0,
+        gameNumber: restored.lobbyInfo(p1.code).gameNumber,
+      },
+    );
+
+    // Unstarted restored room also starts beyond pre-restart game numbers.
+    const unstarted = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 1_000, randomBytes: makeCounterRandomBytes(3) },
+    );
+    const u1 = unstarted.createRoom('turns', 'Alice');
+    const u2 = unstarted.join(u1.code, 'Bob');
+    const unstartedSnapshot = unstarted.lobbySnapshot(u1.code)!;
+
+    restored.restore({ setup: unstartedSnapshot, moves: [] });
+    restored.reconnect(u1.seatToken);
+    restored.reconnect(u2.seatToken);
+    restored.start(u1.code, u1.playerId);
+    expect(restored.lobbyInfo(u1.code).gameNumber).toBeGreaterThan(preRestartGame);
+    expect(() => restored.nudge(u1.code, u2.playerId, 0, preRestartGame)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
     );
   });
 });

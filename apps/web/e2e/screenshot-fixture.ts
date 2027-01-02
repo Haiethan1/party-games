@@ -96,6 +96,7 @@ export async function prepare(page: Page, screen: Screen, currentTurn = 'p1'): P
         host: 'p1',
         started: screen !== 'lobby',
         version: 2,
+        gameNumber: 1,
         players:
           screen === 'challenge24'
             ? players.map((player) => ({ ...player, isBot: false }))

@@ -39,6 +39,20 @@ import {
   type StagingState,
 } from './staging.js';
 
+// Mirrors NUDGE_SENDER_COOLDOWN_MS in packages/platform/src/rooms.ts; web cannot import server code.
+const NUDGE_SENDER_COOLDOWN_MS = 30_000;
+const nudgeCooldowns = new Map<string, { deadline: number; version: number }>();
+
+function getActiveNudgeCooldown(key: string) {
+  const entry = nudgeCooldowns.get(key);
+  if (!entry) return null;
+  if (entry.deadline <= Date.now()) {
+    nudgeCooldowns.delete(key);
+    return null;
+  }
+  return entry;
+}
+
 export interface ThirteenScreenProps {
   handMotions?: Record<string, HandMotion & { seq: number }>;
   onHandMotion?: (motion: HandMotion) => void;
@@ -51,6 +65,7 @@ export interface ThirteenScreenProps {
     action: ThirteenAction,
     expectedVersion: number,
   ) => Promise<{ ok: boolean; errorMessage?: string }>;
+  onNudge?: (expectedVersion: number) => Promise<{ ok: boolean; errorMessage?: string }>;
 }
 
 function isEmptyFelt(target: EventTarget | null, root: HTMLElement, table: HTMLElement | null) {
@@ -77,6 +92,7 @@ export function ThirteenScreen({
   view,
   version,
   onAction,
+  onNudge,
   handMotions,
   onHandMotion,
 }: ThirteenScreenProps) {
@@ -129,6 +145,11 @@ export function ThirteenScreen({
   stagingRef.current = staging;
   const autoSubmitting = useRef(false);
   const [submitting, setSubmitting] = useState(false);
+  const [nudgePending, setNudgePending] = useState(false);
+  const nudgeKey = `${room.code}:${playerId}`;
+  const [nudgeCooldown, setNudgeCooldown] = useState<{ deadline: number; version: number } | null>(
+    () => getActiveNudgeCooldown(nudgeKey),
+  );
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
 
@@ -210,6 +231,25 @@ export function ThirteenScreen({
   useEffect(() => {
     setErrorReason(null);
   }, [version]);
+
+  useEffect(() => {
+    setNudgeCooldown(getActiveNudgeCooldown(nudgeKey));
+  }, [nudgeKey]);
+
+  useEffect(() => {
+    if (!nudgeCooldown) return;
+    const remaining = nudgeCooldown.deadline - Date.now();
+    if (remaining <= 0) {
+      nudgeCooldowns.delete(nudgeKey);
+      setNudgeCooldown(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      nudgeCooldowns.delete(nudgeKey);
+      setNudgeCooldown(null);
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [nudgeCooldown, nudgeKey]);
 
   const playerMap = useMemo(
     () => new Map(room.players.map((player) => [player.id, player])),
@@ -293,9 +333,37 @@ export function ThirteenScreen({
   }, [anchorId, lastPlayKey, isDesktop, endingPlay]);
   const stagedCards = useMemo(() => toPlayingCards(staging.cardIds), [staging.cardIds]);
 
-  const currentTurnName = view.currentTurn
-    ? (playerMap.get(view.currentTurn)?.name ?? view.currentTurn)
-    : null;
+  const currentTurnPlayer = view.currentTurn ? playerMap.get(view.currentTurn) : undefined;
+  const currentTurnName = view.currentTurn ? (currentTurnPlayer?.name ?? view.currentTurn) : null;
+  const canNudge = Boolean(
+    onNudge &&
+    !spectating &&
+    !view.over &&
+    view.currentTurn !== null &&
+    view.currentTurn !== playerId &&
+    currentTurnPlayer &&
+    !currentTurnPlayer.isBot &&
+    currentTurnPlayer.connected,
+  );
+  const nudged = nudgeCooldown?.version === version;
+  const nudgeDisabled = nudgePending || nudgeCooldown !== null;
+  const handleNudge = () => {
+    if (!onNudge || !canNudge || nudgeDisabled) return;
+    const sentVersion = version;
+    const key = nudgeKey;
+    setNudgePending(true);
+    void onNudge(sentVersion)
+      .then((res) => {
+        if (res.ok) {
+          const entry = { deadline: Date.now() + NUDGE_SENDER_COOLDOWN_MS, version: sentVersion };
+          nudgeCooldowns.set(key, entry);
+          setNudgeCooldown(entry);
+        }
+      })
+      .finally(() => {
+        setNudgePending(false);
+      });
+  };
   const lastPlayPlayerName = view.lastPlay
     ? (playerMap.get(view.lastPlay.player)?.name ?? view.lastPlay.player)
     : null;
@@ -567,6 +635,11 @@ export function ThirteenScreen({
               selfRank={selfRank}
               latestTransfer={latestTransfer}
               playerMap={playerMap}
+              currentTurnName={currentTurnName}
+              canNudge={canNudge}
+              nudgeDisabled={nudgeDisabled}
+              nudged={nudged}
+              onNudge={handleNudge}
             />
           }
           bottom={

@@ -101,6 +101,7 @@ describe('Challenge24Screen', () => {
           host: 'p1',
           started: true,
           version: 2,
+          gameNumber: 1,
           players: [
             { id: 'p1', name: 'Alice', connected: true, isBot: false },
             { id: 'p2', name: 'Bob', connected: true, isBot: false },
@@ -155,6 +156,7 @@ describe('Challenge24Screen', () => {
             host: 'p1',
             started: true,
             version: 2,
+            gameNumber: 1,
             players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
           }}
           playerId="p1"
@@ -186,6 +188,7 @@ describe('Challenge24Screen', () => {
       host: 'p1',
       started: true,
       version: 2,
+      gameNumber: 1,
       players: [
         { id: 'p1', name: 'Alice', connected: true, isBot: false },
         { id: 'p2', name: 'Bob', connected: true, isBot: false },
@@ -277,6 +280,7 @@ describe('Challenge24Screen', () => {
       host: 'p1',
       started: true,
       version: 1,
+      gameNumber: 1,
       players: [
         { id: 'p1', name: 'Alice', connected: true, isBot: false },
         { id: 'p2', name: 'Bob', connected: true, isBot: false },
@@ -341,6 +345,7 @@ describe('Challenge24Screen while spectating', () => {
           host: 'p1',
           started: true,
           version: 2,
+          gameNumber: 1,
           players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
         }}
         playerId=""

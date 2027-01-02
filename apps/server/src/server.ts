@@ -665,6 +665,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     const leaveBucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
     // Well above the client's four a second, and apart from moves so neither can starve the other.
     const motionBucket = new TokenBucket({ capacity: 10, refillPerSec: 10, now });
+    // Separate small per-socket bucket for nudges (not game actions, not shared per-IP).
+    const nudgeBucket = new TokenBucket({ capacity: 5, refillPerSec: 0.5, now });
 
     socket.on('error', () => {
       // Prevent unhandled socket error events from crashing the process.
@@ -1309,6 +1311,42 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         }
         sendAck(ack, { ok: true, version: submitOutcome.version });
       })();
+    });
+
+    socket.on('game:nudge', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!nudgeBucket.consume()) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const binding = bindings.get(socket.id);
+        if (!binding) {
+          throw new RoomError('not-in-room', 'Socket is not in a room');
+        }
+        const body = assertPlainObject(payload);
+        const expectedVersion = body['expectedVersion'];
+        if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
+          throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
+        }
+        const expectedGame = body['expectedGame'];
+        if (typeof expectedGame !== 'number' || !Number.isInteger(expectedGame)) {
+          throw new RoomError('invalid-payload', 'expectedGame must be an integer');
+        }
+        const res = manager.nudge(binding.code, binding.playerId, expectedVersion, expectedGame);
+        for (const socketId of socketsOfSeat(binding.code, res.targetId)) {
+          io.to(socketId).emit('nudge', {
+            playerId: binding.playerId,
+            version: res.version,
+            gameNumber: res.gameNumber,
+          });
+        }
+        sendAck(ack, { ok: true, version: res.version });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        if (errorAck.error.code !== 'rate-limited') {
+          logger.warn('room.error', { event: 'game:nudge', reason: errorAck.error.code });
+        }
+        sendAck(ack, errorAck);
+      }
     });
 
     // Cosmetic and short-lived, so it is not game state: no version, no log, silently dropped.
