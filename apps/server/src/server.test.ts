@@ -2307,7 +2307,7 @@ describe('room:checkSeats', () => {
           await emitAck(visitor!, 'room:checkSeats', { seatTokens: [made.seatToken, 'dead'] }),
         ).toEqual({
           ok: true,
-          seats: [{ code: made.code, gameId: 'challenge24', started: false }, null],
+          seats: [{ code: made.code, gameId: 'challenge24' }, null],
         });
       }
       expect(srv.manager.lobbyInfo(made.code).players[0]!.connected).toBe(false);

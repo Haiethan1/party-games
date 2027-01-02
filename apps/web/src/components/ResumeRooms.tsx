@@ -9,7 +9,6 @@ import { clearSeat, loadSeats, type StoredSeat } from '../lib/storage.js';
 interface SeatCheck {
   code: string;
   gameId: string;
-  started: boolean;
 }
 
 type CheckState =
@@ -32,12 +31,12 @@ const PLAIN_LINK_CLASSES =
 /** Checks saved seats with the server and lets players resume active rooms or remove closed ones. */
 export function ResumeRooms() {
   const { socket, connected } = useRoomSocket();
-  const [seats, setSeats] = useState<StoredSeat[]>(() => loadSeats());
+  const [seats, setSeats] = useState<StoredSeat[]>(() => loadSeats().slice(0, MAX_CHECKED_SEATS));
   const [checkState, setCheckState] = useState<CheckState>({ status: 'checking' });
   const [retryCount, setRetryCount] = useState(0);
   const seatsRef = useRef(seats);
   const socketRef = useRef(socket);
-  const requestIdRef = useRef(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   seatsRef.current = seats;
   socketRef.current = socket;
@@ -47,14 +46,13 @@ export function ResumeRooms() {
       return;
     }
 
-    const tokens = seatsRef.current.map((seat) => seat.seatToken).slice(0, MAX_CHECKED_SEATS);
+    const tokens = seatsRef.current.map((seat) => seat.seatToken);
     let cancelled = false;
-    const requestId = ++requestIdRef.current;
     setCheckState({ status: 'checking' });
 
     if (!connected) {
       const timer = window.setTimeout(() => {
-        if (!cancelled && requestId === requestIdRef.current) {
+        if (!cancelled) {
           setCheckState({ status: 'error' });
         }
       }, DISCONNECTED_FALLBACK_MS);
@@ -67,7 +65,7 @@ export function ResumeRooms() {
     void emitAck<{ seats: (SeatCheck | null)[] }>(socketRef.current, 'room:checkSeats', {
       seatTokens: tokens,
     }).then((ack) => {
-      if (cancelled || requestId !== requestIdRef.current) {
+      if (cancelled) {
         return;
       }
       if (!ack.ok || !Array.isArray(ack.seats) || ack.seats.length !== tokens.length) {
@@ -93,10 +91,12 @@ export function ResumeRooms() {
   const handleRemove = (code: string) => {
     clearSeat(code);
     setSeats((current) => current.filter((seat) => seat.code !== code));
+    headingRef.current?.focus();
   };
 
   const handleRetry = () => {
     setRetryCount((count) => count + 1);
+    headingRef.current?.focus();
   };
 
   const available: { seat: StoredSeat; info: SeatCheck }[] = [];
@@ -119,14 +119,30 @@ export function ResumeRooms() {
   return (
     <Panel variant="elevated" className="min-w-0">
       <section aria-labelledby="resume-heading" className="flex min-w-0 flex-col gap-3">
-        <h2 id="resume-heading" className="font-display text-lg font-semibold text-(--pg-text)">
+        <h2
+          id="resume-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-display text-lg font-semibold text-(--pg-text)"
+        >
           Resume a room
         </h2>
 
         {checkState.status === 'checking' ? (
-          <p role="status" className="text-sm text-(--pg-text-muted)">
-            Checking your saved rooms…
-          </p>
+          <div className="flex min-w-0 flex-col gap-3">
+            <p role="status" className="text-sm text-(--pg-text-muted)">
+              Checking your saved rooms…
+            </p>
+            <ul className="flex flex-wrap gap-2">
+              {seats.map((seat) => (
+                <li key={seat.code}>
+                  <Link to={`/r/${seat.code}`} className={PLAIN_LINK_CLASSES}>
+                    Room {seat.code}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
 
         {checkState.status === 'error' ? (
@@ -161,8 +177,6 @@ export function ResumeRooms() {
                   </p>
                   <p className="mt-0.5 text-sm text-(--pg-text-secondary)">
                     Room <span className="font-semibold text-(--pg-text)">{primary.seat.code}</span>
-                    {' · '}
-                    {primary.info.started ? 'In progress' : 'In lobby'}
                   </p>
                 </div>
                 <Link
@@ -189,9 +203,7 @@ export function ResumeRooms() {
                         <p className="text-sm font-semibold break-words text-(--pg-text)">
                           {gameLabel}
                         </p>
-                        <p className="text-xs text-(--pg-text-muted)">
-                          Room {seat.code} · {info.started ? 'In progress' : 'In lobby'}
-                        </p>
+                        <p className="text-xs text-(--pg-text-muted)">Room {seat.code}</p>
                       </div>
                       <Link
                         to={`/r/${seat.code}`}

@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadSeats, saveSeat } from '../lib/storage.js';
 import { HubPage } from './HubPage.js';
 
+const socketState = vi.hoisted(() => ({ connected: true }));
 const emit = vi.hoisted(() => vi.fn());
 vi.mock('../lib/RoomSocketContext.js', () => ({
-  useRoomSocket: () => ({ socket: { emit }, connected: true, everConnected: true }),
+  useRoomSocket: () => ({
+    socket: { emit },
+    connected: socketState.connected,
+    everConnected: true,
+  }),
 }));
 
 const renderHubPage = () =>
@@ -21,6 +26,7 @@ const renderHubPage = () =>
 beforeEach(() => {
   window.localStorage.clear();
   emit.mockReset();
+  socketState.connected = true;
 });
 afterEach(cleanup);
 
@@ -44,7 +50,7 @@ it('shows why you were sent home', () => {
 it('links back to the room you have a seat in', async () => {
   emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
     if (event === 'room:checkSeats') {
-      ack({ ok: true, seats: [{ code: 'ABCD', gameId: 'challenge24', started: false }] });
+      ack({ ok: true, seats: [{ code: 'ABCD', gameId: 'challenge24' }] });
     }
   });
   saveSeat({ seatToken: 't', code: 'ABCD', name: 'Alice' });
@@ -59,8 +65,8 @@ it('links back to every stored room newest first and defaults name to newest sea
       ack({
         ok: true,
         seats: [
-          { code: 'WXYZ', gameId: 'thirteen', started: true },
-          { code: 'ABCD', gameId: 'challenge24', started: false },
+          { code: 'WXYZ', gameId: 'thirteen' },
+          { code: 'ABCD', gameId: 'challenge24' },
         ],
       });
     }
@@ -93,7 +99,52 @@ it('shows neutral checking text without Resume links while waiting for room:chec
     expect.any(Function),
   );
   expect(screen.getByText(/Checking your saved rooms/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Room ABCD' })).toHaveAttribute('href', '/r/ABCD');
   expect(screen.queryByRole('link', { name: /Resume/ })).not.toBeInTheDocument();
+});
+
+it('falls back to error links when disconnected and checks again on reconnect', async () => {
+  vi.useFakeTimers();
+  try {
+    socketState.connected = false;
+    saveSeat({ seatToken: 't1', code: 'ABCD', name: 'Alice' });
+    const { rerender } = renderHubPage();
+    expect(emit).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Room ABCD' })).toHaveAttribute('href', '/r/ABCD');
+
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText(/Couldn.?t check/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Room ABCD' })).toHaveAttribute('href', '/r/ABCD');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+
+    emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
+      if (event === 'room:checkSeats') {
+        ack({ ok: true, seats: [{ code: 'ABCD', gameId: 'thirteen' }] });
+      }
+    });
+    socketState.connected = true;
+    rerender(
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>,
+    );
+    expect(emit).toHaveBeenCalledWith(
+      'room:checkSeats',
+      { seatTokens: ['t1'] },
+      expect.any(Function),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('link', { name: 'Resume 13 in room ABCD' })).toHaveAttribute(
+      'href',
+      '/r/ABCD',
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('falls back to gameId when unknown and promotes the newest valid seat when the newest saved seat is gone', async () => {
@@ -101,7 +152,7 @@ it('falls back to gameId when unknown and promotes the newest valid seat when th
     if (event === 'room:checkSeats') {
       ack({
         ok: true,
-        seats: [null, { code: 'ABCD', gameId: 'mystery-game', started: false }],
+        seats: [null, { code: 'ABCD', gameId: 'mystery-game' }],
       });
     }
   });
@@ -121,7 +172,7 @@ it('shows closed message for gone seats and Remove clears only that seat from st
     if (event === 'room:checkSeats') {
       ack({
         ok: true,
-        seats: [null, { code: 'ABCD', gameId: 'thirteen', started: false }],
+        seats: [null, { code: 'ABCD', gameId: 'thirteen' }],
       });
     }
   });
@@ -134,6 +185,7 @@ it('shows closed message for gone seats and Remove clears only that seat from st
   // Never clear a seat automatically.
   expect(loadSeats().map((seat) => seat.code)).toEqual(['ZZZZ', 'ABCD']);
   fireEvent.click(screen.getByRole('button', { name: /Remove.*ZZZZ/ }));
+  expect(screen.getByRole('heading', { name: 'Resume a room' })).toHaveFocus();
   expect(loadSeats().map((seat) => seat.code)).toEqual(['ABCD']);
   expect(
     screen.queryByText('Room ZZZZ has closed, or you are no longer in it.'),
@@ -149,7 +201,7 @@ it('keeps plain links without clearing seats when check fails and retries on Try
       if (attempt === 1) {
         ack({ ok: false, error: { code: 'rate-limited', message: 'Slow down' } });
       } else {
-        ack({ ok: true, seats: [{ code: 'ABCD', gameId: 'thirteen', started: false }] });
+        ack({ ok: true, seats: [{ code: 'ABCD', gameId: 'thirteen' }] });
       }
     }
   });
@@ -161,6 +213,7 @@ it('keeps plain links without clearing seats when check fails and retries on Try
   expect(loadSeats().map((seat) => seat.code)).toEqual(['ABCD']);
 
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(screen.getByRole('heading', { name: 'Resume a room' })).toHaveFocus();
   expect(await screen.findByRole('link', { name: 'Resume 13 in room ABCD' })).toHaveAttribute(
     'href',
     '/r/ABCD',

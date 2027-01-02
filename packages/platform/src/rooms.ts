@@ -161,7 +161,6 @@ export interface RoomPeek {
 export interface SeatStatus {
   code: string;
   gameId: string;
-  started: boolean;
 }
 
 export interface ReconnectResult {
@@ -1094,7 +1093,7 @@ export class RoomManager {
     const found = this.findSeat(seatToken);
     if (typeof found === 'string') return null;
     const { room } = found;
-    return { code: room.code, gameId: room.gameId, started: room.started };
+    return { code: room.code, gameId: room.gameId };
   }
 
   reconnect(seatToken: string): ReconnectResult {

@@ -1945,7 +1945,6 @@ describe('checkSeat', () => {
     expect(manager.checkSeat(host.seatToken)).toEqual({
       code: host.code,
       gameId: 'challenge24',
-      started: false,
     });
     expect(manager.lobbyInfo(host.code)).toEqual(before);
     now = 1001;
@@ -1963,8 +1962,8 @@ describe('checkSeat', () => {
     expect(manager.checkSeat('nope')).toBeNull();
     manager.start(host.code, host.playerId);
     const dan = manager.join(host.code, 'Dan');
-    expect(manager.checkSeat(dan.seatToken)).toMatchObject({ started: true });
-    expect(manager.checkSeat(bob.seatToken)).toMatchObject({ started: true });
+    expect(manager.checkSeat(dan.seatToken)).toEqual({ code: host.code, gameId: 'challenge24' });
+    expect(manager.checkSeat(bob.seatToken)).toEqual({ code: host.code, gameId: 'challenge24' });
   });
 
   it('agrees with reconnect about a seat its player left, without reclaiming it', () => {
