@@ -91,8 +91,8 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     const stepBox = (await stepDown.boundingBox())!;
     const quitBox = (await quit.boundingBox())!;
     expect(stepBox.y).toBe(quitBox.y);
-    for (const name of ['Pass', 'Play']) {
-      const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+    for (const name of [/^Pass( — no legal play)?$/, /^Play$/]) {
+      const box = (await page.getByRole('button', { name }).boundingBox())!;
       expect(box.y + box.height).toBeLessThanOrEqual(844);
     }
     for (const width of [320, 390]) {

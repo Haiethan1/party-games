@@ -435,7 +435,7 @@ for (const width of [320, 390]) {
     });
     const page = await context.newPage();
     try {
-      // Only a top breaker on a 2 gives a passed player a legal play.
+      // A 2 on the pile lets the passed player's top breaker play.
       const play = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
       const state = {
         ...SCREEN_STATES[2]!,
