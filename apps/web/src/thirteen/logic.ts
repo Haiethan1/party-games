@@ -293,7 +293,13 @@ export function evaluatePlaySelection(
   const suitOrder = DEFAULT_THIRTEEN_CONFIG.suitOrder;
   const combo = classifyCombo(parsed, suitOrder);
   if (!combo) {
-    return { canPlay: false, action: null, combo: null, disabledReason: 'Not a valid combo' };
+    return {
+      canPlay: false,
+      action: null,
+      combo: null,
+      disabledReason:
+        'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or 3 or 4 pairs in a row',
+    };
   }
 
   if (view.isFirstPlayOfGame && !uniqueIds.has(THREE_OF_SPADES)) {
@@ -321,12 +327,30 @@ export function evaluatePlaySelection(
     const prevCards = parseAllCards(view.lastPlay.cards);
     const prevCombo = prevCards ? classifyCombo(prevCards, suitOrder) : null;
     if (!prevCombo || !beats(combo, prevCombo, DEFAULT_THIRTEEN_CONFIG)) {
-      return {
-        canPlay: false,
-        action: null,
-        combo,
-        disabledReason: 'Does not beat current play',
-      };
+      let reason = 'Does not beat current play: invalid pile';
+      if (prevCombo) {
+        let target = formatComboName(prevCombo.kind, prevCombo.length).toLowerCase();
+        if (prevCombo.cards.every((card) => card.rank === '2')) {
+          if (prevCombo.kind === 'single') target = '2 or a chop';
+          if (prevCombo.kind === 'pair') target = 'pair of 2s or a chop';
+        }
+        const ladder = DEFAULT_THIRTEEN_CONFIG.breakerRules.ladder;
+        if (ladder.some((kind, index) => kind === prevCombo.kind && index < ladder.length - 1)) {
+          target += ' or a stronger breaker';
+        }
+        if (prevCombo.kind === 'triple' && prevCombo.cards.every((card) => card.rank === '2')) {
+          reason = 'Does not beat current play: nothing beats three 2s';
+        } else if (
+          (prevCombo.kind === 'single' || prevCombo.kind === 'pair') &&
+          prevCombo.cards.every((card) => card.rank === '2') &&
+          prevCombo.cards.some((card) => card.id === '2H')
+        ) {
+          reason = 'Does not beat current play: needs a chop';
+        } else {
+          reason = `Does not beat current play: needs a higher ${target}`;
+        }
+      }
+      return { canPlay: false, action: null, combo, disabledReason: reason };
     }
   }
 
@@ -336,6 +360,42 @@ export function evaluatePlaySelection(
     combo,
     disabledReason: null,
   };
+}
+
+/** Text for the existing play status, including optional beginner guidance. */
+export function beginnerHint(
+  view: ThirteenView,
+  playerId: string,
+  selectedIds: readonly string[],
+  hintsEnabled: boolean,
+  recommendPass: boolean,
+): string | null {
+  const active =
+    hintsEnabled &&
+    !view.over &&
+    view.currentTurn === playerId &&
+    !view.finishedOrder.includes(playerId) &&
+    !view.knockedOut.includes(playerId);
+  let chop: string | null = null;
+  if (active && selectedIds.length === 0 && view.lastPlay) {
+    const cards = parseAllCards(view.lastPlay.cards);
+    const pile = cards ? classifyCombo(cards, DEFAULT_THIRTEEN_CONFIG.suitOrder) : null;
+    if (
+      pile &&
+      (pile.kind === 'single' || pile.kind === 'pair') &&
+      pile.cards.every((card) => card.rank === '2')
+    ) {
+      chop = view.passed.includes(playerId)
+        ? 'Chop: 44 55 66 77'
+        : pile.kind === 'single'
+          ? 'Chop: 44 55 66 or four of a kind'
+          : 'Chop: four of a kind or 44 55 66 77';
+    }
+  }
+  if (active && recommendPass)
+    return chop ? `Nothing can play, so pass. ${chop}` : 'Nothing in your hand can play, so pass';
+  if (chop) return chop;
+  return null;
 }
 
 /** Checks whether the local player can legally pass on the current trick. */

@@ -218,6 +218,7 @@ async function renderThirteenState(
         pile: s.pile ?? (s.lastPlay ? [s.lastPlay] : []),
         earlierPlays: s.earlierPlays ?? [],
         pointDeltas: null,
+        payments: [],
         over: false,
       };
 

@@ -1046,6 +1046,51 @@ describe('RoomManager leaving a lobby', () => {
 });
 
 describe('RoomManager play again', () => {
+  it.each([
+    { name: 'nobody moves', leave: [], drop: [], down: [], queue: [] },
+    { name: 'a leaver frees a seat for the queue', leave: [1], drop: [], down: [], queue: ['Eve'] },
+    { name: 'a dropped player keeps the seat', leave: [], drop: [2], down: [], queue: ['Eve'] },
+    {
+      name: 'a step-down seats the queue in order',
+      leave: [],
+      drop: [],
+      down: [1],
+      queue: ['Eve', 'Fay'],
+    },
+    { name: 'everyone stepping down is ignored', leave: [], drop: [], down: [0, 1, 2], queue: [] },
+  ])('announces the next seats before the lobby reopens: $name', ({ leave, drop, down, queue }) => {
+    const manager = new RoomManager({
+      spy: {
+        ...challenge24,
+        minPlayers: 3,
+        maxPlayers: 3,
+        isTerminal: () => true,
+        settle: () => ({}),
+        winnerOf: () => undefined,
+      },
+    });
+    const host = manager.createRoom('spy', 'Ann', { rounds: 1 });
+    const seats = [
+      host.playerId,
+      ...['Bob', 'Cat'].map((n) => manager.join(host.code, n).playerId),
+    ];
+    manager.start(host.code, host.playerId);
+    expect(manager.lobbyInfo(host.code).nextSeats).toBeUndefined();
+    for (const name of queue) manager.enqueue(manager.watch(host.code), name);
+    for (const i of down) manager.setSteppingDown(host.code, seats[i]!, true);
+    for (const i of leave) manager.leave(host.code, seats[i]!);
+    for (const i of drop) manager.setConnected(host.code, seats[i]!, false);
+    expect(manager.settleIfTerminal(host.code)).not.toBeNull();
+
+    const next = manager.lobbyInfo(host.code).nextSeats!;
+    manager.playAgain(host.code, host.playerId);
+    const after = manager.lobbyInfo(host.code);
+    expect(after.nextSeats).toBeUndefined();
+    expect(next.map((p) => [p.name, p.connected])).toEqual(
+      after.players.map((p) => [p.name, p.connected]),
+    );
+  });
+
   it('reopens for a queued spectator when the disconnected flagged player leaves a vacancy', () => {
     const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
     const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
@@ -1851,5 +1896,40 @@ describe('spectators', () => {
     const second = manager.createRoom('challenge24', 'B');
     expect(second.code).toBe(first.code);
     expect(manager.spectate(room)).toBeNull();
+  });
+});
+
+describe('RoomManager.peek', () => {
+  const make = () => new RoomManager({ challenge24: { ...challenge24, maxPlayers: 3 } });
+
+  it('reports the game and whether a seat can still be taken, changing nothing', () => {
+    const manager = make();
+    const host = manager.createRoom('challenge24', 'Ann');
+    manager.join(host.code, 'Ben');
+    const before = manager.lobbyInfo(host.code);
+    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: false, full: false });
+    expect(manager.lobbyInfo(host.code)).toEqual(before);
+
+    manager.start(host.code, host.playerId);
+    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: true, full: false });
+    // A late joiner waiting for the next game takes the last seat.
+    manager.join(host.code, 'Cy');
+    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: true, full: true });
+  });
+
+  it('tells nothing without the password, or to a removed player', () => {
+    const manager = make();
+    const host = manager.createRoom('challenge24', 'Ann', undefined, true);
+    const { password } = manager.lobbyInfo(host.code);
+    const ben = manager.join(host.code, 'Ben', password, 'local', 'b-id');
+    for (const given of [undefined, 'nope']) {
+      expect(() => manager.peek(host.code, given)).toThrow(
+        expect.objectContaining({ code: 'wrong-password' }),
+      );
+    }
+    manager.kick(host.code, host.playerId, ben.playerId);
+    expect(() => manager.peek(host.code, password, 'local', 'b-id')).toThrow(
+      expect.objectContaining({ code: 'removed' }),
+    );
   });
 });

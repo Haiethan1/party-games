@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { thirteen, type ThirteenView } from '@party-games/thirteen';
+import {
+  DEFAULT_THIRTEEN_CONFIG,
+  beats,
+  classifyCombo,
+  parseCardId,
+  thirteen,
+  type ThirteenView,
+} from '@party-games/thirteen';
 import { makeCard } from '@party-games/ui-kit';
 import {
+  beginnerHint,
   explainTableState,
   evaluatePass,
   evaluatePlaySelection,
@@ -32,6 +40,7 @@ function makeBaseView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     history: [],
     earlierPlays: [],
     pointDeltas: null,
+    payments: [],
     over: false,
     ...overrides,
     pile:
@@ -85,7 +94,9 @@ describe('thirteen logic', () => {
 
     const invalidCombo = evaluatePlaySelection(firstView, 'p1', ['3S', '4D']);
     expect(invalidCombo.canPlay).toBe(false);
-    expect(invalidCombo.disabledReason).toBe('Not a valid combo');
+    expect(invalidCombo.disabledReason).toBe(
+      'Not a valid combo: try matching ranks, a run of 3+ (no 2s), or 3 or 4 pairs in a row',
+    );
   });
 
   it('rejects plays that do not beat lastPlay, on other turns, or when passed without 4-pairs', () => {
@@ -98,7 +109,7 @@ describe('thirteen logic', () => {
     });
     expect(evaluatePlaySelection(beatingView, 'p1', ['4D'])).toMatchObject({
       canPlay: false,
-      disabledReason: 'Does not beat current play',
+      disabledReason: 'Does not beat current play: needs a higher single',
     });
     expect(evaluatePlaySelection(beatingView, 'p1', ['2H'])).toMatchObject({
       canPlay: true,
@@ -149,6 +160,71 @@ describe('thirteen logic', () => {
   });
 });
 
+describe('beginner play guidance', () => {
+  const text = (view: ThirteenView, enabled = true, pass = false, selected: string[] = []) =>
+    beginnerHint(view, 'p1', selected, enabled, pass);
+  const pile = (cards: string[], kind: 'single' | 'pair' | 'triple') =>
+    makeBaseView({ lastPlay: { player: 'p2', cards, comboKind: kind, length: cards.length } });
+  it('explains the pile kind for a non-beating pair', () => {
+    const view = pile(['9S', '9C'], 'pair');
+    expect(evaluatePlaySelection(view, 'p1', ['3S', '3C']).disabledReason).toBe(
+      'Does not beat current play: needs a higher pair',
+    );
+  });
+  it('explains chops and stronger breakers when a play does not beat the pile', () => {
+    const single = pile(['2H'], 'single');
+    const pair = pile(['2D', '2H'], 'pair');
+    expect(evaluatePlaySelection(single, 'p1', ['3S']).disabledReason).toBe(
+      'Does not beat current play: needs a chop',
+    );
+    expect(evaluatePlaySelection(pair, 'p1', ['3S', '3C']).disabledReason).toBe(
+      'Does not beat current play: needs a chop',
+    );
+    expect(
+      evaluatePlaySelection(pile(['2S', '2C', '2H'], 'triple'), 'p1', ['3S']).disabledReason,
+    ).toBe('Does not beat current play: nothing beats three 2s');
+    const breaker = makeBaseView({
+      lastPlay: {
+        player: 'p2',
+        cards: ['4S', '4C', '5S', '5C', '6S', '6C'],
+        comboKind: 'pair_run_3',
+        length: 6,
+      },
+    });
+    expect(evaluatePlaySelection(breaker, 'p1', ['3S']).disabledReason).toBe(
+      'Does not beat current play: needs a higher 3-pair run (breaker) or a stronger breaker',
+    );
+  });
+  it('shows valid chops, including when passing is recommended', () => {
+    const single = pile(['2S'], 'single');
+    const pair = pile(['2S', '2C'], 'pair');
+    expect(text(single)).toBe('Chop: 44 55 66 or four of a kind');
+    expect(text(pair)).toBe('Chop: four of a kind or 44 55 66 77');
+    expect(text(single)).toContain('44 55 66');
+    expect(text(single)).toContain('four of a kind');
+    expect(text(pair)).toContain('four of a kind');
+    expect(text(pair)).not.toContain('3 pairs');
+    expect(text({ ...single, passed: ['p1'] })).toBe('Chop: 44 55 66 77');
+    expect(text({ ...pair, passed: ['p1'] })).toBe('Chop: 44 55 66 77');
+    expect(text(pile(['2S', '2C', '2D'], 'triple'))).toBeNull();
+    expect(text(single, false)).toBeNull();
+    expect(text(single, true, true)).toContain('44 55 66');
+    expect(text(pile(['9S'], 'single'), true, true)).toBe('Nothing in your hand can play, so pass');
+    const combo = (ids: string[]) =>
+      classifyCombo(
+        ids.map((id) => parseCardId(id)!),
+        DEFAULT_THIRTEEN_CONFIG.suitOrder,
+      )!;
+    const run3 = combo(['4S', '4C', '5S', '5C', '6S', '6C']);
+    const quad = combo(['4S', '4C', '4D', '4H']);
+    const run4 = combo(['4S', '4C', '5S', '5C', '6S', '6C', '7S', '7C']);
+    expect(beats(run3, combo(['2S']), DEFAULT_THIRTEEN_CONFIG)).toBe(true);
+    for (const breaker of [quad, run4])
+      for (const twos of [['2S'], ['2S', '2C']])
+        expect(beats(breaker, combo(twos), DEFAULT_THIRTEEN_CONFIG)).toBe(true);
+    expect(beats(run3, combo(['2S', '2C']), DEFAULT_THIRTEEN_CONFIG)).toBe(false);
+  });
+});
 describe('public table explanation', () => {
   const names = new Map([
     ['p1', 'Alice'],
