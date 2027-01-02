@@ -154,7 +154,8 @@ export function ChatProvider({
   useEffect(() => {
     if (!open) return;
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      // Escape belongs to an open modal dialog, not to the chat behind it.
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
         event.stopPropagation();
         closeChat();
       }

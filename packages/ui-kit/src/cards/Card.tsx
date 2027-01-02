@@ -49,7 +49,10 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
   return (
     <span className={`relative flex h-full w-full flex-col justify-between ${colorClass}`}>
       {/* Top-left corner index identifies each card in the hand's rows. */}
-      <span className="pg-card-corner flex w-[18px] flex-col items-center leading-none">
+      <span
+        data-size={size}
+        className="pg-card-corner flex w-[18px] flex-col items-center leading-none"
+      >
         <span
           className={`pg-card-rank font-sans font-bold tracking-tight tabular-nums ${spec.rank}`}
         >

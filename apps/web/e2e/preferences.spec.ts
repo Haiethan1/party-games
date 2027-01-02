@@ -75,6 +75,41 @@ test('preferences persist across room navigation and reload, pass axe, and fit v
   );
   await expect(dialog.getByLabel('Turn alerts')).not.toBeChecked();
   await expect(dialog.getByLabel('Sound effects')).not.toBeChecked();
+
+  // With chat already open, Escape closes only the panel.
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /chat/i }).first().click();
+  const chat = page.getByRole('region', { name: 'Room chat' });
+  await expect(chat).toBeVisible();
+  await page.getByRole('button', { name: 'Preferences' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(chat).toBeVisible();
+});
+
+test('readable cards enlarge desktop ranks and keep "10" inside the overlap strip', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/kit');
+  const rank = page.locator('[data-testid="card-hand-track"] [data-rank="10"] .pg-card-rank');
+  const fontSize = () => rank.first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const before = await fontSize();
+  await page.evaluate(() => {
+    document.documentElement.dataset.readableCards = 'true';
+  });
+  expect(await fontSize()).toBeGreaterThanOrEqual(before * 1.4);
+  await expect(page.locator('[data-size="md"] .pg-card-rank').first()).toBeVisible();
+
+  // A small card as drawn in long table plays: its right neighbour starts 26px along.
+  const edge = await rank.first().evaluate((el) => {
+    const corner = el.parentElement!;
+    const card = corner.closest('[data-rank]')!;
+    corner.dataset.size = 'sm';
+    (card as HTMLElement).style.padding = '4px';
+    return el.getBoundingClientRect().right - card.getBoundingClientRect().left;
+  });
+  expect(edge).toBeLessThanOrEqual(26);
 });
 
 test('readable cards keep rank "10" inside a 40px card at 320px without check overlap', async ({

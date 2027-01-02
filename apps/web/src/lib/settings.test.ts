@@ -19,6 +19,13 @@ import {
   themes,
 } from './settings.js';
 
+// A successful write drops the in-memory overrides a failed-write test leaves behind.
+afterEach(() => {
+  vi.restoreAllMocks();
+  saveTheme('warm-dark');
+  localStorage.clear();
+});
+
 describe('theme settings', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -46,9 +53,6 @@ describe('theme settings', () => {
       throw new Error('blocked');
     });
     expect(() => saveTheme('light')).not.toThrow();
-    vi.restoreAllMocks();
-    saveTheme('warm-dark');
-    localStorage.clear();
   });
 });
 
@@ -140,13 +144,6 @@ describe('accessibility and sound preferences', () => {
     expect(loadSoundEffects()).toBe(false);
     expect(loadReducedMotion()).toBe('reduce');
     expect(loadReadableCards()).toBe(true);
-
-    // Clear the in-memory overrides once storage works again.
-    vi.restoreAllMocks();
-    saveTurnAlerts(true);
-    saveSoundEffects(true);
-    saveReducedMotion('system');
-    saveReadableCards(false);
   });
 
   it('applies readable cards attribute on html', () => {

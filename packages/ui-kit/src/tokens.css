@@ -581,10 +581,13 @@ html[data-readable-cards='true'] .pg-card-corner {
   min-width: 18px;
 }
 html[data-readable-cards='true'] .pg-card-rank {
-  /* "10" must stay inside the 26px strip that overlapped table cards show. */
-  font-size: 1.1rem;
+  font-size: 1.5rem;
   line-height: 1;
   letter-spacing: -0.04em;
+}
+/* Only small cards overlap: "10" must stay inside the 26px strip a long table play shows. */
+html[data-readable-cards='true'] .pg-card-corner[data-size='sm'] .pg-card-rank {
+  font-size: 1.05rem;
 }
 html[data-readable-cards='true'] .pg-card-pip {
   width: 1.125rem;
