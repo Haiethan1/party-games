@@ -267,12 +267,13 @@ export function Challenge24Screen({
   const roundNumber = Math.min(view.round + 1, view.rounds);
 
   return (
+    // No ring: focused by script and not a Tab stop, so one would box the whole screen on load.
     <div
       ref={boardRef}
       tabIndex={-1}
       role="group"
       aria-label="Puzzle"
-      className="flex flex-col gap-3 sm:gap-3.5 lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-5 lg:gap-y-4 pg-animate-fade-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+      className="flex flex-col gap-3 sm:gap-3.5 lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-5 lg:gap-y-4 pg-animate-fade-in outline-none"
     >
       {/* Header & Round */}
       <div className="flex flex-wrap items-center justify-between gap-2 lg:col-span-2">
