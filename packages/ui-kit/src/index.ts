@@ -55,6 +55,7 @@ export {
   CloseIcon,
   CopyIcon,
   CrownIcon,
+  MessageCircleIcon,
   PoolTokensIcon,
   RefreshIcon,
   ShareIcon,
@@ -62,6 +63,8 @@ export {
   SparklesIcon,
   SpinnerIcon,
   TrophyIcon,
+  VolumeIcon,
+  VolumeMuteIcon,
   WifiOffIcon,
   type IconProps,
 } from './icons.js';

@@ -630,6 +630,28 @@ describe('StagingTray', () => {
     expect(onRemoveStage).toHaveBeenCalledWith(0);
   });
 
+  it('shows a hint in the compact empty tray', () => {
+    render(<StagingTray compactEmpty cards={[]} stateVersion={1} stagedAtVersion={null} />);
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Stage a pre-move from your hand');
+  });
+  it('renders a compact empty tray with its cancellation message only when opted in', () => {
+    const { rerender } = render(
+      <StagingTray
+        compactEmpty
+        cards={[]}
+        stateVersion={1}
+        stagedAtVersion={null}
+        statusMessage="Pre-move cancelled: missed a table update"
+      />,
+    );
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent(
+      'Pre-move cancelled: missed a table update',
+    );
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    rerender(<StagingTray cards={[]} stateVersion={1} stagedAtVersion={null} />);
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
   it('disables stage removal when the tray is disabled', () => {
     const cards = [makeCard('A', 'spades')];
     const onRemoveStage = vi.fn();
@@ -667,6 +689,7 @@ describe('StagingTray', () => {
 
     const tray = screen.getByTestId('staging-tray');
     expect(tray).toHaveAttribute('data-stale', 'false');
+    expect(tray.textContent).not.toMatch(/\bv\d+\b/i);
 
     const submitBtn = screen.getByRole('button', { name: 'Submit pre-move' });
     expect(submitBtn).toBeEnabled();
@@ -686,7 +709,8 @@ describe('StagingTray', () => {
     );
 
     expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
-    expect(screen.getByRole('status')).toHaveTextContent('v4 to v5');
+    expect(screen.getByRole('status')).toHaveTextContent(/table changed/i);
+    expect(screen.getByTestId('staging-tray').textContent).not.toMatch(/\bv\d+\b/i);
 
     const blockedSubmit = screen.getByRole('button', { name: 'Submit pre-move' });
     expect(blockedSubmit).toBeDisabled();

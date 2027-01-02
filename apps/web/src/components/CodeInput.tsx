@@ -95,7 +95,7 @@ export function CodeInput({ value, onChange, error, disabled = false }: CodeInpu
       <div
         role="group"
         aria-labelledby="room-code-label"
-        className="flex items-center justify-start gap-2.5 sm:gap-3"
+        className="flex w-full min-w-0 items-center justify-start gap-2 sm:gap-2.5"
       >
         {chars.map((ch, i) => (
           <input
@@ -118,7 +118,7 @@ export function CodeInput({ value, onChange, error, disabled = false }: CodeInpu
             onPaste={handlePaste}
             onFocus={(e) => e.currentTarget.select()}
             className={[
-              'h-12 w-12 sm:h-14 sm:w-14 rounded-[14px] border bg-(--pg-inset)',
+              'h-12 min-w-0 flex-1 max-w-12 sm:h-13 sm:max-w-13 rounded-[14px] border bg-(--pg-inset)',
               'text-center font-display text-2xl font-bold uppercase tracking-wider text-(--pg-text)',
               'transition-colors duration-150',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',

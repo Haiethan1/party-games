@@ -185,6 +185,7 @@ test('selected cards can be dragged between rows with touch at phone width', asy
       pile: [],
       earlierPlays: [],
       pointDeltas: null,
+      payments: [],
       over: false,
     };
     await host.routeWebSocket(/\/socket\.io\//, (socket) => {

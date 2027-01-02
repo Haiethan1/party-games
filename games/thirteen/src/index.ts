@@ -48,6 +48,7 @@ export {
   initThirteenFromHands,
   thirteen,
   type HistoryEntry,
+  type Payment,
   type PlayRecord,
   type ThirteenAction,
   type ThirteenState,

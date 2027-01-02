@@ -7,11 +7,9 @@ export interface PanelProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const PANEL_CLASSES: Record<PanelVariant, string> = {
-  default:
-    'bg-gradient-to-b from-(--pg-panel-top) to-(--pg-panel-bottom) border border-(--pg-overlay)/12 shadow-(--pg-shadow-panel)',
-  elevated:
-    'bg-gradient-to-b from-(--pg-panel-elevated-top) to-(--pg-panel-top) border border-(--pg-overlay)/16 shadow-(--pg-shadow-panel-elevated)',
-  inset: 'bg-(--pg-inset)/90 border border-(--pg-overlay)/10 shadow-(--pg-shadow-inset)',
+  default: 'bg-(--pg-surface-1) border border-(--pg-border) shadow-(--pg-shadow-panel)',
+  elevated: 'bg-(--pg-surface-1) border border-(--pg-border) shadow-(--pg-shadow-panel-elevated)',
+  inset: 'bg-(--pg-inset) border border-(--pg-border)',
 };
 
 /** Raised game-night surface container with rounded corners and soft shadows. */

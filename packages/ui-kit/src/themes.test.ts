@@ -76,6 +76,16 @@ describe('warm palettes', () => {
     const islandTokens = [...block![1]!.matchAll(/--pg-([\w-]+):/g)].map((match) => match[1]);
     expect(new Set(islandTokens)).toEqual(new Set(Object.keys(tokens('dark'))));
   });
+  it('declares each token once per theme block', () => {
+    for (const theme of ['dark', 'light', 'warm', 'warm-dark']) {
+      const block = css.match(
+        new RegExp(`\\[data-theme=['"]${theme}['"]\\][^{]*\\{([^}]+)`, 's'),
+      )![1]!;
+      const names = [...block.matchAll(/--pg-([\w-]+):/g)].map((match) => match[1]!);
+      const duplicates = names.filter((name, i) => names.indexOf(name) !== i);
+      expect(duplicates, theme).toEqual([]);
+    }
+  });
 });
 
 describe('theme contrast', () => {
