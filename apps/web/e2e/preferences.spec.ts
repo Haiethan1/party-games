@@ -86,8 +86,10 @@ test('readable cards keep rank "10" inside a 40px card at 320px without check ov
     document.documentElement.dataset.readableCards = 'true';
   });
 
-  const tenCard = page.locator('[data-rank="10"]').first();
-  await expect(tenCard).toBeVisible();
+  // The selected card in the interactive hand is the one that draws a check mark.
+  const tenCard = page.locator('[data-testid="card-hand-track"] button[data-rank="10"]').first();
+  await tenCard.click();
+  await expect(tenCard).toHaveAttribute('data-selected', 'true');
 
   const metrics = await tenCard.evaluate((el) => {
     const htmlEl = el as HTMLElement;
@@ -108,12 +110,11 @@ test('readable cards keep rank "10" inside a 40px card at 320px without check ov
   expect(metrics.rankRect).not.toBeNull();
   expect(metrics.rankRect!.left).toBeGreaterThanOrEqual(metrics.cardRect.left);
   expect(metrics.rankRect!.right).toBeLessThanOrEqual(metrics.cardRect.right);
-  if (metrics.checkRect) {
-    const overlaps =
-      metrics.rankRect!.left < metrics.checkRect.right &&
-      metrics.rankRect!.right > metrics.checkRect.left &&
-      metrics.rankRect!.top < metrics.checkRect.bottom &&
-      metrics.rankRect!.bottom > metrics.checkRect.top;
-    expect(overlaps).toBe(false);
-  }
+  expect(metrics.checkRect).not.toBeNull();
+  const overlaps =
+    metrics.rankRect!.left < metrics.checkRect!.right &&
+    metrics.rankRect!.right > metrics.checkRect!.left &&
+    metrics.rankRect!.top < metrics.checkRect!.bottom &&
+    metrics.rankRect!.bottom > metrics.checkRect!.top;
+  expect(overlaps).toBe(false);
 });

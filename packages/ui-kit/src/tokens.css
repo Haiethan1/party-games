@@ -581,7 +581,8 @@ html[data-readable-cards='true'] .pg-card-corner {
   min-width: 18px;
 }
 html[data-readable-cards='true'] .pg-card-rank {
-  font-size: 1.2rem;
+  /* "10" must stay inside the 26px strip that overlapped table cards show. */
+  font-size: 1.1rem;
   line-height: 1;
   letter-spacing: -0.04em;
 }

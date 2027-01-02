@@ -23,7 +23,8 @@ function readSettings(): Record<string, unknown> {
 
 function saveSetting(field: string, value: unknown): void {
   const next = { ...readSettings(), [field]: value };
-  memorySettings = next;
+  // Only unsaved fields, so other stored keys keep being read from storage.
+  memorySettings = { ...memorySettings, [field]: value };
   try {
     localStorage.setItem(key, JSON.stringify(next));
     memorySettings = {};

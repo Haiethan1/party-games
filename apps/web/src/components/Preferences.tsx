@@ -147,11 +147,11 @@ export function Preferences() {
             closeDialog();
           }
         }}
-        className="m-auto w-[min(28rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[18px] border border-(--pg-border-strong) bg-(--pg-surface-1) p-4 sm:p-5 text-(--pg-text) shadow-(--pg-shadow-lg) backdrop:bg-(--pg-bg)/80"
+        className="m-auto w-[min(28rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[18px] border border-(--pg-border-strong) bg-(--pg-surface-1) p-0 text-(--pg-text) shadow-(--pg-shadow-lg) backdrop:bg-(--pg-bg)/80"
       >
         {/* Rendered only while open, so hidden text does not sit in every page. */}
         {open ? (
-          <>
+          <div className="p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-(--pg-border)">
               <h2 id={titleId} className="font-display text-lg font-bold text-(--pg-text)">
                 Preferences
@@ -234,7 +234,7 @@ export function Preferences() {
                   Sound
                 </h3>
                 <div className="flex min-h-[44px] items-center justify-between gap-3 px-1">
-                  <span className="text-sm text-(--pg-text)">Mute all sound</span>
+                  <span className="text-sm text-(--pg-text)">Mute sound</span>
                   <button
                     type="button"
                     aria-label="Mute sound"
@@ -287,7 +287,7 @@ export function Preferences() {
                 <div className="flex flex-col gap-2 text-xs text-(--pg-text-muted)">
                   <p className="font-semibold text-(--pg-text)">Challenge 24</p>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
-                    <dt className="font-mono text-(--pg-text)">+ − × ÷ ( )</dt>
+                    <dt className="font-mono text-(--pg-text)">+ - * / ( )</dt>
                     <dd>Add operator</dd>
                     <dt className="font-mono text-(--pg-text)">Backspace</dt>
                     <dd>Remove last entry</dd>
@@ -308,7 +308,7 @@ export function Preferences() {
                 </div>
               </section>
             </div>
-          </>
+          </div>
         ) : null}
       </dialog>
     </>
