@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { saveSeat } from '../lib/storage.js';
 import { HubPage } from './HubPage.js';
@@ -135,3 +135,100 @@ it('sends clientId when joining a room and shows removed error message', async (
   );
   expect(await screen.findByRole('alert')).toHaveTextContent('You were removed from this room');
 });
+
+it('puts joining friends before hosting and removes availability filler', () => {
+  renderHubPage();
+  const headings = screen
+    .getAllByRole('heading', { level: 2 })
+    .map((heading) => heading.textContent);
+  expect(headings.indexOf('Join friends')).toBeLessThan(headings.indexOf('Host a game'));
+  expect(screen.queryByText('Playable')).not.toBeInTheDocument();
+  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});
+
+it('opens the room when joining a full room by code', async () => {
+  emit.mockImplementation((_event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    ack({ ok: false, error: { code: 'room-full', message: 'full' } });
+  });
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<HubPage />} />
+        <Route path="/r/:code" element={<p>Room page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  fireEvent.change(screen.getByLabelText('Room code character 1'), { target: { value: 'ABCD' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+  expect(await screen.findByText('Room page')).toBeInTheDocument();
+});
+
+it.each([null, 'false'])(
+  'practice creates, adds bots in order and respects preference %s',
+  async (preference) => {
+    emit.mockReset();
+    if (preference !== null)
+      localStorage.setItem('party-games-thirteen-beginner-hints', preference);
+    emit.mockImplementation((event: string, _payload: unknown, ack: (result: unknown) => void) => {
+      ack(
+        event === 'room:create'
+          ? { ok: true, code: 'ABCD', playerId: 'p1', seatToken: 't' }
+          : { ok: true },
+      );
+    });
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<HubPage />} />
+          <Route path="/r/:code" element={<div>Room reached</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('game-card-thirteen'));
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.click(screen.getByLabelText(/Hard mode/));
+    fireEvent.change(screen.getByLabelText('Seconds per turn'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Practice with bots' }));
+    await screen.findByText('Room reached');
+    expect(emit.mock.calls.map((call) => call[0])).toEqual([
+      'room:create',
+      'room:addBot',
+      'room:addBot',
+      'room:addBot',
+      'room:start',
+    ]);
+    expect(emit.mock.calls[0]![1]).not.toHaveProperty('turnSeconds');
+    expect(emit.mock.calls.slice(1).map((call) => call[1])).toEqual([{}, {}, {}, {}]);
+    expect(localStorage.getItem('party-games-thirteen-beginner-hints')).toBe(preference ?? 'true');
+  },
+);
+
+it.each(['room:addBot', 'room:start'])(
+  'practice enters the lobby after %s fails',
+  async (failure) => {
+    emit.mockReset();
+    emit.mockImplementation((event: string, _payload: unknown, ack: (result: unknown) => void) => {
+      ack(
+        event === 'room:create'
+          ? { ok: true, code: 'ABCD', playerId: 'p1', seatToken: 't' }
+          : event === failure
+            ? { ok: false, error: { code: 'invalid', message: 'Failed' } }
+            : { ok: true },
+      );
+    });
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<HubPage />} />
+          <Route path="/r/:code" element={<div>Room reached</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('game-card-thirteen'));
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Practice with bots' }));
+    await screen.findByText('Room reached');
+    await waitFor(() => expect(emit.mock.calls.at(-1)?.[0]).toBe(failure));
+  },
+);

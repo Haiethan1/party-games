@@ -218,6 +218,7 @@ async function renderThirteenState(
         pile: s.pile ?? (s.lastPlay ? [s.lastPlay] : []),
         earlierPlays: s.earlierPlays ?? [],
         pointDeltas: null,
+        payments: [],
         over: false,
       };
 
@@ -408,6 +409,44 @@ test('passed hand header remains stable and fits when all cards are selected', a
   expect(after.height).toBeGreaterThanOrEqual(44);
   expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
+
+for (const width of [320, 390]) {
+  test(`shows the passed-player prompt without shifting controls at ${width}px`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width, height: 844 },
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    try {
+      const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const state = {
+        ...SCREEN_STATES[2]!,
+        currentTurn: 'p1',
+        playerNames: { p2: 'AlexandertheVeryLongPlay' },
+        lastPlay: play,
+        pile: [play],
+      };
+      const before = await renderThirteenState(page, state, true);
+      const after = await renderThirteenState(page, { ...state, passed: ['p1'] }, false);
+      await expect(page.getByTestId('pre-move-notice')).toBeEmpty();
+      const reason = page.getByTestId('play-disabled-reason');
+      await expect(reason).toHaveText(
+        'Your turn — play only 4 consecutive pairs (top breaker), or pass',
+      );
+      const dimensions = await reason.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
+      for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)
+        expect(after[key]).toBe(before[key]);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 for (const viewport of [
   { width: 360, height: 640 },
@@ -873,3 +912,51 @@ test('fits a long active play and trick-ending throw at 320px', async ({ page })
   });
   await assertCardsFit('thirteen-ending-throw', false);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`explains a cleared pile without shifting controls at ${viewport.width} with reduced motion`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    try {
+      const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const before = await renderThirteenState(
+        page,
+        {
+          ...SCREEN_STATES[2]!,
+          currentTurn: 'p3',
+          playerNames: { p2: 'AlexandertheVeryLongPlay' },
+          lastPlay: play,
+          pile: [play],
+        },
+        true,
+      );
+      const after = await renderThirteenState(
+        page,
+        {
+          ...SCREEN_STATES[2]!,
+          version: 4,
+          currentTurn: 'p2',
+          playerNames: { p2: 'AlexandertheVeryLongPlay' },
+          lastPlay: null,
+          pile: [],
+          earlierPlays: [play],
+        },
+        false,
+      );
+      await expect(page.locator('p[data-table-info]')).toHaveText(
+        'Pile cleared. AlexandertheVeryLongPlay leads next: everyone else passed on their single.',
+      );
+      await expect(page.locator('p[data-table-info]')).toBeVisible();
+      for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)
+        expect(after[key]).toBe(before[key]);
+      expect(after.docOverflowX).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+}

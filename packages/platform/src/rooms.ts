@@ -106,6 +106,15 @@ export interface LobbyPlayerInfo {
   score?: number;
 }
 
+export interface NextSeat {
+  name: string;
+  avatar?: Avatar | undefined;
+  connected: boolean;
+  isBot: boolean;
+  /** The current seat's id; absent for someone coming from the queue. */
+  id?: PlayerId;
+}
+
 export interface LobbyInfo {
   code: string;
   gameId: string;
@@ -123,6 +132,8 @@ export interface LobbyInfo {
   players: LobbyPlayerInfo[];
   waiting?: LobbyPlayerInfo[];
   queue?: { id: string; name: string; avatar?: Avatar | undefined }[];
+  /** Who Play again would seat, in order; only once a game is over. */
+  nextSeats?: NextSeat[];
   spectators?: string[];
 }
 
@@ -137,6 +148,13 @@ export interface CreateRoomResult {
 export interface JoinRoomResult {
   playerId: PlayerId;
   seatToken: string;
+}
+
+/** What someone holding the invite may learn before taking a seat or watching. */
+export interface RoomPeek {
+  gameId: string;
+  started: boolean;
+  full: boolean;
 }
 
 export interface ReconnectResult {
@@ -368,6 +386,12 @@ export class RoomManager {
     return room;
   }
 
+  /** Seats held for the next game; the queue counts too, except while admitting from it. */
+  private isFull(room: InternalRoom, admission = false): boolean {
+    const held = room.players.filter((p) => !p.left).length + room.waiting.length;
+    return held + (admission ? 0 : room.queue.length) >= room.plugin.maxPlayers;
+  }
+
   private addPlayerToRoom(
     room: InternalRoom,
     name: string,
@@ -386,7 +410,7 @@ export class RoomManager {
     ) {
       throw new RoomError('duplicate-name', `Name '${trimmed}' is already taken in this room`);
     }
-    if (occupied.length + (admission ? 0 : room.queue.length) >= room.plugin.maxPlayers) {
+    if (this.isFull(room, admission)) {
       throw new RoomError('room-full', `Room '${room.code}' is full`);
     }
 
@@ -588,6 +612,13 @@ export class RoomManager {
     return room;
   }
 
+  /** Read-only, behind the same checks as watching. */
+  peek(code: string, password?: string, source = 'local', clientId?: string): RoomPeek {
+    this.watch(code, password, source, clientId);
+    const room = this.getRoom(code);
+    return { gameId: room.gameId, started: room.started, full: this.isFull(room) };
+  }
+
   enqueue(watched: SpectatedRoom, name: string, clientId?: string, avatar?: unknown): string {
     if (avatar !== undefined && !isAvatar(avatar))
       throw new RoomError('invalid-payload', 'Invalid avatar');
@@ -699,6 +730,31 @@ export class RoomManager {
         (player) => player.id === playerId && player.seatToken === seatToken && !player.left,
       )
     );
+  }
+
+  /** Mirrors reopenLobby without changing the room: step-downs, leavers, waiters, then the queue. */
+  private nextSeats(room: InternalRoom): NextSeat[] {
+    const stepDowns = this.hasHumanAfterStepDown(room);
+    const table = [
+      ...room.players.filter((p) => !p.left && !(stepDowns && p.steppingDown)),
+      ...room.waiting,
+    ].map(({ id, name, avatar, connected, isBot }) => ({
+      id,
+      name,
+      ...(avatar ? { avatar } : {}),
+      connected,
+      isBot,
+    }));
+    const queued = room.queue
+      .filter((e) => e.clientId === undefined || !room.removedClientIds.has(e.clientId))
+      .slice(0, Math.max(0, room.plugin.maxPlayers - table.length))
+      .map(({ name, avatar }) => ({
+        name,
+        ...(avatar ? { avatar } : {}),
+        connected: true,
+        isBot: false,
+      }));
+    return [...table, ...queued];
   }
 
   private admitQueue(room: InternalRoom): void {
@@ -1374,6 +1430,7 @@ export class RoomManager {
             })),
           }
         : {}),
+      ...(room.started && room.settled ? { nextSeats: this.nextSeats(room) } : {}),
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,

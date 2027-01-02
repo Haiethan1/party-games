@@ -17,6 +17,10 @@ export interface ScoreboardProps extends HTMLAttributes<HTMLDivElement> {
   entries: readonly ScoreboardEntry[];
   title?: string;
   sortByScore?: boolean;
+  /** Optional header and screen-reader label for each entry's delta value. */
+  deltaLabel?: string;
+  /** Optional header and screen-reader label for each entry's total score. Defaults to "Points". */
+  scoreLabel?: string;
 }
 
 /** Scoreboard listing players with total points and +/- signed integer deltas. */
@@ -24,12 +28,15 @@ export function Scoreboard({
   entries,
   title = 'Scoreboard',
   sortByScore = true,
+  deltaLabel,
+  scoreLabel,
   className = '',
   ...props
 }: ScoreboardProps) {
   const ordered = sortByScore
     ? [...entries].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
     : [...entries];
+  const hasColumnLabels = deltaLabel !== undefined || scoreLabel !== undefined;
 
   return (
     <Panel
@@ -39,7 +46,14 @@ export function Scoreboard({
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-display text-lg font-semibold text-(--pg-text)">{title}</h2>
-        <span className="text-xs font-medium text-(--pg-text-muted)">Points</span>
+        {hasColumnLabels ? (
+          <div className="flex shrink-0 items-center gap-2 pr-2 text-right text-xs font-medium text-(--pg-text-muted) max-[389px]:hidden">
+            {deltaLabel ? <span className="min-w-[60px] text-center">{deltaLabel}</span> : null}
+            <span className="min-w-[64px]">{scoreLabel ?? 'Points'}</span>
+          </div>
+        ) : (
+          <span className="text-xs font-medium text-(--pg-text-muted)">Points</span>
+        )}
       </div>
 
       <ol className="flex flex-col divide-y divide-(--pg-border)">
@@ -60,6 +74,9 @@ export function Scoreboard({
               key={entry.id}
               className={[
                 'flex items-center justify-between gap-3 px-2 py-2.5',
+                hasColumnLabels
+                  ? 'max-[389px]:flex-col max-[389px]:items-stretch max-[389px]:gap-2'
+                  : '',
                 entry.isSelf ? 'bg-(--pg-primary-soft) -mx-2 px-4 rounded-[8px]' : '',
                 entry.connected === false ? 'opacity-65' : '',
               ]
@@ -95,21 +112,68 @@ export function Scoreboard({
                 ) : null}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div
+                className={[
+                  'flex shrink-0 items-center gap-2',
+                  hasColumnLabels ? 'max-[389px]:justify-end max-[389px]:gap-4' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
                 {hasDelta ? (
-                  <span
-                    className={[
-                      'inline-flex min-w-[36px] items-center justify-center rounded-[6px] px-1.5 py-0.5',
-                      'font-sans text-xs font-semibold tabular-nums',
-                      deltaClass,
-                    ].join(' ')}
-                  >
-                    {deltaText}
-                  </span>
+                  hasColumnLabels && deltaLabel ? (
+                    <span className="contents max-[389px]:flex max-[389px]:flex-col max-[389px]:items-center max-[389px]:gap-0.5">
+                      <span
+                        aria-hidden="true"
+                        className="hidden max-[389px]:inline text-[11px] font-medium leading-tight text-(--pg-text-muted)"
+                      >
+                        {deltaLabel}
+                      </span>
+                      <span
+                        className={[
+                          'inline-flex items-center justify-center rounded-[6px] px-1.5 py-0.5',
+                          'min-w-[60px]',
+                          'font-sans text-xs font-semibold tabular-nums',
+                          deltaClass,
+                        ].join(' ')}
+                      >
+                        <span className="sr-only">{deltaLabel}: </span>
+                        {deltaText}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className={[
+                        'inline-flex items-center justify-center rounded-[6px] px-1.5 py-0.5',
+                        'min-w-[36px]',
+                        'font-sans text-xs font-semibold tabular-nums',
+                        deltaClass,
+                      ].join(' ')}
+                    >
+                      {deltaText}
+                    </span>
+                  )
+                ) : hasColumnLabels && deltaLabel ? (
+                  <span className="min-w-[60px]" aria-hidden="true" />
                 ) : null}
-                <span className="min-w-[44px] text-right font-sans text-base font-bold text-(--pg-text) tabular-nums">
-                  {intScore}
-                </span>
+                {hasColumnLabels ? (
+                  <span className="contents max-[389px]:flex max-[389px]:flex-col max-[389px]:items-center max-[389px]:gap-0.5">
+                    <span
+                      aria-hidden="true"
+                      className="hidden max-[389px]:inline text-[11px] font-medium leading-tight text-(--pg-text-muted)"
+                    >
+                      {scoreLabel ?? 'Points'}
+                    </span>
+                    <span className="min-w-[64px] text-right max-[389px]:text-center font-sans text-base font-bold text-(--pg-text) tabular-nums">
+                      {scoreLabel ? <span className="sr-only">{scoreLabel}: </span> : null}
+                      {intScore}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="min-w-[44px] text-right font-sans text-base font-bold text-(--pg-text) tabular-nums">
+                    {intScore}
+                  </span>
+                )}
               </div>
             </li>
           );

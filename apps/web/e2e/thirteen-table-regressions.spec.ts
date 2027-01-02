@@ -184,6 +184,7 @@ test('768x1024 narrow-desktop keeps 12-card lastPlay within center without overl
         ],
         earlierPlays: [],
         pointDeltas: null,
+        payments: [],
         over: false,
       };
 
@@ -366,6 +367,7 @@ test('selecting a card and showing Clear (n) does not shift or expand the hand p
           pile: [],
           earlierPlays: [],
           pointDeltas: null,
+          payments: [],
           over: false,
         };
 

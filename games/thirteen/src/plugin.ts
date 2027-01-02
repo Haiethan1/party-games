@@ -66,6 +66,14 @@ export interface Transfer {
   readonly reason: 'breaker-on-2';
 }
 
+/** One movement of points in a finished hand; the list adds up to the hand's point deltas. */
+export interface Payment {
+  readonly from: PlayerId;
+  readonly to: PlayerId;
+  readonly amount: number;
+  readonly reason: 'instant-win' | 'place' | 'knockout' | 'twos' | 'chop';
+}
+
 export interface PlayRecord {
   readonly player: PlayerId;
   readonly cards: CardId[];
@@ -141,6 +149,8 @@ export interface ThirteenView {
   /** Every play and pass in order; empty until the game is over. */
   readonly history: HistoryEntry[];
   readonly pointDeltas: Record<PlayerId, number> | null;
+  /** How the deltas were counted; empty until the game is over. */
+  readonly payments: Payment[];
   readonly over: boolean;
 }
 
@@ -713,22 +723,17 @@ function timeoutActionForCurrentTurn(state: ThirteenState): ThirteenAction {
   return { type: 'play', cards: lowest.cards.map((c) => c.id) };
 }
 
-function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
+function paymentsFor(state: ThirteenState): Payment[] {
   if (!state.over) {
     throw new Error('Cannot settle before terminal state');
   }
 
-  const deltas: Record<PlayerId, number> = {};
-  for (const p of state.players) {
-    deltas[p] = 0;
-  }
-
-  const pay = (from: PlayerId, to: PlayerId, amount: number): void => {
+  const payments: Payment[] = [];
+  const pay = (from: PlayerId, to: PlayerId, amount: number, reason: Payment['reason']): void => {
     if (amount === 0 || from === to) {
       return;
     }
-    deltas[from] = (deltas[from] ?? 0) - amount;
-    deltas[to] = (deltas[to] ?? 0) + amount;
+    payments.push({ from, to, amount, reason });
   };
 
   // Instant win: every non-winner pays each winner. Winners paying each other would cancel out.
@@ -737,11 +742,11 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
     for (const winner of winners) {
       for (const p of state.players) {
         if (state.instantWins[p] === undefined) {
-          pay(p, winner, state.config.instantWinPerOpponent);
+          pay(p, winner, state.config.instantWinPerOpponent, 'instant-win');
         }
       }
     }
-    return deltas;
+    return payments;
   }
 
   const rankings = state.rankings ?? [...state.finishedOrder, ...state.knockedOut];
@@ -756,19 +761,20 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
   const koSet = new Set(state.knockedOut);
 
   if (koSet.size === 0) {
-    pay(fourth, first, state.config.basePayouts.fourthToFirst);
-    pay(third, second, state.config.basePayouts.thirdToSecond);
+    pay(fourth, first, state.config.basePayouts.fourthToFirst, 'place');
+    pay(third, second, state.config.basePayouts.thirdToSecond, 'place');
   } else {
     for (const koPlayer of state.knockedOut) {
       pay(
         koPlayer,
         first,
         state.config.basePayouts.fourthToFirst * state.config.knockoutMultiplier,
+        'knockout',
       );
     }
     // If only 1 player was knocked out, 2nd and 3rd played out normally.
     if (koSet.size === 1) {
-      pay(third, second, state.config.basePayouts.thirdToSecond);
+      pay(third, second, state.config.basePayouts.thirdToSecond, 'place');
     }
   }
 
@@ -776,7 +782,7 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
   const payHeldTwos = (from: PlayerId, to: PlayerId): void => {
     const cards = parseCards(state.hands[from] ?? []);
     if (cards) {
-      pay(from, to, calculateTwoPenalty(cards, state.config.penalties));
+      pay(from, to, calculateTwoPenalty(cards, state.config.penalties), 'twos');
     }
   };
   for (const p of state.knockedOut) {
@@ -791,9 +797,21 @@ function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
 
   // Fold running breaker-on-2 transfers into final settlement.
   for (const t of state.transfers) {
-    pay(t.from, t.to, t.amount);
+    pay(t.from, t.to, t.amount, 'chop');
   }
 
+  return payments;
+}
+
+function settleThirteenState(state: ThirteenState): Record<PlayerId, number> {
+  const deltas: Record<PlayerId, number> = {};
+  for (const p of state.players) {
+    deltas[p] = 0;
+  }
+  for (const { from, to, amount } of paymentsFor(state)) {
+    deltas[from] = (deltas[from] ?? 0) - amount;
+    deltas[to] = (deltas[to] ?? 0) + amount;
+  }
   return deltas;
 }
 
@@ -925,6 +943,7 @@ export const thirteen: GamePlugin<
           )
         : [],
       pointDeltas: state.over ? settleThirteenState(state) : null,
+      payments: state.over ? paymentsFor(state) : [],
       over: state.over,
     };
   },

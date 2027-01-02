@@ -316,7 +316,7 @@ export function LobbyView({
         </Panel>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
         <Panel className="flex flex-col gap-3">
           <h2 className="font-display text-lg font-semibold text-(--pg-text)">Settings</h2>
           {isHost && onUpdateSettings ? (

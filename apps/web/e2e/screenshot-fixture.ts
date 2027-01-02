@@ -30,6 +30,7 @@ const thirteen: ThirteenView = {
   pile: [{ player: 'p3', cards: ['4S'], comboKind: 'single', length: 1 }],
   earlierPlays: [],
   pointDeltas: null,
+  payments: [],
   over: false,
 };
 

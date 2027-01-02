@@ -17,3 +17,11 @@ export function setBeginnerHints(enabled: boolean): void {
     /* Storage may be unavailable. */
   }
 }
+
+export function enableBeginnerHintsIfUnset(): void {
+  try {
+    if (localStorage.getItem(KEY) === null) setBeginnerHints(true);
+  } catch {
+    // A previously set preference cannot be determined when storage is unavailable.
+  }
+}

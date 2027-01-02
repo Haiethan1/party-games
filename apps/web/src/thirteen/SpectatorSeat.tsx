@@ -57,7 +57,11 @@ export function SpectatorSeat({
           {playerMap.get(anchorId)?.name ?? anchorId}
         </span>{' '}
         · {cardsLabel(view.handCounts[anchorId] ?? 0)}
-        {view.passed.includes(anchorId) ? ' · Passed' : ''}
+        {view.currentTurn === anchorId
+          ? ' · Turn'
+          : view.passed.includes(anchorId)
+            ? ' · Passed'
+            : ''}
         {view.knockedOut.includes(anchorId) ? ' · Knocked out' : ''}
         {getPlayerRank(view, anchorId) !== undefined
           ? ` · Finished ${formatOrdinalRank(getPlayerRank(view, anchorId)!)}`
