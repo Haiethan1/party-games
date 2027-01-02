@@ -148,12 +148,12 @@ export function Challenge24Screen({
   const roundNumber = Math.min(view.round + 1, view.rounds);
 
   return (
-    <div className="flex flex-col gap-3.5 sm:gap-4 pg-animate-fade-in">
+    <div className="flex flex-col gap-3 sm:gap-3.5 pg-animate-fade-in">
       {/* Header & Round */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Badge variant="primary">Challenge 24</Badge>
-          <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
+          <Badge variant="default">Challenge 24</Badge>
+          <span className="font-sans text-xs font-medium tracking-wider text-(--pg-text-muted) tabular-nums">
             {room.code}
           </span>
         </div>
@@ -166,42 +166,43 @@ export function Challenge24Screen({
               data-testid="game24-turn-timer"
             />
           ) : null}
-          <Badge variant="accent" data-testid="round-indicator" className="tabular-nums">
+          <Badge variant="default" data-testid="round-indicator" className="tabular-nums">
             Round {roundNumber} / {view.rounds}
           </Badge>
         </div>
       </div>
 
-      <Pool points={view.pool} />
-
-      {/* Scoreboard */}
-      <div
-        className="flex flex-wrap items-center gap-2"
-        aria-label="Scoreboard"
-        data-testid="scoreboard"
-      >
-        {room.players.map((p) => (
-          <div key={p.id} className="relative flex flex-1 min-w-[140px]">
-            <ChatBubble playerId={p.id} />
-            <PlayerChip
-              name={p.name}
-              avatar={p.avatar}
-              isHost={p.id === room.host}
-              connected={p.connected}
-              isSelf={p.id === playerId}
-              score={view.wins[p.id] ?? 0}
-              scoreBump={bumpedPlayerId === p.id}
-              className="flex-1 min-w-[140px]"
-            />
-          </div>
-        ))}
+      {/* Pool & Scoreboard */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Pool points={view.pool} />
+        <div
+          className="flex basis-full flex-wrap items-center gap-2 min-w-0 sm:flex-1 sm:basis-0"
+          aria-label="Scoreboard"
+          data-testid="scoreboard"
+        >
+          {room.players.map((p) => (
+            <div key={p.id} className="relative flex flex-1 min-w-[132px]">
+              <ChatBubble playerId={p.id} />
+              <PlayerChip
+                name={p.name}
+                avatar={p.avatar}
+                isHost={p.id === room.host}
+                connected={p.connected}
+                isSelf={p.id === playerId}
+                score={view.wins[p.id] ?? 0}
+                scoreBump={bumpedPlayerId === p.id}
+                className="flex-1 min-w-[132px]"
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Main Board */}
-      <Panel variant="elevated" className="flex flex-col gap-4 p-3.5 sm:p-5">
-        <div className="flex items-center justify-between">
+      <Panel variant="elevated" className="flex flex-col gap-3.5 p-3.5 sm:p-5">
+        <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-lg sm:text-xl font-bold text-(--pg-text)">
-            Make <span className="text-(--pg-accent-text)">24</span>
+            Make <span className="tabular-nums">24</span>
           </h1>
           <span className="text-xs text-(--pg-text-muted)">Use each number once</span>
         </div>
@@ -218,7 +219,7 @@ export function Challenge24Screen({
             return spectating ? (
               <span
                 key={`${view.round}-${idx}`}
-                className="flex min-h-[60px] items-center justify-center rounded-[14px] border border-(--pg-overlay)/15 bg-(--pg-surface-2) text-2xl font-bold text-(--pg-text)"
+                className="flex min-h-[60px] items-center justify-center rounded-[14px] border border-(--pg-border) bg-(--pg-surface-2) font-sans text-2xl font-bold text-(--pg-text) tabular-nums"
               >
                 {num}
               </span>
@@ -250,13 +251,13 @@ export function Challenge24Screen({
                 data-testid="expression-bar"
                 aria-label="Expression"
                 className={[
-                  'flex min-h-[60px] items-center justify-center rounded-[16px] border px-3.5 py-3 text-center',
-                  'bg-(--pg-bg)/90 font-display text-2xl sm:text-3xl font-semibold tracking-wide break-all',
+                  'flex min-h-[56px] items-center justify-center rounded-[14px] border px-3.5 py-2.5 text-center',
+                  'bg-(--pg-bg)/80 font-sans text-2xl sm:text-3xl font-semibold tracking-wide tabular-nums break-all',
                   errorReason
                     ? 'border-(--pg-danger) text-(--pg-text) pg-animate-shake'
                     : builder.tokens.length > 0
-                      ? 'border-(--pg-primary)/55 text-(--pg-text)'
-                      : 'border-(--pg-overlay)/12 text-(--pg-text-muted)',
+                      ? 'border-(--pg-border-strong) text-(--pg-text)'
+                      : 'border-(--pg-border) text-(--pg-text-muted)',
                 ].join(' ')}
               >
                 {displayExpression ? (
@@ -291,7 +292,7 @@ export function Challenge24Screen({
                       setErrorReason(null);
                       dispatch({ type: 'tapOperator', op });
                     }}
-                    className="flex min-h-[48px] items-center justify-center rounded-[14px] border border-(--pg-overlay)/15 bg-(--pg-surface-2) font-display text-xl sm:text-2xl font-bold text-(--pg-text) shadow-sm transition-colors duration-150 hover:bg-(--pg-surface-3) hover:border-(--pg-primary)/60 active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) cursor-pointer select-none"
+                    className="flex min-h-[48px] items-center justify-center rounded-[14px] border border-(--pg-border) bg-(--pg-surface-2) font-sans text-xl sm:text-2xl font-semibold text-(--pg-text) transition-colors duration-150 hover:bg-(--pg-surface-3) hover:border-(--pg-border-strong) active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) cursor-pointer select-none"
                   >
                     {label}
                   </button>

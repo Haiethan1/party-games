@@ -60,12 +60,12 @@ export function StagingTray({
       data-testid="staging-tray"
       data-stale={stale ? 'true' : 'false'}
       className={[
-        'flex flex-col justify-between gap-2 rounded-[16px] border p-3 transition-colors duration-150',
+        'flex flex-col justify-between gap-2 rounded-[16px] p-3 transition-colors duration-150',
         stale
-          ? 'border-(--pg-danger)/60 bg-(--pg-danger)/10'
+          ? 'border border-(--pg-danger)/60 bg-(--pg-danger)/10'
           : hasCards
-            ? 'border-(--pg-primary)/55 bg-(--pg-seat-surface)'
-            : 'border-(--pg-overlay)/12 bg-(--pg-inset)/80',
+            ? 'border border-(--pg-border-strong) bg-(--pg-surface-1)'
+            : 'border border-transparent bg-(--pg-inset)/65',
         className,
       ]
         .filter(Boolean)
@@ -74,12 +74,9 @@ export function StagingTray({
     >
       <div className="flex h-[28px] flex-nowrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="truncate whitespace-nowrap font-display text-base font-semibold text-(--pg-text)">
+          <h3 className="truncate whitespace-nowrap font-sans text-sm font-semibold text-(--pg-text)">
             Staging tray
           </h3>
-          <span className="shrink-0 whitespace-nowrap text-xs font-medium text-(--pg-text-muted) tabular-nums">
-            Board v{stateVersion}
-          </span>
         </div>
 
         <div className="shrink-0">
@@ -88,13 +85,13 @@ export function StagingTray({
           ) : stale ? (
             <Badge variant="danger">Re-check</Badge>
           ) : (
-            <Badge variant="success">Staged v{stagedAtVersion ?? stateVersion}</Badge>
+            <Badge variant="success">Staged</Badge>
           )}
         </div>
       </div>
 
       {!hasCards ? (
-        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-(--pg-overlay)/15 px-3 text-center text-xs sm:text-sm text-(--pg-text-muted)">
+        <div className="flex h-[90px] items-center justify-center rounded-[12px] border border-dashed border-(--pg-border) px-3 text-center text-xs sm:text-sm text-(--pg-text-muted)">
           {emptyMessage}
         </div>
       ) : (
@@ -125,9 +122,9 @@ export function StagingTray({
                     aria-label={`Remove stage ${index + 1}`}
                     disabled={disabled}
                     onClick={() => onRemoveStage?.(index)}
-                    className="min-h-[44px] min-w-[44px] text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
                   >
-                    ×
+                    <CloseIcon size={16} />
                   </button>
                 </div>
               ))
@@ -141,8 +138,7 @@ export function StagingTray({
             role="status"
             className="line-clamp-3 text-xs font-medium leading-snug text-(--pg-danger-text)"
           >
-            Table updated from v{stagedAtVersion} to v{stateVersion}. Re-check your staged cards
-            before submitting.
+            Table changed. Re-check your staged cards before submitting.
           </p>
         ) : statusMessage ? (
           <p role="status" className="line-clamp-3 text-xs leading-snug text-(--pg-text-muted)">

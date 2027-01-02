@@ -3,6 +3,7 @@ import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
   Button,
+  CheckIcon,
   Hand,
   StagingTray,
   compareThirteenByRank,
@@ -130,12 +131,12 @@ export function PlayerHandPanel({
       <div
         data-hand-origin
         aria-current={isMyTurn && !selfInactive ? 'step' : undefined}
-        className={`flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5 ${isMyTurn && !selfInactive ? 'border-(--pg-accent) shadow-(--pg-shadow-accent-glow)' : 'border-(--pg-overlay)/12'}`}
+        className={`flex w-full min-w-0 flex-col gap-1.5 rounded-[16px] bg-(--pg-success-inset)/55 p-2 max-sm:px-0.5 ${isMyTurn && !selfInactive ? 'inset-ring-1 inset-ring-(--pg-accent) shadow-(--pg-shadow-accent-glow)' : ''}`}
       >
         <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
           <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
             <ChatBubble playerId={playerId} />
-            <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
+            <h2 className="font-sans text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text) tabular-nums">
               Your hand ({view.hand.length})
             </h2>
             {selfPassed ? (
@@ -162,9 +163,10 @@ export function PlayerHandPanel({
               aria-expanded={optionsOpen}
               aria-description={hintsEnabled ? 'Beginner hints on' : 'Beginner hints off'}
               onClick={() => setOptionsOpen((open) => !open)}
-              className="min-h-[44px] shrink-0 rounded-lg border border-(--pg-overlay)/30 px-2 text-xs text-(--pg-text)"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-(--pg-border) px-2 text-xs text-(--pg-text)"
             >
-              Options {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+              <span>Options</span>
+              {hintsEnabled ? <CheckIcon size={14} /> : null}
             </button>
           </div>
         </div>
@@ -179,9 +181,10 @@ export function PlayerHandPanel({
               setHintsEnabled(next);
               setBeginnerHints(next);
             }}
-            className={`min-h-[44px] rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+            className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-border) text-(--pg-text)'}`}
           >
-            Beginner hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+            <span>Beginner hints</span>
+            {hintsEnabled ? <CheckIcon size={14} /> : null}
           </button>
         </div>
         <Hand

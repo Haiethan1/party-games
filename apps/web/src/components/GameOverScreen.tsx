@@ -43,84 +43,96 @@ export function GameOverScreen({
         : 'Match complete';
 
   return (
-    <div className="flex flex-col gap-4 pg-animate-fade-in">
-      <Panel variant="elevated" className="flex flex-col items-center gap-3 text-center py-6">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-(--pg-accent)/15 border border-(--pg-accent)/40 text-(--pg-accent-text)">
-          <TrophyIcon size={28} />
-        </div>
-        <Badge variant="accent">Game Over</Badge>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
-          {headline}
-        </h1>
-        <p className="text-sm text-(--pg-text-muted)">
-          Completed {view.rounds} rounds in room {room.code}
-        </p>
-      </Panel>
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 pg-animate-fade-in">
+      <div className="lg:col-start-1 lg:row-start-1">
+        <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-(--pg-border) bg-(--pg-surface-2) text-(--pg-text)">
+            <TrophyIcon size={24} />
+          </div>
+          <Badge variant="default">Game Over</Badge>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
+            {headline}
+          </h1>
+          <p className="text-sm text-(--pg-text-muted) tabular-nums">
+            Completed {view.rounds} rounds in room {room.code}
+          </p>
+        </Panel>
+      </div>
 
-      <Panel className="flex flex-col gap-3">
-        <h2 className="font-display text-lg font-semibold text-(--pg-text)">Final Standings</h2>
-        <ol className="flex flex-col gap-2.5" data-testid="final-standings">
-          {standings.map((player, index) => (
-            <li
-              key={player.id}
-              className="flex items-center justify-between gap-3 rounded-[14px] bg-(--pg-inset)/80 border border-(--pg-overlay)/10 px-3 py-2.5"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span
-                  className={[
-                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold',
-                    index === 0
-                      ? 'bg-(--pg-accent) text-(--pg-on-accent)'
-                      : 'bg-(--pg-surface-2) text-(--pg-text)',
-                  ].join(' ')}
-                >
-                  #{index + 1}
-                </span>
-                <div className="relative min-w-0">
-                  <ChatBubble playerId={player.id} />
-                  <PlayerChip
-                    name={player.name}
-                    avatar={player.avatar}
-                    isHost={player.id === room.host}
-                    connected={player.connected}
-                    isSelf={player.id === playerId}
-                    className="border-transparent bg-transparent px-0 py-0"
-                  />
+      <div className="flex flex-col gap-4 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+        <Panel className="flex flex-col gap-3">
+          <h2 className="font-display text-lg font-semibold text-(--pg-text)">Final Standings</h2>
+          <ol className="flex flex-col divide-y divide-(--pg-border)" data-testid="final-standings">
+            {standings.map((player, index) => (
+              <li
+                key={player.id}
+                className={[
+                  'flex items-center justify-between gap-3 py-2.5',
+                  player.id === playerId ? 'rounded-[8px] bg-(--pg-primary-soft) -mx-2 px-2' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={[
+                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-sans text-xs font-semibold tabular-nums',
+                      index === 0
+                        ? 'bg-(--pg-surface-2) text-(--pg-text)'
+                        : 'text-(--pg-text-muted)',
+                    ].join(' ')}
+                  >
+                    #{index + 1}
+                  </span>
+                  <div className="relative min-w-0">
+                    <ChatBubble playerId={player.id} />
+                    <PlayerChip
+                      name={player.name}
+                      avatar={player.avatar}
+                      isHost={player.id === room.host}
+                      connected={player.connected}
+                      isSelf={player.id === playerId}
+                      className="border-transparent bg-transparent px-0 py-0"
+                    />
+                  </div>
                 </div>
-              </div>
-              <span className="font-display text-lg font-bold text-(--pg-accent-text) tabular-nums shrink-0">
-                {player.score} {player.score === 1 ? 'win' : 'wins'}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </Panel>
+                <span className="font-sans text-base font-bold text-(--pg-text) tabular-nums shrink-0">
+                  {player.score} {player.score === 1 ? 'win' : 'wins'}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
 
-      {room.players.some((player) => player.score !== undefined) ? (
-        <Scoreboard
-          title="Point stacks"
-          entries={room.players
-            .filter((player) => player.score !== undefined)
-            .map((player) => ({
-              id: player.id,
-              name: player.name,
-              avatar: player.avatar,
-              score: player.score!,
-              isSelf: player.id === playerId,
-              connected: player.connected,
-            }))}
-        />
-      ) : null}
+        {room.players.some((player) => player.score !== undefined) ? (
+          <Scoreboard
+            title="Point stacks"
+            entries={room.players
+              .filter((player) => player.score !== undefined)
+              .map((player) => ({
+                id: player.id,
+                name: player.name,
+                avatar: player.avatar,
+                score: player.score!,
+                isSelf: player.id === playerId,
+                connected: player.connected,
+              }))}
+          />
+        ) : null}
+      </div>
 
+      {/* After the results in the DOM, so phones read and tab through the rankings first. */}
       {!spectating && (
-        <GameOverActions
-          room={room}
-          playerId={playerId}
-          onPlayAgain={onPlayAgain}
-          playingAgain={playingAgain}
-          playAgainError={playAgainError}
-          onBackToHub={onBackToHub}
-        />
+        <div className="lg:col-start-1 lg:row-start-2">
+          <GameOverActions
+            room={room}
+            playerId={playerId}
+            onPlayAgain={onPlayAgain}
+            playingAgain={playingAgain}
+            playAgainError={playAgainError}
+            onBackToHub={onBackToHub}
+          />
+        </div>
       )}
     </div>
   );

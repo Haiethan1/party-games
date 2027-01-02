@@ -39,7 +39,7 @@ export function FullName({ name, className = '' }: { name: string; className?: s
       <span
         ref={root}
         className={[
-          'relative inline-block min-w-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2',
+          'relative inline-block min-w-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-(--pg-focus-ring)',
           className,
         ].join(' ')}
       >
@@ -71,7 +71,7 @@ export function FullName({ name, className = '' }: { name: string; className?: s
         ? createPortal(
             <div
               role="status"
-              className="pointer-events-none fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-sm break-all rounded-xl border border-(--pg-primary) bg-(--pg-surface-1) p-3 text-center text-(--pg-text) shadow-lg"
+              className="pointer-events-none fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-sm break-all rounded-xl border border-(--pg-border-strong) bg-(--pg-surface-1) p-3 text-center text-(--pg-text) shadow-lg"
             >
               {name}
             </div>,

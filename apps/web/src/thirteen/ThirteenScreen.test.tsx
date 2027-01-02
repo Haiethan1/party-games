@@ -624,6 +624,21 @@ describe('ThirteenScreen', () => {
     rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p2' })} />);
     expect(screen.getByTestId('thirteen-turn-indicator')).not.toHaveClass('pg-animate-score-bump');
   });
+
+  it('renders no player-facing version label', () => {
+    const { container } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={42}
+        onAction={vi.fn()}
+        view={makeView({ currentTurn: 'p1' })}
+      />,
+    );
+    expect(container.textContent).not.toContain('v42');
+    expect(screen.queryByText(/^v\d+$/i)).toBeNull();
+    expect(screen.getByTestId('thirteen-turn-indicator')).toHaveTextContent('Your turn');
+  });
   it('shows all four public seats without spectator actions', () => {
     render(
       <ThirteenScreen
