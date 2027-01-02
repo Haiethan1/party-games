@@ -38,7 +38,7 @@ import {
   setWatching,
 } from '../lib/storage.js';
 import { useWakeLock } from '../lib/useWakeLock.js';
-import { getGameForView } from '../games/registry.js';
+import { getGame, getGameForView } from '../games/registry.js';
 import type { GameAction, GameView, GameViewPayload } from '../games/types.js';
 import type { Cue } from '../games/types.js';
 import type { HandMotion } from '@party-games/thirteen';
@@ -101,6 +101,13 @@ export function RoomPage() {
   );
   const [joinName, setJoinName] = useState<string>(() => loadSeats()[0]?.name ?? '');
   const [connectError, setConnectError] = useState<string | null>(null);
+  const [peek, setPeek] = useState<{
+    code: string;
+    gameId: string;
+    started: boolean;
+    full: boolean;
+  } | null>(null);
+  const [peekError, setPeekError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
@@ -592,8 +599,39 @@ export function RoomPage() {
     socket.connect();
   };
 
+  useEffect(() => {
+    if (!needsJoinPrompt || roomState !== null || playerId !== null || spectating) return;
+    let current = true;
+    setPeek(null);
+    setPeekError(null);
+    void emitAck<{ gameId: string; started: boolean; full: boolean }>(socket, 'room:peek', {
+      code: roomCode,
+      password: window.location.hash.slice(1),
+      clientId: getClientId(),
+    }).then((ack) => {
+      if (!current) return;
+      if (ack.ok)
+        setPeek((current) => ({
+          code: roomCode,
+          gameId: ack.gameId,
+          started: ack.started,
+          full: ack.full || (current?.code === roomCode && current.full),
+        }));
+      else if (['wrong-password', 'not-found', 'removed'].includes(ack.error.code)) {
+        setPeekError(formatServerError(ack.error));
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [needsJoinPrompt, roomCode, socket, roomState, playerId, spectating]);
+
   const handleJoinSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (peek?.code === roomCode && peek.full) {
+      await handleWatch();
+      return;
+    }
     const trimmed = joinName.trim();
     if (trimmed.length < 1 || trimmed.length > MAX_NAME_LENGTH) {
       setJoinError(`Enter a name (1-${MAX_NAME_LENGTH} characters).`);
@@ -616,6 +654,14 @@ export function RoomPage() {
     setJoining(false);
 
     if (!ack.ok) {
+      if (ack.error.code === 'room-full') {
+        setPeek((current) => ({
+          code: roomCode,
+          gameId: current?.gameId ?? '',
+          started: current?.started ?? false,
+          full: true,
+        }));
+      }
       setJoinError(formatServerError(ack.error));
       return;
     }
@@ -924,7 +970,9 @@ export function RoomPage() {
   );
   useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
 
+  const isGameOver = Boolean(!isWaiting && roomState?.started && gameView?.view.over);
   const inRoom = roomState !== null && (playerId !== null || spectating);
+  const isLobby = inRoom && !spectating && !isWaiting && !roomState.started;
   const isThirteenActive = inRoom && isWideActive && roomState.gameId === 'thirteen';
 
   return (
@@ -940,7 +988,7 @@ export function RoomPage() {
           isThirteenActive
             ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
             : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-          isWideActive ? 'max-w-5xl' : 'max-w-xl',
+          isWideActive ? 'max-w-5xl' : isLobby || isGameOver ? 'max-w-xl lg:max-w-5xl' : 'max-w-xl',
         ].join(' ')}
       >
         <ToastViewport toasts={toasts} onDismiss={dismissToast} />
@@ -1062,20 +1110,36 @@ export function RoomPage() {
         ) : needsJoinPrompt && !inRoom ? (
           <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
             <div className="flex items-center justify-between gap-2">
-              <Badge variant="primary">Room {roomCode}</Badge>
+              <span className="font-display font-semibold text-(--pg-text) tabular-nums">
+                Room {roomCode}
+              </span>
               <Button variant="ghost" size="sm" onClick={() => void navigate('/')}>
                 Back to Hub
               </Button>
             </div>
             <div>
+              {peek?.code === roomCode && getGame(peek.gameId) ? (
+                <Badge variant="default">{getGame(peek.gameId)?.label}</Badge>
+              ) : null}
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
                 Join Room
               </h1>
               <p className="mt-1 text-sm text-(--pg-text-muted)">
-                Enter your name to grab a seat in room {roomCode}. For watching, a name is optional
-                and visible to players.
+                {peek?.code === roomCode && peek.full
+                  ? 'This room is full. Watchers can join the queue for a seat.'
+                  : peek?.code === roomCode && peek.started
+                    ? 'The game has started. Join room to join the next game.'
+                    : peek?.code === roomCode
+                      ? 'The room is ready to join.'
+                      : `Enter your name to grab a seat in room ${roomCode}.`}{' '}
+                For watching, a name is optional and visible to players.
               </p>
             </div>
+            {peekError ? (
+              <p role="alert" className="text-sm font-medium text-(--pg-danger-text)">
+                {peekError}
+              </p>
+            ) : null}
             <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
               <TextField
                 label="Your name"
@@ -1092,16 +1156,20 @@ export function RoomPage() {
                 }}
               />
               <AvatarPicker value={avatar} onChange={setAvatar} />
-              <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
-                Join room
-              </Button>
+              {!(peek?.code === roomCode && peek.full) ? (
+                <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
+                  Join room
+                </Button>
+              ) : null}
               <Button
-                type="button"
-                variant="secondary"
+                type={peek?.code === roomCode && peek.full ? 'submit' : 'button'}
+                variant={peek?.code === roomCode && peek.full ? 'primary' : 'secondary'}
                 size="lg"
                 fullWidth
                 disabled={joining}
-                onClick={() => void handleWatch()}
+                onClick={
+                  peek?.code === roomCode && peek.full ? undefined : () => void handleWatch()
+                }
               >
                 Watch
               </Button>
@@ -1111,17 +1179,19 @@ export function RoomPage() {
           spectating ? (
             <>
               <div className="flex items-center justify-between gap-2">
-                <Badge variant="primary">Spectating</Badge>
-                <Button variant="ghost" onClick={handleLeave}>
+                <Badge variant="default">Spectating</Badge>
+                <Button variant="ghost" size="sm" onClick={handleLeave}>
                   Leave
                 </Button>
               </div>
               {!roomState.started ? (
                 <Panel className="flex flex-col gap-3">
-                  <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
-                  <ul aria-label="Players">
+                  <h1 className="font-display text-xl font-bold text-(--pg-text)">
+                    Waiting for the next game
+                  </h1>
+                  <ul aria-label="Players" className="divide-y divide-(--pg-border) text-sm">
                     {roomState.players.map((p) => (
-                      <li key={p.id} className="[overflow-wrap:anywhere]">
+                      <li key={p.id} className="py-1.5 font-sans [overflow-wrap:anywhere]">
                         {p.avatar ? <span aria-hidden="true">{p.avatar} </span> : null}
                         {p.name}
                       </li>
@@ -1131,7 +1201,12 @@ export function RoomPage() {
               ) : gameView ? (
                 renderStartedGame(roomState, '', gameView)
               ) : (
-                <Panel>Loading match...</Panel>
+                <Panel className="flex items-center justify-center gap-3 py-10">
+                  <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
+                  <span className="text-sm font-medium text-(--pg-text-muted)">
+                    Loading match...
+                  </span>
+                </Panel>
               )}
             </>
           ) : !roomState.started ? (
@@ -1158,12 +1233,21 @@ export function RoomPage() {
             />
           ) : isWaiting ? (
             <Panel variant="elevated" className="flex flex-col gap-4">
-              <Badge variant="primary">Room {roomCode}</Badge>
-              <h1 className="font-display text-2xl font-bold text-(--pg-text)">
-                Waiting for the next game
-              </h1>
-              <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
-              <p className="text-sm text-(--pg-text) [overflow-wrap:anywhere]">
+              <div className="flex items-center justify-between gap-2">
+                <Badge variant="default" className="tabular-nums">
+                  Room {roomCode}
+                </Badge>
+                <Button variant="ghost" size="sm" onClick={handleLeave}>
+                  Leave
+                </Button>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h1 className="font-display text-2xl font-bold text-(--pg-text)">
+                  Waiting for the next game
+                </h1>
+                <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
+              </div>
+              <p className="border-t border-(--pg-border) pt-3 font-sans text-sm text-(--pg-text) [overflow-wrap:anywhere]">
                 Waiting:{' '}
                 {roomState.waiting?.map((p, i) => (
                   <Fragment key={p.id}>
@@ -1173,9 +1257,6 @@ export function RoomPage() {
                   </Fragment>
                 ))}
               </p>
-              <Button variant="ghost" onClick={handleLeave}>
-                Leave
-              </Button>
             </Panel>
           ) : gameView ? (
             renderStartedGame(roomState, playerId!, gameView)

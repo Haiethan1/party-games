@@ -1104,3 +1104,45 @@ describe('Thirteen instant win sound', () => {
     playCues.mockRestore();
   });
 });
+
+describe('invite preview', () => {
+  it.each([
+    [{ ok: true, gameId: 'thirteen', started: false, full: false }, /ready to join/i, true],
+    [{ ok: true, gameId: 'thirteen', started: true, full: false }, /next game/i, true],
+    [{ ok: true, gameId: 'thirteen', started: false, full: true }, /room is full/i, false],
+    [{ ok: false, error: { code: 'timeout', message: 'Timed out' } }, /enter your name/i, true],
+    [{ ok: false, error: { code: 'wrong-password', message: 'wrong' } }, /room is private/i, true],
+  ])('shows the appropriate prompt for %o', async (response, copy, canJoin) => {
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation(
+      (event: string, _payload: unknown, ack: (value: unknown) => void) => {
+        if (event === 'room:peek') ack(response);
+      },
+    );
+    renderRoomPage();
+    await act(async () => {});
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(Boolean(screen.queryByRole('button', { name: 'Join room' }))).toBe(canJoin);
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+    if (response.ok) expect(screen.getByText('13', { exact: true })).toBeInTheDocument();
+  });
+
+  it('switches to watching when a join finds the room full', async () => {
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation(
+      (event: string, _payload: unknown, ack: (value: unknown) => void) => {
+        if (event === 'room:peek')
+          ack({ ok: true, gameId: 'thirteen', started: false, full: false });
+        if (event === 'room:join')
+          ack({ ok: false, error: { code: 'room-full', message: 'full' } });
+      },
+    );
+    renderRoomPage();
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
+    expect(screen.getByText(/watchers can join the queue/i)).toBeInTheDocument();
+  });
+});

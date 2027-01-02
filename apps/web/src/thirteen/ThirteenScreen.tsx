@@ -518,7 +518,6 @@ export function ThirteenScreen({
     >
       <ThirteenHeader
         room={room}
-        version={version}
         view={view}
         playerMap={playerMap}
         turnDeadline={turnDeadline}
@@ -552,8 +551,7 @@ export function ThirteenScreen({
             tableRef={tableRef}
             playRef={playRef}
             view={view}
-            isMyTurn={isMyTurn}
-            currentTurnName={currentTurnName}
+            selfId={spectating ? null : playerId}
             lastPlayPlayerName={lastPlayPlayerName}
             lastPlayCards={lastPlayCards}
             lastPlayKey={lastPlayKey}
@@ -563,6 +561,7 @@ export function ThirteenScreen({
             selfRank={selfRank}
             latestTransfer={latestTransfer}
             playerMap={playerMap}
+            currentTurnName={currentTurnName}
             canNudge={canNudge}
             nudgePending={nudgePending}
             nudged={nudged}
@@ -581,6 +580,7 @@ export function ThirteenScreen({
             <PlayerHandPanel
               selfInactive={selfInactive}
               playerId={playerId}
+              lastPlayPlayerName={lastPlayPlayerName}
               view={view}
               selfPassed={selfPassed}
               selfKnockedOut={selfKnockedOut}

@@ -32,16 +32,18 @@ export function SpectatorSeat({
         .filter(Boolean)
         .join(', ')}
       aria-current={view.currentTurn === anchorId ? 'step' : undefined}
-      className="flex flex-col items-center gap-1 p-2 text-sm text-(--pg-on-primary)"
+      className="flex flex-col items-center gap-1 p-2 font-sans text-sm text-(--pg-text)"
     >
       <span
         className={[
-          'rounded-full border px-2.5 py-1',
-          view.currentTurn === anchorId ? 'bg-(--pg-accent)/20 text-(--pg-accent-text-pale)' : '',
+          'rounded-full border px-2.5 py-1 text-xs sm:text-sm font-semibold tabular-nums',
+          view.currentTurn === anchorId
+            ? 'bg-(--pg-accent)/20 text-(--pg-accent-text-pale)'
+            : 'bg-(--pg-success-inset)/70 text-(--pg-text)',
           playerMap.get(anchorId)?.connected !== false
             ? view.currentTurn === anchorId
               ? 'border-(--pg-accent)'
-              : 'border-transparent'
+              : 'border-(--pg-overlay)/15'
             : '',
           playerMap.get(anchorId)?.connected === false
             ? 'border-dashed border-(--pg-overlay)/30 opacity-55'
@@ -55,7 +57,11 @@ export function SpectatorSeat({
           {playerMap.get(anchorId)?.name ?? anchorId}
         </span>{' '}
         · {cardsLabel(view.handCounts[anchorId] ?? 0)}
-        {view.passed.includes(anchorId) ? ' · Passed' : ''}
+        {view.currentTurn === anchorId
+          ? ' · Turn'
+          : view.passed.includes(anchorId)
+            ? ' · Passed'
+            : ''}
         {view.knockedOut.includes(anchorId) ? ' · Knocked out' : ''}
         {getPlayerRank(view, anchorId) !== undefined
           ? ` · Finished ${formatOrdinalRank(getPlayerRank(view, anchorId)!)}`

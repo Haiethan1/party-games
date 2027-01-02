@@ -50,7 +50,9 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
     <span className={`relative flex h-full w-full flex-col justify-between ${colorClass}`}>
       {/* Top-left corner index identifies each card in the hand's rows. */}
       <span className="flex w-[18px] flex-col items-center leading-none">
-        <span className={`font-display font-bold tracking-tight ${spec.rank}`}>{card.rank}</span>
+        <span className={`font-sans font-bold tracking-tight tabular-nums ${spec.rank}`}>
+          {card.rank}
+        </span>
         <SuitIcon suit={card.suit} size={spec.pipCorner} className="mt-0.5 shrink-0" />
       </span>
 
@@ -68,7 +70,9 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
           aria-hidden="true"
           className="ml-auto flex w-[18px] rotate-180 flex-col items-center leading-none"
         >
-          <span className={`font-display font-bold tracking-tight ${spec.rank}`}>{card.rank}</span>
+          <span className={`font-sans font-bold tracking-tight tabular-nums ${spec.rank}`}>
+            {card.rank}
+          </span>
           <SuitIcon suit={card.suit} size={spec.pipCorner} className="mt-0.5 shrink-0" />
         </span>
       ) : null}
@@ -141,7 +145,7 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
       ? 'border border-[#ffcf4a]/35 bg-[#1e1848] bg-gradient-to-br from-[#342a73] to-[#1e1848] shadow-[0_6px_14px_rgba(5,7,15,0.5)]'
       : 'border border-[#d5daeb] bg-[#ffffff] bg-gradient-to-b from-[#ffffff] to-[#eef1f9] shadow-[0_6px_16px_rgba(5,7,15,0.45)]',
     selected
-      ? '-translate-y-2.5 ring-2 ring-[#ffcf4a] border-[#ffcf4a] shadow-[0_12px_26px_rgba(255,207,74,0.28)]'
+      ? '-translate-y-2.5 ring-2 ring-[#ffcf4a] border-[#ffcf4a] shadow-[0_10px_20px_rgba(5,7,15,0.28)]'
       : '',
     disabled ? 'opacity-45 grayscale-[30%] cursor-not-allowed' : '',
     className,

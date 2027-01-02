@@ -3,6 +3,7 @@ import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
   Button,
+  CheckIcon,
   Hand,
   StagingTray,
   compareThirteenByRank,
@@ -12,7 +13,12 @@ import {
   type PlayingCard,
 } from '@party-games/ui-kit';
 import { ChatBubble } from '../components/Chat.js';
-import { formatComboName, type PlayEvaluation, type PassEvaluation } from './logic.js';
+import {
+  beginnerHint,
+  formatComboName,
+  type PlayEvaluation,
+  type PassEvaluation,
+} from './logic.js';
 import { setBeginnerHints } from './hints.js';
 import type { StagingState } from './staging.js';
 
@@ -24,6 +30,7 @@ const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
 export function PlayerHandPanel({
   selfInactive,
   playerId,
+  lastPlayPlayerName,
   view,
   selfPassed,
   selfKnockedOut,
@@ -54,6 +61,7 @@ export function PlayerHandPanel({
 }: {
   selfInactive: boolean;
   playerId: string;
+  lastPlayPlayerName: string | null;
   view: ThirteenView;
   selfPassed: boolean;
   selfKnockedOut: boolean;
@@ -83,6 +91,36 @@ export function PlayerHandPanel({
   cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const hint = beginnerHint(
+    view,
+    playerId,
+    selectedIds,
+    hintsEnabled,
+    Boolean(hints?.recommendPass),
+  );
+  const basePrompt =
+    isMyTurn && selfPassed
+      ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
+      : isMyTurn && view.lastPlay
+        ? `Your turn — beat ${lastPlayPlayerName ?? view.lastPlay.player}'s ${formatComboName(view.lastPlay.comboKind, view.lastPlay.length).toLowerCase()}, or pass`
+        : isMyTurn && view.isFirstPlayOfGame
+          ? 'Your turn — lead any combo with the 3 of spades'
+          : isMyTurn
+            ? 'Your turn — lead any combo'
+            : selfPassed
+              ? 'You passed'
+              : 'Wait for your turn';
+  const prompt = selfInactive
+    ? ''
+    : hints?.recommendPass
+      ? (hint ?? 'Nothing in your hand can play, so pass')
+      : isMyTurn && selectedIds.length > 0 && !playEval.canPlay
+        ? playEval.disabledReason
+        : isMyTurn && playEval.canPlay
+          ? 'Ready to play'
+          : hint
+            ? `${basePrompt}. ${hint}`
+            : basePrompt;
   return (
     <div
       className={[
@@ -92,12 +130,13 @@ export function PlayerHandPanel({
     >
       <div
         data-hand-origin
-        className="flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border border-(--pg-overlay)/12 bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5"
+        aria-current={isMyTurn && !selfInactive ? 'step' : undefined}
+        className={`flex w-full min-w-0 flex-col gap-1.5 rounded-[16px] bg-(--pg-success-inset)/55 p-2 max-sm:px-0.5 ${isMyTurn && !selfInactive ? 'inset-ring-1 inset-ring-(--pg-accent) shadow-(--pg-shadow-accent-glow)' : ''}`}
       >
         <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
           <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
             <ChatBubble playerId={playerId} />
-            <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
+            <h2 className="font-sans text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text) tabular-nums">
               Your hand ({view.hand.length})
             </h2>
             {selfPassed ? (
@@ -124,9 +163,10 @@ export function PlayerHandPanel({
               aria-expanded={optionsOpen}
               aria-description={hintsEnabled ? 'Beginner hints on' : 'Beginner hints off'}
               onClick={() => setOptionsOpen((open) => !open)}
-              className="min-h-[44px] shrink-0 rounded-lg border border-(--pg-overlay)/30 px-2 text-xs text-(--pg-text)"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-(--pg-border) px-2 text-xs text-(--pg-text)"
             >
-              Options {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+              <span>Options</span>
+              {hintsEnabled ? <CheckIcon size={14} /> : null}
             </button>
           </div>
         </div>
@@ -141,9 +181,10 @@ export function PlayerHandPanel({
               setHintsEnabled(next);
               setBeginnerHints(next);
             }}
-            className={`min-h-[44px] rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+            className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-border) text-(--pg-text)'}`}
           >
-            Beginner hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+            <span>Beginner hints</span>
+            {hintsEnabled ? <CheckIcon size={14} /> : null}
           </button>
         </div>
         <Hand
@@ -228,24 +269,17 @@ export function PlayerHandPanel({
               <p
                 role="status"
                 data-testid="pre-move-notice"
-                className="line-clamp-2 text-xs leading-tight text-(--pg-accent-text-warm)"
+                className={`${isMyTurn && !selfInactive ? 'line-clamp-1' : 'line-clamp-2'} text-xs leading-tight text-(--pg-accent-text-warm)`}
               >
                 {notice}
               </p>
-              {notice ? null : hints?.recommendPass ||
-                (!playEval.canPlay && playEval.disabledReason) ? (
+              {(!notice || (isMyTurn && !selfInactive)) && (
                 <p
                   data-testid="play-disabled-reason"
-                  className="line-clamp-2 text-xs leading-tight text-(--pg-success-text-pale)/90"
+                  className={`break-words text-xs leading-tight ${isMyTurn && notice ? 'line-clamp-1' : 'line-clamp-2'} ${isMyTurn && !selfInactive ? 'font-semibold text-(--pg-accent-text-warm)' : 'text-(--pg-success-text-pale)/90'}`}
                 >
-                  {hints?.recommendPass
-                    ? 'Nothing in your hand can play, so pass'
-                    : playEval.disabledReason}
+                  {prompt}
                 </p>
-              ) : (
-                <span className="truncate text-xs font-medium text-(--pg-success-text)">
-                  {playEval.canPlay ? 'Ready to play' : ''}
-                </span>
               )}
             </div>
 

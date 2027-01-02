@@ -19,10 +19,7 @@ html {
   background-color: var(--pg-bg);
   /* On html so the canvas paints it edge to edge, not only to the content height. */
   min-height: 100dvh;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(124, 92, 255, 0.2), transparent 65%),
-    radial-gradient(circle at 85% 90%, rgba(255, 207, 74, 0.08), transparent 45%);
-  background-attachment: fixed;
+  background-image: none;
 }
 
 body {
@@ -34,19 +31,12 @@ body {
 html[data-theme='light'],
 html[data-theme='warm'] {
   color-scheme: only light;
-  background-image: radial-gradient(
-    ellipse 80% 50% at 50% -10%,
-    rgba(124, 92, 255, 0.1),
-    transparent 65%
-  );
+  background-image: none;
 }
 
 html[data-theme='warm-dark'] {
-  background-image: radial-gradient(
-    ellipse 80% 50% at 50% -10%,
-    rgba(255, 180, 80, 0.12),
-    transparent 65%
-  );
+  color-scheme: dark;
+  background-image: none;
 }
 
 .pg-effect {
