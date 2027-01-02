@@ -1093,6 +1093,8 @@ describe('Socket.IO room server', () => {
           ? { type: 'play', cards: plays[0]!.cards.map((c) => c.id) }
           : { type: 'pass' };
 
+      // The clock is frozen: without this a long game uses up the socket's action bucket.
+      nowMs += 1_000;
       const actAck = await emitAck<{ ok: true; version: number }>(alice, 'game:action', {
         action,
         expectedVersion: latest.version,

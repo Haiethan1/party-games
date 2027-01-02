@@ -214,8 +214,7 @@ describe('chooseBotAction', () => {
   });
 
   it('hard preserves a combo instead of breaking it when following', () => {
-    // Hand holds a clean run 5-6-7-8 and no single higher than 4 other than cards in the run.
-    // Normal breaks the run by playing 6D over 4S; Hard should pass to keep the 4-card run intact.
+    // 5-6-7-8-9 plus KD: only KD beats the 4 without breaking the run.
     const view = makeView({
       hand: ['5S', '6D', '7C', '8H', '9S', 'KD'],
       handCounts: { p1: 6, p2: 7, p3: 6, p4: 8 },
@@ -230,13 +229,8 @@ describe('chooseBotAction', () => {
       { type: 'play', cards: ['KD'] },
       { type: 'pass' },
     ];
-    // Playing KD leaves the 5-card run intact (2 combos -> 1 combo), whereas playing 5S breaks the run
     const chosen = chooseBotAction(view, legalActions, () => 0, 'hard');
-    expect(chosen).not.toEqual({ type: 'play', cards: ['5S'] });
-    expect(chosen).not.toEqual({ type: 'play', cards: ['6D'] });
-    expect(chosen).not.toEqual({ type: 'play', cards: ['7C'] });
-    expect(chosen).not.toEqual({ type: 'play', cards: ['8H'] });
-    expect(chosen).not.toEqual({ type: 'play', cards: ['9S'] });
+    expect(chosen).toEqual({ type: 'play', cards: ['KD'] });
   });
 
   it('hard plans its exit where normal leaves an extra turn', () => {
@@ -270,20 +264,22 @@ describe('chooseBotAction', () => {
     expect(chosen).toEqual({ type: 'play', cards: ['AD'] });
   });
 
-  it('hard avoids passing when it has not played yet and an opponent is close to winning', () => {
-    const view = makeView({
-      hand: ['5S', '6D', '7C', '8H', '9S', 'KD'],
-      handCounts: { p1: 6, p2: 2, p3: 5, p4: 7 },
-      lastPlay: { player: 'p2', cards: ['4S'], comboKind: 'single', length: 1 },
-      hasPlayed: { p1: false, p2: true, p3: true, p4: true },
-    });
-    const legalActions: ThirteenAction[] = [
-      { type: 'play', cards: ['5S'] },
-      { type: 'play', cards: ['6D'] },
-      { type: 'pass' },
-    ];
-    const chosen = chooseBotAction(view, legalActions, () => 0, 'hard');
-    expect(chosen.type).toBe('play');
+  it('hard splits a pair to avoid a knock-out only while it has not played', () => {
+    const legalActions: ThirteenAction[] = [{ type: 'play', cards: ['5S'] }, { type: 'pass' }];
+    const choose = (played: boolean) =>
+      chooseBotAction(
+        makeView({
+          hand: ['5S', '5C', 'KD', 'KH'],
+          handCounts: { p1: 4, p2: 7, p3: 6, p4: 4 },
+          lastPlay: { player: 'p2', cards: ['4S'], comboKind: 'single', length: 1 },
+          hasPlayed: { p1: played, p2: true, p3: true, p4: true },
+        }),
+        legalActions,
+        () => 0,
+        'hard',
+      );
+    expect(choose(true)).toEqual({ type: 'pass' });
+    expect(choose(false)).toEqual({ type: 'play', cards: ['5S'] });
   });
 
   it('changing opponents hidden hands does not change bot choice for any difficulty', () => {

@@ -90,6 +90,6 @@ All settlements are integer point deltas summing to `0` (`settle(state)`).
 ## Bot Players
 
 - **Lobby setup:** The host can add or remove bots (`Bot 1`..) in the lobby before starting (up to 4 total seats). Bots count toward the 4-player start requirement, have no seat token (cannot reconnect), and are excluded from connected-human counts.
-- **Hidden-info isolation:** `thirteen.bot(view, legalActions, rng)` calls `chooseBotAction(...)` using only that bot's own `ThirteenView` and legal actions—never raw game state or other players' hands.
+- **Hidden-info isolation:** `thirteen.bot(view, legalActions, rng, difficulty?)` calls `chooseBotAction(...)` using only that bot's own `ThirteenView` and legal actions—never raw game state or other players' hands.
 - **Turn execution:** The server schedules bot moves on an ~900 ms delay and submits them through the normal versioned `RoomManager.submit` pipeline.
 - **Ledger exclusion:** Rooms with bots report `manager.hasBots(code) === true` so future points-ledger hooks skip bot matches.

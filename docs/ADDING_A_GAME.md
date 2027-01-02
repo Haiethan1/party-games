@@ -36,7 +36,7 @@ Implement `GamePlugin<State, Action, View, Config>` from `@party-games/game-kit`
   - `validateConfig?(config)`: validates room config at `room:create` (throw on bad keys/values; omitting it rejects any config).
   - `turnTimeout?: true`: opts into server turn timers via `system/timeout`.
   - `winnerOf?(state)`: returns winner id to carry over as `config.leader` on Play Again.
-  - `bot?(view, legalActions, rng)`: picks a bot action using only the bot's own `view` and `legalActions`.
+  - `bot?(view, legalActions, rng, difficulty?)`: picks a bot action using only the bot's own `view` and `legalActions`; `difficulty` is `easy`, `normal` (the default) or `hard`.
 
 ## 2. Rules invariants (`REVIEW.md` & `AGENTS.md`)
 
