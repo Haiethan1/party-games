@@ -1563,7 +1563,7 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
     ).toBeInTheDocument();
   });
 
-  it('runs attemptReconnect on not-in-room action ack instead of telling the player to refresh', async () => {
+  it('settles a not-in-room action ack as an explicit rejection and runs attemptReconnect', async () => {
     let reconnectCalls = 0;
     let reconnectAck: ((res: unknown) => void) | undefined;
     await mountConfirmedC24((event, _payload, ack) => {
@@ -1582,6 +1582,9 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
 
     expect(reconnectCalls).toBe(1);
     expect(screen.queryByText(/refresh the page/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('answer-error')).toHaveTextContent(
+      'Your move was not accepted. Wait until you are back in your seat, then try again.',
+    );
 
     act(() => {
       mockSocket.trigger('room:state', c24Room(true, 1));
@@ -1591,8 +1594,8 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
       reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
     });
     expect(
-      screen.getAllByText('Your move did not go through. You can try again.').length,
-    ).toBeGreaterThanOrEqual(1);
+      screen.queryByText('Your move did not go through. You can try again.'),
+    ).not.toBeInTheDocument();
   });
 
   it('says return to the seat is no longer possible on invalid-token', async () => {
@@ -1677,7 +1680,7 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
   });
 
   it('settles an unresolved in-flight action when attemptReconnect finds no stored seat', async () => {
-    // Outcome A: no disconnect -> server binding still valid, stay in room and re-confirm.
+    // Outcome A: no disconnect, seated player with no stored seat -> emits room:leave and redirects home.
     await mountConfirmedC24();
 
     buildC24Expression();
@@ -1690,15 +1693,16 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
     expect(screen.getByText('Checking your move...')).toBeInTheDocument();
 
     // Lose the stored seat before the next reconnect attempt runs (without disconnecting).
+    mockSocket.emit.mockClear();
     window.localStorage.clear();
     await act(async () => {
       mockSocket.trigger('connect');
     });
 
     expect(screen.queryByText('Checking your move...')).not.toBeInTheDocument();
-    expect(screen.getByTestId('answer-error')).toHaveTextContent(/no longer seated in this room/i);
-    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
-    expect(screen.queryByText('Hub page')).not.toBeInTheDocument();
+    expect(mockSocket.emit).toHaveBeenCalledWith('room:leave', {}, expect.any(Function));
+    expect(screen.getByText('Hub page')).toBeInTheDocument();
+    expect(screen.getByTestId('notice')).toHaveTextContent(/no longer return to your seat/i);
 
     // Outcome B: after a disconnect -> clear room state and redirect home with lost-seat notice.
     cleanup();
@@ -1715,6 +1719,68 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
 
     expect(screen.getByText('Hub page')).toBeInTheDocument();
     expect(screen.getByTestId('notice')).toHaveTextContent(/no longer return to your seat/i);
+  });
+
+  it('does not toast "Your move went through." when a not-in-room ack is followed by a success-looking resync view', async () => {
+    let reconnectAck: ((res: unknown) => void) | undefined;
+    await mountConfirmedC24((event, _payload, ack) => {
+      if (event === 'game:action' && ack) {
+        ack({ ok: false, error: { code: 'not-in-room', message: 'Not in room' } });
+      }
+      if (event === 'room:reconnect') {
+        reconnectAck = ack;
+      }
+    });
+
+    buildC24Expression();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await act(async () => {});
+
+    act(() => {
+      mockSocket.trigger('room:state', c24Room(true, 2));
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: c24View({ round: 1, hand: [2, 3, 4, 6], wins: { p1: 1, p2: 0 } }),
+      });
+    });
+    await act(async () => {
+      reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
+    });
+
+    expect(screen.queryByText('Your move went through.')).not.toBeInTheDocument();
+  });
+
+  it('reports table moved on when a Challenge 24 resync has a new hand even at the same version', async () => {
+    let reconnectAck: ((res: unknown) => void) | undefined;
+    await mountConfirmedC24((event, _p, ack) => {
+      if (event === 'room:reconnect') reconnectAck = ack;
+    });
+
+    buildC24Expression();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    mockSocket.connected = true;
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    // Same version (1), but hand now differs from the base view (new game).
+    act(() => {
+      mockSocket.trigger('room:state', c24Room(true, 1));
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: c24View({ hand: [5, 6, 7, 8] }),
+      });
+    });
+    await act(async () => {
+      reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
+    });
+
+    expect(
+      screen.getAllByText('The table has moved on - check it before trying again.').length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it('reports table moved on when a Thirteen resync has a new deal even at the same version', async () => {

@@ -464,7 +464,7 @@ for (const vp of VIEWPORTS) {
       await assertNoHorizontalOverflow(page);
     });
 
-    test('Challenge 24 expiry (Skip the wait): disconnected player lands in lobby with seat kept', async ({
+    test('Challenge 24 timed grace expiry: disconnected player lands in lobby with seat kept', async ({
       browser,
     }) => {
       const hostCtx = await browser.newContext({
@@ -477,13 +477,14 @@ for (const vp of VIEWPORTS) {
       const guestPage = await guestCtx.newPage();
 
       let blockGuest = false;
+      const blockedWs: WebSocketRoute[] = [];
       const guest: {
         ws: WebSocketRoute | null;
         server: ReturnType<WebSocketRoute['connectToServer']> | null;
       } = { ws: null, server: null };
       await guestPage.routeWebSocket(/\/socket\.io\//, (ws) => {
         if (blockGuest) {
-          void ws.close();
+          blockedWs.push(ws);
           return;
         }
         const server = ws.connectToServer();
@@ -509,20 +510,24 @@ for (const vp of VIEWPORTS) {
         await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
         await expect(guestPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
 
-        // Drop Bob's socket deterministically and block immediate reconnect until Skip the wait.
+        // Drop Bob's socket deterministically and block immediate reconnect until grace expires.
         blockGuest = true;
         await guest.server?.close();
         await guest.ws?.close();
         await expect(guestPage.getByText('Reconnecting...')).toBeVisible();
         await expect(hostPage.getByText(/Bob disconnected/)).toBeVisible();
 
-        await hostPage.getByRole('button', { name: 'Skip the wait' }).click();
-        await expect(hostPage.getByTestId('lobby-room-code')).toHaveText(code);
+        await expect(hostPage.getByTestId('lobby-room-code')).toHaveText(code, {
+          timeout: 20_000,
+        });
 
         // Allow Bob to reconnect -> lands in lobby knowing the game ended and seat is kept.
         blockGuest = false;
+        for (const ws of blockedWs.splice(0)) {
+          await ws.close();
+        }
         await expect(guestPage.getByTestId('lobby-room-code')).toHaveText(code, {
-          timeout: 10_000,
+          timeout: 25_000,
         });
         await expect(
           guestPage.getByText('The game ended while you were away. You still have your seat.'),
@@ -534,7 +539,7 @@ for (const vp of VIEWPORTS) {
       }
     });
 
-    test('Thirteen expiry (Skip the wait): disconnected player lands in lobby with seat kept', async ({
+    test('Thirteen timed grace expiry: disconnected player lands in lobby with seat kept', async ({
       browser,
     }) => {
       const hostCtx = await browser.newContext({
@@ -547,13 +552,14 @@ for (const vp of VIEWPORTS) {
       const guestPage = await guestCtx.newPage();
 
       let blockGuest = false;
+      const blockedWs: WebSocketRoute[] = [];
       const guest: {
         ws: WebSocketRoute | null;
         server: ReturnType<WebSocketRoute['connectToServer']> | null;
       } = { ws: null, server: null };
       await guestPage.routeWebSocket(/\/socket\.io\//, (ws) => {
         if (blockGuest) {
-          void ws.close();
+          blockedWs.push(ws);
           return;
         }
         const server = ws.connectToServer();
@@ -591,12 +597,16 @@ for (const vp of VIEWPORTS) {
         await expect(guestPage.getByText('Reconnecting...')).toBeVisible();
         await expect(hostPage.getByText(/Bob disconnected/)).toBeVisible();
 
-        await hostPage.getByRole('button', { name: 'Skip the wait' }).click();
-        await expect(hostPage.getByTestId('lobby-room-code')).toHaveText(code);
+        await expect(hostPage.getByTestId('lobby-room-code')).toHaveText(code, {
+          timeout: 20_000,
+        });
 
         blockGuest = false;
+        for (const ws of blockedWs.splice(0)) {
+          await ws.close();
+        }
         await expect(guestPage.getByTestId('lobby-room-code')).toHaveText(code, {
-          timeout: 10_000,
+          timeout: 25_000,
         });
         await expect(
           guestPage.getByText('The game ended while you were away. You still have your seat.'),

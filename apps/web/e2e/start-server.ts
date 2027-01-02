@@ -16,6 +16,8 @@ async function main(): Promise<void> {
     botDelayMs,
     maxRoomsPerVisitor: 1000,
     ipRateLimitCapacity: 10000,
+    disconnectGraceMs: 10_000,
+    sweepIntervalMs: 1000,
   });
   console.log(`e2e server listening on http://localhost:${port}`);
 

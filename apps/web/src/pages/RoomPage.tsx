@@ -188,7 +188,11 @@ export function RoomPage() {
     const game = getGameForView(latest.view);
     const sameGameBase = current.baseView !== null && game.room.isView(current.baseView);
     const movedOn =
-      sameGameBase && Boolean(game.room.tableMovedOn?.(current.baseView, latest.view));
+      sameGameBase &&
+      (Boolean(game.room.tableMovedOn?.(current.baseView, latest.view)) ||
+        latest.version < current.expectedVersion ||
+        (latest.version === current.expectedVersion &&
+          JSON.stringify(latest.view) !== JSON.stringify(current.baseView)));
     if (latest.version !== current.expectedVersion || movedOn) {
       const proved =
         sameGameBase &&
@@ -340,10 +344,7 @@ export function RoomPage() {
       if (!stored) {
         settleInFlight({ ok: false, errorMessage: 'You are no longer seated in this room.' });
         if (playerIdRef.current !== null || roomStateRef.current !== null) {
-          if (!hasDisconnectedRef.current) {
-            setConfirmed(true);
-            return;
-          }
+          socket.emit('room:leave', {}, () => {});
           setConfirmed(false);
           leaveLostSeat();
           return;
@@ -463,10 +464,12 @@ export function RoomPage() {
     setQueueId(null);
     setQueueError(null);
     setStandDownError(null);
+    roomStateRef.current = null;
     setRoomState(null);
     setGameView(null);
     setHandMotions({});
     lastHandMotion.current = null;
+    playerIdRef.current = null;
     setPlayerId(null);
     setSpectating(false);
     resolvingSeatRef.current = true;
@@ -1016,7 +1019,7 @@ export function RoomPage() {
         settleInFlight({ ok: true });
         return;
       }
-      if (ack.error.code === 'timeout' || ack.error.code === 'not-in-room') {
+      if (ack.error.code === 'timeout') {
         entry.status = 'unknown';
         setActionUnknown(true);
         setConfirmed(false);
@@ -1026,6 +1029,18 @@ export function RoomPage() {
         return;
       }
       const msg = formatServerError(ack.error);
+      if (ack.error.code === 'not-in-room') {
+        settleInFlight({
+          ok: false,
+          errorMessage:
+            'Your move was not accepted. Wait until you are back in your seat, then try again.',
+        });
+        setConfirmed(false);
+        if (socket.connected) {
+          void attemptReconnect(0);
+        }
+        return;
+      }
       if (ack.error.code === 'rate-limited' || ack.error.code === 'stale') {
         pushToast({ title: msg, variant: 'info' });
       }
