@@ -610,7 +610,8 @@ export function RoomPage() {
       watchable: boolean;
     }>(socket, 'room:peek', {
       code: roomCode,
-      password: hash.slice(1),
+      // replaceState (stepping down) changes the address bar without telling the router.
+      password: hash.slice(1) || window.location.hash.slice(1),
       clientId: getClientId(),
     }).then((ack) => {
       if (!current) return;
@@ -680,6 +681,15 @@ export function RoomPage() {
     await emitQueueJoin(trimmed);
   };
 
+  /** The room this page is still showing; null once it is gone. */
+  const shownRoomRef = useRef<string | null>(null);
+  useEffect(() => {
+    shownRoomRef.current = roomCode;
+    return () => {
+      shownRoomRef.current = null;
+    };
+  }, [roomCode]);
+
   const handleJoinSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (peekIsFull) {
@@ -734,6 +744,11 @@ export function RoomPage() {
       clientId: getClientId(),
       ...(name ? { name } : {}),
     });
+    if (shownRoomRef.current !== roomCode) {
+      // Left while the reply was on its way: do not stay on as a watcher.
+      if (ack.ok && shownRoomRef.current === null) socket.emit('room:leave', {}, () => {});
+      return false;
+    }
     setJoining(false);
     if (!ack.ok) {
       // The last watching place may have just gone; ask again.
@@ -1175,7 +1190,13 @@ export function RoomPage() {
                         {activePeek.seats} of {activePeek.maxSeats} seats taken
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{activePeek.playing ? 'Game underway' : 'Not playing yet'}</span>
+                      <span>
+                        {activePeek.playing
+                          ? 'Game underway'
+                          : activePeek.started
+                            ? 'Game finished'
+                            : 'Not playing yet'}
+                      </span>
                     </div>
                   ) : null}
                   <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
@@ -1185,14 +1206,16 @@ export function RoomPage() {
                     {peekIsFull && !peekIsWatchable
                       ? 'This room is full and no one else can watch right now.'
                       : peekIsFull
-                        ? activePeek && activePeek.seats < activePeek.maxSeats
+                        ? activePeek?.full && activePeek.seats < activePeek.maxSeats
                           ? 'This room is full: the waitlist has claimed the open seats. Join it, or watch.'
                           : 'This room is full. Join the waitlist for a seat, or watch.'
-                        : activePeek?.started
+                        : activePeek?.playing
                           ? 'The game has started. Join room to join the next game.'
-                          : activePeek
-                            ? 'The room is ready to join.'
-                            : `Enter your name to grab a seat in room ${roomCode}.`}
+                          : activePeek?.started
+                            ? 'The last game has finished. Join room to join the next game.'
+                            : activePeek
+                              ? 'The room is ready to join.'
+                              : `Enter your name to grab a seat in room ${roomCode}.`}
                     {peekIsWatchable
                       ? ' For watching, a name is optional and visible to players.'
                       : null}

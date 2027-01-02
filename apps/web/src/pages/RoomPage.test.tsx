@@ -1147,8 +1147,8 @@ describe('invite preview', () => {
     ],
     [
       { ...basePeek, started: true, playing: false, full: false, watchable: true },
-      /next game/i,
-      'Not playing yet',
+      /last game has finished/i,
+      'Game finished',
       true,
       false,
       true,
@@ -1466,5 +1466,43 @@ describe('invite preview', () => {
     expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Join waitlist' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+  });
+
+  it('looks up with a password the address bar holds but the router has not seen', async () => {
+    window.history.replaceState(null, '', '#pw');
+    try {
+      mockPeek(basePeek);
+      renderRoomPage();
+      await act(async () => {});
+      expect(mockSocket.emit).toHaveBeenCalledWith(
+        'room:peek',
+        expect.objectContaining({ password: 'pw' }),
+        expect.any(Function),
+      );
+    } finally {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  });
+
+  it('queues nothing if the visitor leaves while the waitlist request is pending', async () => {
+    let watchAck: ((value: unknown) => void) | undefined;
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation(
+      (event: string, _payload: unknown, ack?: (value: unknown) => void) => {
+        if (event === 'room:peek') ack?.({ ...basePeek, seats: 4, full: true });
+        if (event === 'room:watch') watchAck = ack;
+      },
+    );
+    renderRoomPage();
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Hub' }));
+    await act(async () => {
+      watchAck?.({ ok: true, code: 'ABCD' });
+    });
+    const events = mockSocket.emit.mock.calls.map(([event]) => event);
+    expect(events).toContain('room:leave');
+    expect(events).not.toContain('queue:join');
   });
 });
