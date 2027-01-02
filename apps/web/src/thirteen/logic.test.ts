@@ -40,6 +40,7 @@ function makeBaseView(overrides: Partial<ThirteenView> = {}): ThirteenView {
     history: [],
     earlierPlays: [],
     pointDeltas: null,
+    payments: [],
     over: false,
     ...overrides,
     pile:

@@ -1,10 +1,10 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
   Button,
+  CheckIcon,
   Hand,
-  StagingTray,
   compareThirteenByRank,
   compareThirteenBySuit,
   type HandSortOption,
@@ -19,7 +19,6 @@ import {
   type PassEvaluation,
 } from './logic.js';
 import { setBeginnerHints } from './hints.js';
-import type { StagingState } from './staging.js';
 
 const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
   { id: 'rank', label: 'Rank (13)', comparator: compareThirteenByRank },
@@ -27,6 +26,7 @@ const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
 ];
 
 export function PlayerHandPanel({
+  tray,
   selfInactive,
   playerId,
   lastPlayPlayerName,
@@ -52,12 +52,8 @@ export function PlayerHandPanel({
   notice,
   isMyTurn,
   handleStageSelected,
-  stagedCards,
-  version,
-  staging,
-  cancelPreMove,
-  onRemoveStage,
 }: {
+  tray: ReactNode;
   selfInactive: boolean;
   playerId: string;
   lastPlayPlayerName: string | null;
@@ -83,11 +79,6 @@ export function PlayerHandPanel({
   notice: string | null;
   isMyTurn: boolean;
   handleStageSelected: (when: 'follow' | 'lead') => void;
-  onRemoveStage: (index: number) => void;
-  stagedCards: PlayingCard[];
-  version: number;
-  staging: StagingState;
-  cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const hint = beginnerHint(
@@ -121,21 +112,16 @@ export function PlayerHandPanel({
             ? `${basePrompt}. ${hint}`
             : basePrompt;
   return (
-    <div
-      className={[
-        'flex w-full min-w-0 flex-col gap-2',
-        !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
-      ].join(' ')}
-    >
+    <div className="flex w-full min-w-0 flex-col gap-2">
       <div
         data-hand-origin
         aria-current={isMyTurn && !selfInactive ? 'step' : undefined}
-        className={`flex w-full min-w-0 flex-col gap-1.5 rounded-[18px] border bg-(--pg-success-inset)/65 p-2 max-sm:px-0.5 ${isMyTurn && !selfInactive ? 'border-(--pg-accent) shadow-(--pg-shadow-accent-glow)' : 'border-(--pg-overlay)/12'}`}
+        className={`flex w-full min-w-0 flex-col gap-1.5 rounded-[16px] bg-(--pg-success-inset)/55 p-2 max-sm:px-0.5 ${isMyTurn && !selfInactive ? 'inset-ring-1 inset-ring-(--pg-accent) shadow-(--pg-shadow-accent-glow)' : ''}`}
       >
         <div className="flex min-h-[44px] items-center justify-between gap-1 sm:gap-2">
           <div className="relative flex min-w-0 items-center gap-1 sm:gap-2">
             <ChatBubble playerId={playerId} />
-            <h2 className="font-display text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text)">
+            <h2 className="font-sans text-xs sm:text-base font-semibold whitespace-nowrap text-(--pg-text) tabular-nums">
               Your hand ({view.hand.length})
             </h2>
             {selfPassed ? (
@@ -162,9 +148,10 @@ export function PlayerHandPanel({
               aria-expanded={optionsOpen}
               aria-description={hintsEnabled ? 'Beginner hints on' : 'Beginner hints off'}
               onClick={() => setOptionsOpen((open) => !open)}
-              className="min-h-[44px] shrink-0 rounded-lg border border-(--pg-overlay)/30 px-2 text-xs text-(--pg-text)"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-(--pg-border) px-2 text-xs text-(--pg-text)"
             >
-              Options {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+              <span>Options</span>
+              {hintsEnabled ? <CheckIcon size={14} /> : null}
             </button>
           </div>
         </div>
@@ -179,9 +166,10 @@ export function PlayerHandPanel({
               setHintsEnabled(next);
               setBeginnerHints(next);
             }}
-            className={`min-h-[44px] rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-overlay)/30 text-(--pg-text)'}`}
+            className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg border px-2 text-xs ${hintsEnabled ? 'border-(--pg-accent) bg-(--pg-accent) text-(--pg-on-accent)' : 'border-(--pg-border) text-(--pg-text)'}`}
           >
-            Beginner hints {hintsEnabled ? <span aria-hidden="true">✓</span> : null}
+            <span>Beginner hints</span>
+            {hintsEnabled ? <CheckIcon size={14} /> : null}
           </button>
         </div>
         <Hand
@@ -306,30 +294,7 @@ export function PlayerHandPanel({
         </div>
       </div>
 
-      {/* Pre-move Staging Tray */}
-      {!selfInactive ? (
-        <StagingTray
-          cards={stagedCards}
-          stages={staging.stages.map((stage) => ({
-            when: stage.when,
-            cards: stagedCards.filter((card) => stage.cardIds.includes(card.id)),
-          }))}
-          onRemoveStage={onRemoveStage}
-          stateVersion={version}
-          stagedAtVersion={null}
-          statusMessage={
-            notice ??
-            (staging.stages[0]?.when === 'lead'
-              ? 'Plays only if you lead the next pile; otherwise the queue stops'
-              : staging.stages[0]?.when === 'follow'
-                ? 'Waiting for your turn — plays automatically when your turn arrives'
-                : undefined)
-          }
-          emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
-          onClear={() => cancelPreMove('cleared by player')}
-          className="h-full"
-        />
-      ) : null}
+      {tray}
     </div>
   );
 }
