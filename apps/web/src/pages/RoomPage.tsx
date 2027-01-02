@@ -689,7 +689,7 @@ export function RoomPage() {
       // Sent now, not on the reply: it must reach the server before any later create or join.
       pendingWatchRef.current = null;
       setJoining(false);
-      socket.emit('room:leave', {}, () => {});
+      socket.emit('room:leave', { watchOnly: true }, () => {});
     },
     [roomCode, socket],
   );

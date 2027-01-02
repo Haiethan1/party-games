@@ -1500,7 +1500,11 @@ describe('invite preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to Hub' }));
     const sent = () => mockSocket.emit.mock.calls.map(([event]) => event);
     // Before the reply, so it cannot undo a seat taken after it.
-    expect(sent()).toContain('room:leave');
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:leave',
+      { watchOnly: true },
+      expect.any(Function),
+    );
     await act(async () => {
       watchAck?.({ ok: true, code: 'ABCD' });
     });

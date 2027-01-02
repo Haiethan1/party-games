@@ -1875,6 +1875,17 @@ describe('spectators', () => {
     };
   };
 
+  it('keeps a seat when only a watch is being undone', async () => {
+    const connect = await start();
+    const host = await connect();
+    await emitAck(host.socket, 'room:create', { gameId: 'challenge24', name: 'Ann' });
+    await emitAck(host.socket, 'room:watch', { code: 'NOPE' });
+    await emitAck(host.socket, 'room:leave', { watchOnly: true });
+    expect(await emitAck(host.socket, 'room:start', {})).toMatchObject({
+      error: { code: 'not-enough-players' },
+    });
+  });
+
   it('tells a visitor when no more people can watch', async () => {
     const srv = await createServer({ port: 0, ipRateLimitCapacity: 100 });
     servers.push(srv);

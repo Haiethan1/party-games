@@ -904,7 +904,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (!leaveBucket.consume()) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
-        if (stopWatching(socket)) {
+        // `watchOnly` undoes a pending watch; a refused one must not cost a seat held elsewhere.
+        const watchOnly = (payload as { watchOnly?: unknown } | null)?.watchOnly === true;
+        if (stopWatching(socket) || watchOnly) {
           sendAck(ack, { ok: true });
           return;
         }
