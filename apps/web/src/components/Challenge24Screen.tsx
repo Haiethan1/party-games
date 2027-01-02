@@ -236,6 +236,10 @@ export function Challenge24Screen({
       if (e.key.length === 1 && (!board || !(target instanceof Node) || !board.contains(target))) {
         return;
       }
+      // Typing leaves the tabbed button, so the next Enter submits instead of pressing it.
+      if (/^[0-9x+\-*/()]$/i.test(e.key)) {
+        board?.focus({ preventScroll: true });
+      }
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         restoreFocusRef.current = true;

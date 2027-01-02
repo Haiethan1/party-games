@@ -685,6 +685,39 @@ describe('Challenge24Screen keyboard-first interactions', () => {
     expect(screen.getByTestId('expression-bar')).toHaveTextContent('6 × 4');
   });
 
+  it('moves focus off a tabbed operator button when an expression is typed, so Enter submits', () => {
+    const onSubmitAnswer = vi.fn().mockResolvedValue({ ok: true });
+    render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    const multiply = screen.getByRole('group', { name: 'Puzzle' }).querySelectorAll('button');
+    const times = [...multiply].find((b) =>
+      /×|multiply/i.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),
+    )!;
+    times.focus();
+    for (const key of ['6', 'x', '4']) fireEvent.keyDown(document.activeElement!, { key });
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    expect(board).toHaveFocus();
+    fireEvent.keyDown(board, { key: 'Enter' });
+    expect(onSubmitAnswer).toHaveBeenCalledWith(expect.any(String), 1);
+  });
+
   it('does not focus the board for spectators', () => {
     render(
       <Challenge24Screen
