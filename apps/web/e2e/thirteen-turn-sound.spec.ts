@@ -253,13 +253,9 @@ test('Thirteen plays distinct turn sounds for active vs other players and honors
     await playOneTurn(secondPage, secondSnap);
 
     await expect
-      .poll(async () => {
-        const idx = await findActiveIndex(pages);
-        return idx >= 0 && idx !== secondIdx;
-      })
-      .toBe(true);
+      .poll(async () => (await readTurnSnapshot(otherPage)).version)
+      .toBeGreaterThan(secondSnap.version);
 
-    await otherPage.waitForTimeout(200);
     expect(await getFreqs(otherPage)).toEqual([]);
   } finally {
     await Promise.all(contexts.map((ctx) => ctx.close()));

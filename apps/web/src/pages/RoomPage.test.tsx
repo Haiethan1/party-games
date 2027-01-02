@@ -1202,14 +1202,16 @@ describe('Thirteen turn sound and effects', () => {
     first.unmount();
 
     playCues.mockClear();
+    let container!: HTMLElement;
     await act(async () => {
-      renderRoomPage();
+      ({ container } = renderRoomPage());
     });
     act(() => {
       mockSocket.trigger('room:state', { ...room, started: true });
       mockSocket.trigger('game:view', { version: 2, view: p1View });
     });
     expect(playCues).not.toHaveBeenCalled();
+    expect(container.querySelector('.pg-effect-turn')).not.toBeNull();
     playCues.mockRestore();
   });
 

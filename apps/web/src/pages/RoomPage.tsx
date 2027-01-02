@@ -390,7 +390,7 @@ export function RoomPage() {
       sawLobbyRef.current = false;
       if (effects.announcement !== undefined) setAnnouncement(effects.announcement);
       if (effects.cues?.length) {
-        playCues(effects.cues);
+        if (!effects.silent) playCues(effects.cues);
         setEffectsOverlay((previous) => ({ id: previous.id + 1, cues: effects.cues ?? [] }));
       }
       for (const toast of effects.toasts ?? []) pushToast(toast);

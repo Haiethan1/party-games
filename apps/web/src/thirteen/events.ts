@@ -10,9 +10,7 @@ export function detectCues(
   sawLobby = false,
 ): Cue[] {
   const cues: Cue[] = [];
-  const allowFresh = Boolean(prev) || sawLobby;
   const deal =
-    allowFresh &&
     !next.over &&
     !next.lastPlay &&
     Object.values(next.handCounts).length > 0 &&
@@ -38,7 +36,6 @@ export function detectCues(
   }
   if (!prev && sawLobby && next.over) cues.push('win');
   if (
-    allowFresh &&
     selfId &&
     !next.over &&
     next.currentTurn !== null &&

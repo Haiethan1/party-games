@@ -88,11 +88,11 @@ describe('sound and visual cues', () => {
     expect(detectCues(null, deal, 'p1', true)).toEqual(['deal', 'turn']);
     expect(detectCues(null, deal, 'p2', true)).toEqual(['deal', 'otherTurn']);
     expect(detectCues(null, deal, null, true)).toEqual(['deal']);
-    expect(detectCues(null, deal, 'p1', false)).toEqual([]);
+    expect(detectCues(null, deal, 'p1', false)).toEqual(['deal', 'turn']);
     expect(detectCues(makeView({ over: true }), deal, null)).toEqual(['deal']);
     expect(detectCues(null, makeView(), null)).toEqual([]);
-    expect(detectCues(null, makeView(), 'p1')).toEqual([]);
-    expect(detectCues(null, makeView(), 'p1', false)).toEqual([]);
+    expect(detectCues(null, makeView(), 'p1')).toEqual(['turn']);
+    expect(detectCues(null, makeView(), 'p1', false)).toEqual(['turn']);
     expect(detectCues(makeView(), makeView({ over: true }), 'p1')).toEqual(['win']);
   });
   it('emits distinct turn cues for self and other transitions only', () => {

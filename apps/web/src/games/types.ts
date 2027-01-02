@@ -38,6 +38,7 @@ export interface ScreenProps<V> {
 export interface UpdateEffects {
   announcement?: string | undefined;
   cues?: Cue[];
+  silent?: boolean;
   toasts?: PushToastInput[];
   winner?: { playerId: string; toast?: PushToastInput };
 }
