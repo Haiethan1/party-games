@@ -441,6 +441,10 @@ describe('Challenge24Screen keyboard-first interactions', () => {
     expect(screen.getByTestId('expression-bar')).toHaveTextContent(/type/i);
     expect(screen.getByTestId('number-tile-0')).not.toHaveAttribute('aria-keyshortcuts');
     expect(screen.getByTestId('number-tile-1')).toHaveAttribute('aria-keyshortcuts', '6');
+    expect(screen.getByRole('button', { name: 'Plus' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Plus',
+    );
     expect(screen.getByRole('button', { name: 'Multiply' })).toHaveAttribute(
       'aria-keyshortcuts',
       '* x X',
@@ -453,25 +457,224 @@ describe('Challenge24Screen keyboard-first interactions', () => {
     // Number tile textContent remains strictly the number
     expect(screen.getByTestId('number-tile-0').textContent?.trim()).toBe('10');
 
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    expect(board).toHaveFocus();
+
     // Pending prefix visible in expression bar
-    fireEvent.keyDown(window, { key: '1' });
+    fireEvent.keyDown(board, { key: '1' });
     expect(screen.getByTestId('expression-bar')).toHaveTextContent('1…');
-    fireEvent.keyDown(window, { key: '0' });
+    fireEvent.keyDown(board, { key: '0' });
     expect(screen.getByTestId('expression-bar')).toHaveTextContent('10');
 
-    fireEvent.keyDown(window, { key: 'x' });
-    fireEvent.keyDown(window, { key: '6' });
-    fireEvent.keyDown(window, { key: 'X' });
-    fireEvent.keyDown(window, { key: '4' });
+    fireEvent.keyDown(board, { key: 'x' });
+    fireEvent.keyDown(board, { key: '6' });
+    fireEvent.keyDown(board, { key: 'X' });
+    fireEvent.keyDown(board, { key: '4' });
     expect(screen.getByTestId('expression-bar')).toHaveTextContent('10 × 6 × 4');
 
-    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.keyDown(board, { key: 'Enter' });
     await waitFor(() => {
       expect(onSubmitAnswer).toHaveBeenCalledWith('10 * 6 * 4', 2);
     });
   });
 
-  it('blurs on mousedown on tiles/keypad so Enter submits after clicking, while Tab-focused buttons/links/summaries still work', async () => {
+  it('disables Submit and ignores Enter while a digit prefix is pending', () => {
+    const onSubmitAnswer = vi.fn(async () => ({ ok: true }));
+    render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [10, 6, 4, 2],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={2}
+        bumpedPlayerId={null}
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    fireEvent.keyDown(board, { key: '6' });
+    fireEvent.keyDown(board, { key: '+' });
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+
+    fireEvent.keyDown(board, { key: '1' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6 + 1…');
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+    fireEvent.keyDown(board, { key: 'Enter' });
+    expect(onSubmitAnswer).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(board, { key: '0' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6 + 10');
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+  });
+
+  it('ignores single-character shortcuts when focus is outside the board', () => {
+    render(
+      <>
+        <button>Outside button</button>
+        <Challenge24Screen
+          room={baseRoom}
+          playerId="p1"
+          view={{
+            players: ['p1', 'p2'],
+            round: 0,
+            rounds: 10,
+            hand: [6, 4, 1, 1],
+            wins: { p1: 0, p2: 0 },
+            pool: 2,
+            over: false,
+          }}
+          version={2}
+          bumpedPlayerId={null}
+          onSubmitAnswer={vi.fn()}
+        />
+      </>,
+    );
+
+    const outside = screen.getByRole('button', { name: 'Outside button' });
+    outside.focus();
+    fireEvent.keyDown(outside, { key: '6' });
+    fireEvent.keyDown(outside, { key: 'x' });
+    fireEvent.keyDown(outside, { key: '4' });
+    expect(screen.getByTestId('expression-bar')).not.toHaveTextContent('6');
+    expect(screen.getByTestId('expression-bar')).not.toHaveTextContent('×');
+  });
+
+  it('focuses the board on mount and round change without stealing outside focus', () => {
+    const baseView = {
+      players: ['p1', 'p2'],
+      round: 0,
+      rounds: 10,
+      hand: [6, 4, 1, 1],
+      wins: { p1: 0, p2: 0 },
+      pool: 2,
+      over: false,
+    };
+    const { rerender } = render(
+      <>
+        <button>Outside button</button>
+        <Challenge24Screen
+          room={baseRoom}
+          playerId="p1"
+          view={baseView}
+          version={1}
+          bumpedPlayerId={null}
+          onSubmitAnswer={vi.fn()}
+        />
+      </>,
+    );
+
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    expect(board).toHaveFocus();
+
+    // Keyboard play works right after load
+    fireEvent.keyDown(document.activeElement!, { key: '6' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6');
+
+    // Focus moves outside; round change must NOT steal it
+    const outside = screen.getByRole('button', { name: 'Outside button' });
+    outside.focus();
+    rerender(
+      <>
+        <button>Outside button</button>
+        <Challenge24Screen
+          room={baseRoom}
+          playerId="p1"
+          view={{ ...baseView, round: 1, hand: [8, 3, 2, 1] }}
+          version={2}
+          bumpedPlayerId={null}
+          onSubmitAnswer={vi.fn()}
+        />
+      </>,
+    );
+    expect(outside).toHaveFocus();
+
+    // Round change with focus on body focuses the board so keyboard play works
+    outside.blur();
+    rerender(
+      <>
+        <button>Outside button</button>
+        <Challenge24Screen
+          room={baseRoom}
+          playerId="p1"
+          view={{ ...baseView, round: 2, hand: [9, 3, 2, 1] }}
+          version={3}
+          bumpedPlayerId={null}
+          onSubmitAnswer={vi.fn()}
+        />
+      </>,
+    );
+    expect(board).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: '9' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('9');
+  });
+
+  it('restores focus to the board when keyboard activation disables a button inside the board', () => {
+    render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    const tile0 = screen.getByTestId('number-tile-0');
+    tile0.focus();
+    fireEvent.click(tile0);
+    expect(tile0).toBeDisabled();
+    expect(board).toHaveFocus();
+
+    const clearBtn = screen.getByRole('button', { name: 'Clear' });
+    clearBtn.focus();
+    fireEvent.click(clearBtn);
+    expect(clearBtn).toBeDisabled();
+    expect(board).toHaveFocus();
+  });
+
+  it('does not focus the board for spectators', () => {
+    render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId=""
+        spectating
+        view={{
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('group', { name: 'Puzzle' })).not.toHaveFocus();
+  });
+
+  it('focuses the board on mousedown on tiles/keypad so Enter submits after clicking, while Tab-focused buttons/links/summaries still work', async () => {
     const onSubmitAnswer = vi.fn(async () => ({ ok: true }));
     render(
       <>
@@ -557,7 +760,8 @@ describe('Challenge24Screen keyboard-first interactions', () => {
       </>,
     );
 
-    fireEvent.keyDown(window, { key: '6' });
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    fireEvent.keyDown(board, { key: '6' });
     expect(screen.getByTestId('expression-bar')).toHaveTextContent('6');
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Dialog button' }), { key: 'Escape' });

@@ -94,6 +94,9 @@ export function announceChallenge24(
         messages.push(`${id === selfId ? 'You' : (names.get(id) ?? id)} won the hand${expr}.`);
       }
     }
+    if (next.round !== prev.round && next.lastRound?.winner === null) {
+      messages.push(`Nobody solved round ${next.round}.`);
+    }
   }
   if (!next.over && (!prev || next.round !== prev.round)) {
     messages.push(
