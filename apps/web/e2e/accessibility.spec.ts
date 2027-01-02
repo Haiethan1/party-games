@@ -96,7 +96,7 @@ test('Thirteen passed labels and card counts meet WCAG A and AA', async ({ brows
         ),
       )
     ).findIndex((count, i) => count > 0 && i !== leaderIndex);
-    await pages[passerIndex]!.getByRole('button', { name: 'Pass', exact: true }).click();
+    await pages[passerIndex]!.getByRole('button', { name: /^Pass( — no legal play)?$/ }).click();
     const observer = pages.find((_, index) => index !== passerIndex && index !== leaderIndex)!;
     const passedSeat = observer.locator('[data-testid="player-seat"][data-passed="true"]');
     await expect(passedSeat.getByText('Passed', { exact: true })).toBeVisible();

@@ -287,8 +287,8 @@ async function renderThirteenState(
       const tableEl = document.querySelector<HTMLElement>('[data-testid="card-table"]');
       const handEl = document.querySelector<HTMLElement>('[data-testid="card-hand"]');
       const trayEl = document.querySelector<HTMLElement>('[data-testid="staging-tray"]');
-      const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-        (b) => b.textContent?.trim() === 'Pass',
+      const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        /^Pass( — no legal play)?$/.test(b.textContent?.trim() ?? ''),
       );
       const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
         /^Play/.test(b.textContent?.trim() ?? ''),
@@ -329,8 +329,8 @@ async function measureLayout(page: Page, label: string): Promise<LayoutSnapshot>
     const tableEl = document.querySelector<HTMLElement>('[data-testid="card-table"]');
     const handEl = document.querySelector<HTMLElement>('[data-testid="card-hand"]');
     const trayEl = document.querySelector<HTMLElement>('[data-testid="staging-tray"]');
-    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.trim() === 'Pass',
+    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      /^Pass( — no legal play)?$/.test(b.textContent?.trim() ?? ''),
     );
     const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       /^Play/.test(b.textContent?.trim() ?? ''),

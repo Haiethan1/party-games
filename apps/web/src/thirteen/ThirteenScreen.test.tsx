@@ -579,8 +579,11 @@ describe('ThirteenScreen', () => {
     });
     const props = { room: ROOM, playerId: 'p1', version: 1, onAction, view };
     const { unmount } = render(<ThirteenScreen {...props} />);
-    expect(screen.getByRole('button', { name: /^Pass$/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Play$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pass — no legal play' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play$/ })).toBeDisabled();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      'Nothing in your hand can play, so pass',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
     unmount();
@@ -616,6 +619,129 @@ describe('ThirteenScreen', () => {
     expect(playBtn).toBeDisabled();
     fireEvent.click(passBtn);
     await waitFor(() => expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1));
+  });
+
+  it('highlights Pass and explains when no legal play exists with hints off', async () => {
+    const onAction = vi.fn().mockResolvedValue({ ok: true });
+    const view = makeView({
+      hand: ['3S', '4D'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    render(
+      <ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={onAction} view={view} />,
+    );
+    const passBtn = screen.getByRole('button', { name: 'Pass — no legal play' });
+    const playBtn = screen.getByRole('button', { name: /^Play$/ });
+    expect(passBtn).toBeEnabled();
+    expect(playBtn).toBeDisabled();
+    expect(screen.getByTestId('play-disabled-reason')).toHaveTextContent(
+      'Nothing in your hand can play, so pass',
+    );
+    expect(screen.getByRole('button', { name: '3 of spades' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: '4 of diamonds' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(passBtn);
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 1);
+  });
+
+  it('does not highlight Pass when a breaker is the only legal play, even with nothing or an illegal combo selected', () => {
+    const view = makeView({
+      hand: ['3S', '3C', '3D', '3H', '4S'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    render(<ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={view} />);
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('play-disabled-reason')).not.toHaveTextContent(
+      /no legal play|so pass/i,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: '4 of spades' }));
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+  });
+
+  it('does not highlight Pass when a passed player holds a top breaker that can play', () => {
+    const view = makeView({
+      hand: ['3S', '3C', '4S', '4C', '5S', '5C', '6S', '6C'],
+      passed: ['p1'],
+      lastPlay: { player: 'p2', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    render(<ThirteenScreen room={ROOM} playerId="p1" version={1} onAction={vi.fn()} view={view} />);
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+  });
+
+  it('does not highlight Pass when leading the trick or off-turn', () => {
+    const leadingView = makeView({
+      hand: ['3S'],
+      currentTurn: 'p1',
+      trickLeader: 'p1',
+      lastPlay: null,
+    });
+    const { rerender } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={1}
+        onAction={vi.fn()}
+        view={leadingView}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+
+    const offTurnView = makeView({
+      hand: ['3S'],
+      currentTurn: 'p2',
+      lastPlay: { player: 'p4', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={2}
+        onAction={vi.fn()}
+        view={offTurnView}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+  });
+
+  it('does not leak pass hint to opponents or spectators when p1 is stuck', () => {
+    const stuckForP1 = makeView({
+      hand: ['4S', '5S', '6S'],
+      handCounts: { p1: 1, p2: 3, p3: 0, p4: 8 },
+      currentTurn: 'p1',
+      lastPlay: { player: 'p4', cards: ['2H'], comboKind: 'single', length: 1 },
+    });
+    const { rerender } = render(
+      <ThirteenScreen room={ROOM} playerId="p2" version={1} onAction={vi.fn()} view={stuckForP1} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/no legal play|so pass/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="spectator-1"
+        spectating
+        version={1}
+        onAction={vi.fn()}
+        view={stuckForP1}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Pass — no legal play' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/no legal play|so pass/i)).not.toBeInTheDocument();
   });
   it('animates the turn badge only on the player’s turn', () => {
     const props = { room: ROOM, playerId: 'p1', version: 1, onAction: vi.fn() };
@@ -2086,14 +2212,18 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
 });
 
 it('anchors a single contextual prompt to the active hand, including the passed exception', () => {
-  const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+  const play = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
   const { container } = render(
     <ThirteenScreen
       room={ROOM}
       playerId="p1"
       version={1}
       onAction={vi.fn()}
-      view={makeView({ lastPlay: play, passed: ['p1'] })}
+      view={makeView({
+        hand: ['3S', '3C', '4S', '4C', '5S', '5C', '6S', '6C'],
+        lastPlay: play,
+        passed: ['p1'],
+      })}
     />,
   );
   expect(container.querySelector('[data-table-info]')).toHaveTextContent('You passed.');
