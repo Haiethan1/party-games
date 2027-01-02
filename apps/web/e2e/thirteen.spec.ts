@@ -442,6 +442,15 @@ test('queues and removes successive stages on a mobile table', async ({ browser 
       await joinThirteenRoom(guests[i]!, `Player ${i + 2}`, code);
     }
     await host.getByRole('button', { name: 'Start game' }).click();
+    const table = host.getByTestId('thirteen-screen');
+    const over = host.getByTestId('thirteen-game-over');
+    await expect(table.or(over)).toBeVisible();
+    while (await over.isVisible()) {
+      await host.getByRole('button', { name: 'Play again' }).click();
+      await expect(host.getByTestId('lobby-room-code')).toBeVisible();
+      await host.getByRole('button', { name: 'Start game' }).click();
+      await expect(table.or(over)).toBeVisible();
+    }
     await Promise.all(
       pages.map((page) => expect(page.getByTestId('thirteen-screen')).toBeVisible()),
     );

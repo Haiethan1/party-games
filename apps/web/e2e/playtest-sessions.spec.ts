@@ -7,6 +7,7 @@ import {
   classifyCombo,
   enumerateLegalPlays,
   parseCardId,
+  rankIndex,
   type Card,
   type Combo,
 } from '@party-games/thirteen';
@@ -500,7 +501,7 @@ function chooseFastLegalPlay(snap: ThirteenSnapshot): Combo | null {
     if (candidate.cards.length !== best.cards.length) {
       return candidate.cards.length > best.cards.length ? candidate : best;
     }
-    return candidate.topCard.rank > best.topCard.rank ? candidate : best;
+    return rankIndex(candidate.topCard.rank) > rankIndex(best.topCard.rank) ? candidate : best;
   });
 }
 
@@ -996,6 +997,8 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
     let testedDelayedAck = false;
     let testedDrop = false;
     let testedReload = false;
+    let dropBeforeVersion: number | null = null;
+    let sawHostAdvanceAfterDrop = false;
 
     for (let deal = 0; deal < 5; deal++) {
       for (let step = 0; step < 300; step++) {
@@ -1057,9 +1060,17 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
           })
           .toBe(true);
 
+        if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
+          const hostAfter = await readThirteenSnapshot(hostPage);
+          if (hostAfter.over || hostAfter.version > dropBeforeVersion) {
+            sawHostAdvanceAfterDrop = true;
+          }
+        }
+
         if (!testedDrop && !(await over.isVisible())) {
           testedDrop = true;
           const beforeSnap = await readThirteenSnapshot(hostPage);
+          dropBeforeVersion = beforeSnap.version;
           const connectsBefore = hostWs.connectCount();
           hostWs.holdNextConnection(true);
           await hostWs.dropActive();
@@ -1073,12 +1084,8 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
           hostWs.holdNextConnection(false);
           await expect.poll(() => hostWs.connectCount()).toBeGreaterThan(connectsBefore);
           await expect(reconnectBanner).toHaveCount(0);
-          await expect
-            .poll(async () => {
-              const next = await readThirteenSnapshot(hostPage);
-              return next.over || next.version >= beforeSnap.version;
-            })
-            .toBe(true);
+          await expect(hostPage.getByRole('alert')).toHaveCount(0);
+          await expect(table.or(over)).toBeVisible();
           await hostShot(hostPage, 'reconnected');
         } else if (!testedReload && !(await over.isVisible())) {
           testedReload = true;
@@ -1106,6 +1113,16 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
         }
       }
 
+      if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
+        await expect
+          .poll(async () => {
+            const next = await readThirteenSnapshot(hostPage);
+            return next.over || next.version > dropBeforeVersion!;
+          })
+          .toBe(true);
+        sawHostAdvanceAfterDrop = true;
+      }
+
       if (testedDelayedAck && testedDrop && testedReload) {
         break;
       }
@@ -1119,6 +1136,7 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
     expect(testedDelayedAck).toBe(true);
     expect(testedDrop).toBe(true);
     expect(testedReload).toBe(true);
+    expect(sawHostAdvanceAfterDrop).toBe(true);
     await expect(hostPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(guestPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(spectatorPage.getByTestId('thirteen-game-over')).toBeVisible();
@@ -1129,21 +1147,29 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
     await spectatorShot(spectatorPage, 'game-over');
 
     // Second game: Play again, Start game, and play into the second deal.
-    await hostPage.getByRole('button', { name: 'Play again' }).click();
-    await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
-    await expect(hostPage.getByTestId('lobby-players')).toContainText(/point/);
+    let playedSecondGameMove = false;
+    for (let attempt = 0; attempt < 5 && !playedSecondGameMove; attempt++) {
+      await hostPage.getByRole('button', { name: 'Play again' }).click();
+      await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
+      if (attempt === 0) {
+        await expect(hostPage.getByTestId('lobby-players')).toContainText(/point/);
+      }
 
-    await hostPage.getByRole('button', { name: 'Start game' }).click();
-    await expect(
-      hostPage
-        .locator('[data-testid="thirteen-screen"], [data-testid="thirteen-game-over"]')
-        .first(),
-    ).toBeVisible();
-    await hostShot(hostPage, 'second-game-start');
-    await guestShot(guestPage, 'second-game-start');
+      await hostPage.getByRole('button', { name: 'Start game' }).click();
+      await expect(table.or(over)).toBeVisible();
+      while (await over.isVisible()) {
+        await hostPage.getByRole('button', { name: 'Play again' }).click();
+        await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
+        await hostPage.getByRole('button', { name: 'Start game' }).click();
+        await expect(table.or(over)).toBeVisible();
+      }
+      await hostShot(hostPage, 'second-game-start');
+      await guestShot(guestPage, 'second-game-start');
 
-    const secondTurn = await waitForActiveThirteenPage(humanPages);
-    if (!secondTurn.over) {
+      const secondTurn = await waitForActiveThirteenPage(humanPages);
+      if (secondTurn.over) {
+        continue;
+      }
       const activePage = humanPages[secondTurn.activeIndex]!;
       const prevVersion = secondTurn.snapshot.version;
       await selectAndSubmitThirteenMove(activePage, secondTurn.snapshot, 'click');
@@ -1153,7 +1179,9 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
           return next.over || next.version > prevVersion;
         })
         .toBe(true);
+      playedSecondGameMove = true;
     }
+    expect(playedSecondGameMove).toBe(true);
   } finally {
     hostWs.dispose();
     guestWs.dispose();
@@ -1242,17 +1270,29 @@ test('Thirteen desktop keyboard-only session: play, pass, rematch, and second ga
     await expect(over).toBeVisible();
     await hostShot(hostPage, 'game-over');
 
-    await focusButtonMatching(hostPage, /^Play again$/);
-    await hostPage.keyboard.press('Enter');
-    await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
+    let playedSecondGameMove = false;
+    for (let attempt = 0; attempt < 5 && !playedSecondGameMove; attempt++) {
+      await focusButtonMatching(hostPage, /^Play again$/);
+      await hostPage.keyboard.press('Enter');
+      await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
 
-    await focusButtonMatching(hostPage, /^Start game$/);
-    await hostPage.keyboard.press('Enter');
-    await expect(table.or(over)).toBeVisible();
-    await hostShot(hostPage, 'second-game-start');
+      await focusButtonMatching(hostPage, /^Start game$/);
+      await hostPage.keyboard.press('Enter');
+      await expect(table.or(over)).toBeVisible();
+      while (await over.isVisible()) {
+        await focusButtonMatching(hostPage, /^Play again$/);
+        await hostPage.keyboard.press('Enter');
+        await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
+        await focusButtonMatching(hostPage, /^Start game$/);
+        await hostPage.keyboard.press('Enter');
+        await expect(table.or(over)).toBeVisible();
+      }
+      await hostShot(hostPage, 'second-game-start');
 
-    const secondTurn = await waitForActiveThirteenPage([hostPage]);
-    if (!secondTurn.over) {
+      const secondTurn = await waitForActiveThirteenPage([hostPage]);
+      if (secondTurn.over) {
+        continue;
+      }
       const prevVersion = secondTurn.snapshot.version;
       await selectAndSubmitThirteenMoveKeyboard(hostPage, secondTurn.snapshot);
       await expect
@@ -1262,7 +1302,9 @@ test('Thirteen desktop keyboard-only session: play, pass, rematch, and second ga
         })
         .toBe(true);
       await hostShot(hostPage, 'second-game-after-move');
+      playedSecondGameMove = true;
     }
+    expect(playedSecondGameMove).toBe(true);
   } finally {
     await hostContext.close();
   }
@@ -1338,9 +1380,12 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
     await spectatorShot(spectatorPage, 'watching');
 
     const humanPages = [hostPage, guestPage] as const;
+    const humanShots = [hostShot, guestShot] as const;
     let capturedMyTurn = false;
     let testedDrop = false;
     let testedReload = false;
+    let dropBeforeVersion: number | null = null;
+    let sawHostAdvanceAfterDrop = false;
 
     for (let deal = 0; deal < 5; deal++) {
       for (let step = 0; step < 300; step++) {
@@ -1349,10 +1394,11 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
           break;
         }
         const activePage = humanPages[turn.activeIndex]!;
+        const activeShot = humanShots[turn.activeIndex]!;
         const prevVersion = turn.snapshot.version;
         if (!capturedMyTurn) {
           capturedMyTurn = true;
-          await hostShot(activePage, 'my-turn');
+          await activeShot(activePage, 'my-turn');
         }
         await selectAndSubmitThirteenMove(activePage, turn.snapshot, 'tap');
         await expect
@@ -1362,12 +1408,20 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
           })
           .toBe(true);
         if (deal === 0 && step === 0) {
-          await hostShot(activePage, 'after-action');
+          await activeShot(activePage, 'after-action');
+        }
+
+        if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
+          const hostAfter = await readThirteenSnapshot(hostPage);
+          if (hostAfter.over || hostAfter.version > dropBeforeVersion) {
+            sawHostAdvanceAfterDrop = true;
+          }
         }
 
         if (!testedDrop && !(await over.isVisible())) {
           testedDrop = true;
           const beforeSnap = await readThirteenSnapshot(hostPage);
+          dropBeforeVersion = beforeSnap.version;
           const connectsBefore = hostWs.connectCount();
           hostWs.holdNextConnection(true);
           await hostWs.dropActive();
@@ -1381,12 +1435,8 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
           hostWs.holdNextConnection(false);
           await expect.poll(() => hostWs.connectCount()).toBeGreaterThan(connectsBefore);
           await expect(reconnectBanner).toHaveCount(0);
-          await expect
-            .poll(async () => {
-              const next = await readThirteenSnapshot(hostPage);
-              return next.over || next.version >= beforeSnap.version;
-            })
-            .toBe(true);
+          await expect(hostPage.getByRole('alert')).toHaveCount(0);
+          await expect(table.or(over)).toBeVisible();
           await hostShot(hostPage, 'reconnected');
         } else if (!testedReload && !(await over.isVisible())) {
           testedReload = true;
@@ -1408,6 +1458,16 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
         }
       }
 
+      if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
+        await expect
+          .poll(async () => {
+            const next = await readThirteenSnapshot(hostPage);
+            return next.over || next.version > dropBeforeVersion!;
+          })
+          .toBe(true);
+        sawHostAdvanceAfterDrop = true;
+      }
+
       if (testedDrop && testedReload) {
         break;
       }
@@ -1420,6 +1480,7 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
 
     expect(testedDrop).toBe(true);
     expect(testedReload).toBe(true);
+    expect(sawHostAdvanceAfterDrop).toBe(true);
     await expect(hostPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(guestPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(spectatorPage.getByTestId('thirteen-game-over')).toBeVisible();
@@ -1428,14 +1489,24 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
     await hostShot(hostPage, 'game-over');
 
     // Second game using tap() only.
-    await hostPage.getByRole('button', { name: 'Play again' }).tap();
-    await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
-    await hostPage.getByRole('button', { name: 'Start game' }).tap();
-    await expect(table.or(over)).toBeVisible();
-    await hostShot(hostPage, 'second-game-start');
+    let playedSecondGameMove = false;
+    for (let attempt = 0; attempt < 5 && !playedSecondGameMove; attempt++) {
+      await hostPage.getByRole('button', { name: 'Play again' }).tap();
+      await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
+      await hostPage.getByRole('button', { name: 'Start game' }).tap();
+      await expect(table.or(over)).toBeVisible();
+      while (await over.isVisible()) {
+        await hostPage.getByRole('button', { name: 'Play again' }).tap();
+        await expect(hostPage.getByTestId('lobby-room-code')).toBeVisible();
+        await hostPage.getByRole('button', { name: 'Start game' }).tap();
+        await expect(table.or(over)).toBeVisible();
+      }
+      await hostShot(hostPage, 'second-game-start');
 
-    const secondTurn = await waitForActiveThirteenPage(humanPages);
-    if (!secondTurn.over) {
+      const secondTurn = await waitForActiveThirteenPage(humanPages);
+      if (secondTurn.over) {
+        continue;
+      }
       const activePage = humanPages[secondTurn.activeIndex]!;
       const prevVersion = secondTurn.snapshot.version;
       await selectAndSubmitThirteenMove(activePage, secondTurn.snapshot, 'tap');
@@ -1445,7 +1516,9 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
           return next.over || next.version > prevVersion;
         })
         .toBe(true);
+      playedSecondGameMove = true;
     }
+    expect(playedSecondGameMove).toBe(true);
   } finally {
     hostWs.dispose();
     await hostContext.close();
