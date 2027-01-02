@@ -1907,14 +1907,16 @@ describe('RoomManager.peek', () => {
     const host = manager.createRoom('challenge24', 'Ann');
     manager.join(host.code, 'Ben');
     const before = manager.lobbyInfo(host.code);
-    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: false, full: false });
+    const seen = { gameId: 'challenge24', playing: false, maxSeats: 3 };
+    expect(manager.peek(host.code)).toEqual({ ...seen, started: false, full: false, seats: 2 });
     expect(manager.lobbyInfo(host.code)).toEqual(before);
 
     manager.start(host.code, host.playerId);
-    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: true, full: false });
+    const live = { ...seen, started: true, playing: true };
+    expect(manager.peek(host.code)).toEqual({ ...live, full: false, seats: 2 });
     // A late joiner waiting for the next game takes the last seat.
     manager.join(host.code, 'Cy');
-    expect(manager.peek(host.code)).toEqual({ gameId: 'challenge24', started: true, full: true });
+    expect(manager.peek(host.code)).toEqual({ ...live, full: true, seats: 3 });
   });
 
   it('tells nothing without the password, or to a removed player', () => {

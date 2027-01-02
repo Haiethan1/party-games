@@ -154,7 +154,13 @@ export interface JoinRoomResult {
 export interface RoomPeek {
   gameId: string;
   started: boolean;
+  /** A game is underway; false on the results screen, where `started` stays true. */
+  playing: boolean;
+  /** No seat is left to take; players in the queue have a claim on the open ones. */
   full: boolean;
+  /** Occupied seats, bots and next-game seats included. */
+  seats: number;
+  maxSeats: number;
 }
 
 export interface ReconnectResult {
@@ -386,9 +392,13 @@ export class RoomManager {
     return room;
   }
 
+  private seatCount(room: InternalRoom): number {
+    return room.players.filter((p) => !p.left).length + room.waiting.length;
+  }
+
   /** Seats held for the next game; the queue counts too, except while admitting from it. */
   private isFull(room: InternalRoom, admission = false): boolean {
-    const held = room.players.filter((p) => !p.left).length + room.waiting.length;
+    const held = this.seatCount(room);
     return held + (admission ? 0 : room.queue.length) >= room.plugin.maxPlayers;
   }
 
@@ -616,7 +626,14 @@ export class RoomManager {
   peek(code: string, password?: string, source = 'local', clientId?: string): RoomPeek {
     this.watch(code, password, source, clientId);
     const room = this.getRoom(code);
-    return { gameId: room.gameId, started: room.started, full: this.isFull(room) };
+    return {
+      gameId: room.gameId,
+      started: room.started,
+      playing: room.started && !room.plugin.isTerminal(room.state as never),
+      full: this.isFull(room),
+      seats: this.seatCount(room),
+      maxSeats: room.plugin.maxPlayers,
+    };
   }
 
   enqueue(watched: SpectatedRoom, name: string, clientId?: string, avatar?: unknown): string {

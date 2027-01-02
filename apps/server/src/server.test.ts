@@ -1580,7 +1580,16 @@ describe('private rooms', () => {
         code: ` ${made.code.toLowerCase()} `,
         password: made.password,
       });
-      expect(seen).toEqual({ ok: true, gameId: 'challenge24', started: false, full: false });
+      expect(seen).toEqual({
+        ok: true,
+        gameId: 'challenge24',
+        started: false,
+        playing: false,
+        full: false,
+        seats: 1,
+        maxSeats: expect.any(Number),
+        watchable: true,
+      });
       const joined = await ask<{ ok: boolean }>(ben, 'room:join', {
         code: made.code,
         name: 'Ben',
@@ -1865,6 +1874,28 @@ describe('spectators', () => {
       return { socket, captured, views, left };
     };
   };
+
+  it('tells a visitor when no more people can watch', async () => {
+    const srv = await createServer({ port: 0, ipRateLimitCapacity: 100 });
+    servers.push(srv);
+    const open = async () => {
+      const socket = await connectClient(serverUrl(srv), []);
+      sockets.push(socket);
+      return socket;
+    };
+    const { code } = await emitAck<{ code: string }>(await open(), 'room:create', {
+      gameId: 'challenge24',
+      name: 'Ann',
+    });
+    const watchers: ClientSocket[] = [];
+    for (let i = 0; i < 20; i++) {
+      watchers.push(await open());
+      await emitAck(watchers[i]!, 'room:watch', { code });
+    }
+    expect(await emitAck(await open(), 'room:peek', { code })).toMatchObject({ watchable: false });
+    // A socket that already watches is not counted against itself.
+    expect(await emitAck(watchers[0]!, 'room:peek', { code })).toMatchObject({ watchable: true });
+  });
 
   it('converts both tabs of a stepped-down seat without sending them home', async () => {
     const connect = await start(1000);
