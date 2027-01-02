@@ -239,26 +239,19 @@ describe('chooseBotAction', () => {
     expect(chosen).not.toEqual({ type: 'play', cards: ['9S'] });
   });
 
-  it('hard plans its exit by choosing the lead that leaves the fewest remaining combos', () => {
-    // Hand: 3S, 4C, 5D, 6H, 6S (a pair of 6s + run 3-4-5, or run 3-4-5-6 + single 6).
-    // Both partition to 2 combos, so add 7D: 3-4-5 + 6-6 + 7 (3 combos) vs 3-4-5-6-7 + 6 (2 combos).
-    // Leading 3S-4C-5D-6H-7D leaves just a single 6S (1 combo to go out!).
-    // Leading 3S-4C-5D leaves 6H, 6S, 7D (2 combos).
-    const view = makeView({
-      hand: ['3S', '4C', '5D', '6H', '6S', '7D'],
-      handCounts: { p1: 6, p2: 8, p3: 7, p4: 9 },
-      lastPlay: null,
-    });
+  it('hard plans its exit where normal leaves an extra turn', () => {
+    // Normal sheds the pair of 3s and is left with 4 and 5; one 3 or the run leaves a single combo.
+    const view = makeView({ hand: ['3S', '3C', '4D', '5H'], lastPlay: null });
     const legalActions: ThirteenAction[] = [
       { type: 'play', cards: ['3S'] },
-      { type: 'play', cards: ['3S', '4C', '5D'] },
-      { type: 'play', cards: ['3S', '4C', '5D', '6H'] },
-      { type: 'play', cards: ['3S', '4C', '5D', '6H', '7D'] },
-      { type: 'play', cards: ['6H', '6S'] },
-      { type: 'play', cards: ['7D'] },
+      { type: 'play', cards: ['3S', '3C'] },
+      { type: 'play', cards: ['3S', '4D', '5H'] },
+      { type: 'play', cards: ['5H'] },
     ];
-    const chosen = chooseBotAction(view, legalActions, () => 0, 'hard');
-    expect(chosen).toEqual({ type: 'play', cards: ['3S', '4C', '5D', '6H', '7D'] });
+    expect(chooseBotAction(view, legalActions, () => 0, 'normal')).toEqual(legalActions[1]);
+    expect([legalActions[0], legalActions[2]]).toContainEqual(
+      chooseBotAction(view, legalActions, () => 0, 'hard'),
+    );
   });
 
   it('hard reacts to an opponent holding 1 card by not leading a low single', () => {
