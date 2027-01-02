@@ -45,6 +45,7 @@ export function PlayerHandPanel({
   hints,
   setNotice,
   submitting,
+  actionsDisabled = false,
   handlePass,
   passEval,
   playEval,
@@ -72,6 +73,7 @@ export function PlayerHandPanel({
   hints: { disabledIds: string[]; recommendPass: boolean } | null;
   setNotice: Dispatch<SetStateAction<string | null>>;
   submitting: boolean;
+  actionsDisabled?: boolean | undefined;
   handlePass: () => void;
   passEval: PassEvaluation;
   playEval: PlayEvaluation;
@@ -194,7 +196,9 @@ export function PlayerHandPanel({
             <Button
               variant="ghost"
               size="md"
-              disabled={(hints?.recommendPass ? false : !passEval.canPass) || submitting}
+              disabled={
+                (hints?.recommendPass ? false : !passEval.canPass) || submitting || actionsDisabled
+              }
               loading={Boolean(hints?.recommendPass && submitting)}
               onClick={handlePass}
               className={[
@@ -226,7 +230,9 @@ export function PlayerHandPanel({
             <Button
               variant="primary"
               size="md"
-              disabled={Boolean(hints?.recommendPass) || !playEval.canPlay || submitting}
+              disabled={
+                Boolean(hints?.recommendPass) || !playEval.canPlay || submitting || actionsDisabled
+              }
               loading={Boolean(!hints?.recommendPass && submitting)}
               onClick={handlePlay}
               className="col-span-2 min-w-0 border-2! border-solid! border-(--pg-overlay)/20! font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"

@@ -26,6 +26,7 @@ export interface ScreenProps<V> {
   view: V;
   version: number;
   bumpedPlayerId: string | null;
+  seatConfirmed?: boolean | undefined;
   onAction: (
     action: GameAction,
     version: number,
@@ -79,5 +80,11 @@ export interface Game<V extends GameView> {
       selfId: string | null,
       sawLobby?: boolean,
     ) => UpdateEffects;
+    confirmAction: (
+      previous: V | null,
+      next: V,
+      action: GameAction,
+      selfId: string | null,
+    ) => boolean;
   };
 }

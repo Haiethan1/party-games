@@ -1,5 +1,5 @@
 import { ChatBubble } from './Chat.js';
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import {
@@ -28,6 +28,7 @@ export interface Challenge24ScreenProps {
   view: Challenge24View;
   version: number;
   bumpedPlayerId: string | null;
+  seatConfirmed?: boolean | undefined;
   onSubmitAnswer: (
     expression: string,
     expectedVersion: number,
@@ -57,10 +58,12 @@ export function Challenge24Screen({
   view,
   version,
   bumpedPlayerId,
+  seatConfirmed = true,
   onSubmitAnswer,
 }: Challenge24ScreenProps) {
   const [builder, dispatch] = useReducer(builderReducer, view.hand, createBuilderState);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
 
@@ -79,15 +82,17 @@ export function Challenge24Screen({
 
   const serverExpression = buildServerExpression(builder.tokens);
   const displayExpression = buildDisplayExpression(builder.tokens);
-  const canSubmit = builder.tokens.length > 0 && !submitting;
+  const canSubmit = builder.tokens.length > 0 && !submitting && seatConfirmed;
 
   const triggerSubmit = async () => {
-    if (!canSubmit) {
+    if (!canSubmit || submittingRef.current) {
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     setErrorReason(null);
     const result = await onSubmitAnswer(serverExpression, version);
+    submittingRef.current = false;
     setSubmitting(false);
     if (!result.ok) {
       setErrorReason(result.errorMessage ?? 'Invalid expression');
