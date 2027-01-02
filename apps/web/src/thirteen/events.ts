@@ -1,6 +1,6 @@
 import { isBreakerKind, parseCardId, type ThirteenView } from '@party-games/thirteen';
 import { formatCardLabel, type ToastVariant } from '@party-games/ui-kit';
-import { formatComboName } from './logic.js';
+import { explainTableState, formatComboName } from './logic.js';
 import type { Cue } from '../games/types.js';
 
 export function detectCues(
@@ -124,6 +124,13 @@ export function announceThirteen(
       const verb = winners.length > 1 || winners[0] === selfId ? 'win' : 'wins';
       messages.push(`${winnerNames} ${verb}${instant.length ? ' immediately' : ''}.`);
     }
+  } else if (
+    !next.over &&
+    !next.lastPlay &&
+    (!prev || prev.lastPlay || endedTrick || deal || prev.over)
+  ) {
+    const explanation = explainTableState(next, names, selfId);
+    if (explanation) messages.push(explanation);
   } else if (
     !next.over &&
     next.currentTurn &&
