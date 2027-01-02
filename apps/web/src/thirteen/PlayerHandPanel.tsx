@@ -1,11 +1,10 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { ThirteenView } from '@party-games/thirteen';
 import {
   Badge,
   Button,
   CheckIcon,
   Hand,
-  StagingTray,
   compareThirteenByRank,
   compareThirteenBySuit,
   type HandSortOption,
@@ -20,7 +19,6 @@ import {
   type PassEvaluation,
 } from './logic.js';
 import { setBeginnerHints } from './hints.js';
-import type { StagingState } from './staging.js';
 
 const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
   { id: 'rank', label: 'Rank (13)', comparator: compareThirteenByRank },
@@ -28,6 +26,7 @@ const THIRTEEN_SORT_OPTIONS: readonly HandSortOption[] = [
 ];
 
 export function PlayerHandPanel({
+  tray,
   selfInactive,
   playerId,
   lastPlayPlayerName,
@@ -53,12 +52,8 @@ export function PlayerHandPanel({
   notice,
   isMyTurn,
   handleStageSelected,
-  stagedCards,
-  version,
-  staging,
-  cancelPreMove,
-  onRemoveStage,
 }: {
+  tray: ReactNode;
   selfInactive: boolean;
   playerId: string;
   lastPlayPlayerName: string | null;
@@ -84,11 +79,6 @@ export function PlayerHandPanel({
   notice: string | null;
   isMyTurn: boolean;
   handleStageSelected: (when: 'follow' | 'lead') => void;
-  onRemoveStage: (index: number) => void;
-  stagedCards: PlayingCard[];
-  version: number;
-  staging: StagingState;
-  cancelPreMove: (reason: string, clear?: boolean) => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const hint = beginnerHint(
@@ -122,12 +112,7 @@ export function PlayerHandPanel({
             ? `${basePrompt}. ${hint}`
             : basePrompt;
   return (
-    <div
-      className={[
-        'flex w-full min-w-0 flex-col gap-2',
-        !selfInactive ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-stretch' : '',
-      ].join(' ')}
-    >
+    <div className="flex w-full min-w-0 flex-col gap-2">
       <div
         data-hand-origin
         aria-current={isMyTurn && !selfInactive ? 'step' : undefined}
@@ -309,30 +294,7 @@ export function PlayerHandPanel({
         </div>
       </div>
 
-      {/* Pre-move Staging Tray */}
-      {!selfInactive ? (
-        <StagingTray
-          cards={stagedCards}
-          stages={staging.stages.map((stage) => ({
-            when: stage.when,
-            cards: stagedCards.filter((card) => stage.cardIds.includes(card.id)),
-          }))}
-          onRemoveStage={onRemoveStage}
-          stateVersion={version}
-          stagedAtVersion={null}
-          statusMessage={
-            notice ??
-            (staging.stages[0]?.when === 'lead'
-              ? 'Plays only if you lead the next pile; otherwise the queue stops'
-              : staging.stages[0]?.when === 'follow'
-                ? 'Waiting for your turn — plays automatically when your turn arrives'
-                : undefined)
-          }
-          emptyMessage="Select cards and stage a pre-move to play automatically on your turn"
-          onClear={() => cancelPreMove('cleared by player')}
-          className="h-full"
-        />
-      ) : null}
+      {tray}
     </div>
   );
 }
