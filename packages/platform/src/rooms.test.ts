@@ -1934,4 +1934,29 @@ describe('RoomManager.peek', () => {
       expect.objectContaining({ code: 'removed' }),
     );
   });
+
+  it('reports started: true, playing: false when a game has really finished', () => {
+    const manager = make();
+    const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
+    manager.join(host.code, 'Ben');
+    manager.start(host.code, host.playerId);
+    const view = manager.viewFor(host.code, host.playerId);
+    const expr = solve((view.view as Challenge24View).hand);
+    expect(expr).not.toBeNull();
+    manager.submit(
+      host.code,
+      host.playerId,
+      { type: 'answer', expression: expr as string },
+      view.version,
+    );
+    expect((manager.viewFor(host.code, host.playerId).view as Challenge24View).over).toBe(true);
+    expect(manager.peek(host.code)).toEqual({
+      gameId: 'challenge24',
+      started: true,
+      playing: false,
+      full: false,
+      seats: 2,
+      maxSeats: 3,
+    });
+  });
 });

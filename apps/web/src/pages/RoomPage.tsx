@@ -49,6 +49,21 @@ const CONNECT_TIMEOUT_MS = 8000;
 const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connection and try again.';
 const MAX_RECONNECT_RETRIES = 3;
 const RECONNECT_RETRY_BASE_MS = 1000;
+const UNAVAILABLE_ERROR_CODES = new Set(['wrong-password', 'not-found', 'removed']);
+
+function toPeekError(error: {
+  code: string;
+  message: string;
+}): { code: string; message: string } | null {
+  if (!UNAVAILABLE_ERROR_CODES.has(error.code)) return null;
+  return {
+    code: error.code,
+    message:
+      error.code === 'not-found'
+        ? 'This room does not exist, or it has closed or expired (idle rooms are removed). Check the 4-letter code and try again.'
+        : formatServerError(error),
+  };
+}
 
 function SpectatorRoster({ names }: { names?: string[] | undefined }) {
   if (!names?.length) return null;
@@ -113,9 +128,15 @@ export function RoomPage() {
     watchable: boolean;
   } | null>(null);
   const [peekError, setPeekError] = useState<{ code: string; message: string } | null>(null);
+  const [answeredPeekKey, setAnsweredPeekKey] = useState<string | null>(null);
   const [peekSeq, setPeekSeq] = useState(0);
   const [forcedFull, setForcedFull] = useState(false);
   const lastPeekKeyRef = useRef('');
+  const peekKey = `${roomCode}#${hash}`;
+  const roomCodeRef = useRef(roomCode);
+  roomCodeRef.current = roomCode;
+  const peekKeyRef = useRef(peekKey);
+  peekKeyRef.current = peekKey;
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
@@ -615,6 +636,7 @@ export function RoomPage() {
       clientId: getClientId(),
     }).then((ack) => {
       if (!current) return;
+      setAnsweredPeekKey(peekKey);
       if (ack.ok) {
         // The fresh answer replaces what a room-full reply implied.
         setForcedFull(false);
@@ -628,14 +650,9 @@ export function RoomPage() {
           maxSeats: ack.maxSeats,
           watchable: ack.watchable,
         });
-      } else if (['wrong-password', 'not-found', 'removed'].includes(ack.error.code)) {
-        setPeekError({
-          code: ack.error.code,
-          message:
-            ack.error.code === 'not-found'
-              ? 'This room does not exist, or it has closed or expired (idle rooms are removed). Check the 4-letter code and try again.'
-              : formatServerError(ack.error),
-        });
+      } else {
+        const unavailable = toPeekError(ack.error);
+        if (unavailable) setPeekError(unavailable);
       }
     });
     return () => {
@@ -643,6 +660,7 @@ export function RoomPage() {
     };
   }, [needsJoinPrompt, roomCode, hash, peekSeq, socket, roomState, playerId, spectating]);
 
+  const peekPending = answeredPeekKey !== peekKey;
   const activePeek = peek?.code === roomCode ? peek : null;
   const peekIsFull = Boolean(activePeek?.full || forcedFull);
   const peekIsWatchable = activePeek ? activePeek.watchable : true;
@@ -681,10 +699,16 @@ export function RoomPage() {
     await emitQueueJoin(trimmed);
   };
 
+  const pendingJoinRef = useRef<number | null>(null);
+  const joinReqSeqRef = useRef(0);
   /** The room whose `room:watch` reply is still on its way. */
   const pendingWatchRef = useRef<string | null>(null);
   useEffect(
     () => () => {
+      if (pendingJoinRef.current !== null) {
+        pendingJoinRef.current = null;
+        setJoining(false);
+      }
       if (pendingWatchRef.current === null) return;
       // Sent now, not on the reply: it must reach the server before any later create or join.
       pendingWatchRef.current = null;
@@ -702,6 +726,10 @@ export function RoomPage() {
     }
     const trimmed = validateJoinName();
     if (!trimmed) return;
+    const requestRoomCode = roomCode;
+    const requestInviteKey = peekKey;
+    const reqId = ++joinReqSeqRef.current;
+    pendingJoinRef.current = reqId;
     setJoinError(null);
     setJoining(true);
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
@@ -709,16 +737,27 @@ export function RoomPage() {
       'room:join',
       // A private room's password rides in the link's #fragment, which never reaches a server log.
       {
-        code: roomCode,
+        code: requestRoomCode,
         name: trimmed,
         ...(avatar ? { avatar } : {}),
         password: window.location.hash.slice(1),
         clientId: getClientId(),
       },
     );
-    setJoining(false);
+    if (pendingJoinRef.current === reqId) {
+      pendingJoinRef.current = null;
+      setJoining(false);
+    }
 
     if (!ack.ok) {
+      if (peekKeyRef.current !== requestInviteKey) return;
+      const unavailable = toPeekError(ack.error);
+      if (unavailable) {
+        setPeek(null);
+        setForcedFull(false);
+        setPeekError(unavailable);
+        return;
+      }
       if (ack.error.code === 'room-full') {
         setForcedFull(true);
         setPeekSeq((n) => n + 1);
@@ -727,39 +766,50 @@ export function RoomPage() {
       return;
     }
 
-    setSpectating(false);
     saveSeat({
       seatToken: ack.seatToken,
       code: ack.code,
       name: trimmed,
       ...(avatar ? { avatar } : {}),
     });
+    if (roomCodeRef.current !== requestRoomCode) return;
+    setSpectating(false);
     setPlayerId(ack.playerId);
     setNeedsJoinPrompt(false);
   };
 
   const handleWatch = async (): Promise<boolean> => {
+    const requestRoomCode = roomCode;
+    const requestInviteKey = peekKey;
     setJoinError(null);
     setJoining(true);
     const name = joinName.trim();
-    pendingWatchRef.current = roomCode;
+    pendingWatchRef.current = requestRoomCode;
     const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
-      code: roomCode,
+      code: requestRoomCode,
       password: window.location.hash.slice(1),
       clientId: getClientId(),
       ...(name ? { name } : {}),
     });
     // Left while the reply was on its way.
-    if (pendingWatchRef.current !== roomCode) return false;
+    if (pendingWatchRef.current !== requestRoomCode) return false;
     pendingWatchRef.current = null;
     setJoining(false);
     if (!ack.ok) {
+      if (peekKeyRef.current !== requestInviteKey) return false;
+      const unavailable = toPeekError(ack.error);
+      if (unavailable) {
+        setPeek(null);
+        setForcedFull(false);
+        setPeekError(unavailable);
+        return false;
+      }
       // The last watching place may have just gone; ask again.
       if (ack.error.code === 'room-full') setPeekSeq((n) => n + 1);
       setJoinError(formatServerError(ack.error));
       return false;
     }
-    setWatching(roomCode, true, name, avatar);
+    setWatching(requestRoomCode, true, name, avatar);
     spectatingRef.current = true;
     setSpectating(true);
     setNeedsJoinPrompt(false);
@@ -1168,7 +1218,12 @@ export function RoomPage() {
                 Back to Hub
               </Button>
             </div>
-            {peekError ? (
+            {peekPending ? (
+              <div className="flex items-center justify-center gap-3 py-6">
+                <SpinnerIcon size={20} className="text-(--pg-primary-icon)" />
+                <span className="text-sm font-medium text-(--pg-text-muted)">Looking up room…</span>
+              </div>
+            ) : peekError ? (
               <div>
                 <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
                   {peekError.code === 'wrong-password'
@@ -1189,10 +1244,14 @@ export function RoomPage() {
                       {getGame(activePeek.gameId) ? (
                         <Badge variant="default">{getGame(activePeek.gameId)?.label}</Badge>
                       ) : null}
-                      <span className="tabular-nums">
-                        {activePeek.seats} of {activePeek.maxSeats} seats taken
-                      </span>
-                      <span aria-hidden="true">·</span>
+                      {!forcedFull ? (
+                        <>
+                          <span className="tabular-nums">
+                            {activePeek.seats} of {activePeek.maxSeats} seats taken
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      ) : null}
                       <span>
                         {activePeek.playing
                           ? 'Game underway'
