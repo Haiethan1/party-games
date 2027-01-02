@@ -390,7 +390,7 @@ export function RoomPage() {
       sawLobbyRef.current = false;
       if (effects.announcement !== undefined) setAnnouncement(effects.announcement);
       if (effects.cues?.length) {
-        playCues(effects.cues);
+        if (!effects.silent) playCues(effects.cues);
         setEffectsOverlay((previous) => ({ id: previous.id + 1, cues: effects.cues ?? [] }));
       }
       for (const toast of effects.toasts ?? []) pushToast(toast);
@@ -967,21 +967,23 @@ export function RoomPage() {
           aria-hidden="true"
           className="pg-effects-overlay pointer-events-none fixed inset-0 z-50 overflow-hidden"
         >
-          {effectsOverlay.cues.map((cue) => (
-            <span key={cue} className={`pg-effect pg-effect-${cue}`}>
-              {cue === 'chop'
-                ? '🪓'
-                : cue === 'deal'
-                  ? '🎴🎴🎴'
-                  : cue === 'win'
-                    ? '✦ 🎉 ✦'
-                    : cue === 'turn'
-                      ? '✦'
-                      : cue === 'play'
-                        ? '✧'
-                        : '💨'}
-            </span>
-          ))}
+          {effectsOverlay.cues
+            .filter((cue) => cue !== 'otherTurn')
+            .map((cue) => (
+              <span key={cue} className={`pg-effect pg-effect-${cue}`}>
+                {cue === 'chop'
+                  ? '🪓'
+                  : cue === 'deal'
+                    ? '🎴🎴🎴'
+                    : cue === 'win'
+                      ? '✦ 🎉 ✦'
+                      : cue === 'turn'
+                        ? '✦'
+                        : cue === 'play'
+                          ? '✧'
+                          : '💨'}
+              </span>
+            ))}
         </div>
         <ConnectionBanner visible={showDisconnectBanner} />
         <ConnectionBanner

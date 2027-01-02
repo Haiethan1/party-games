@@ -124,6 +124,6 @@ describe('game registry', () => {
         names,
         null,
       ),
-    ).toEqual({ toasts: [], cues: [], announcement: undefined });
+    ).toEqual({ toasts: [], cues: [], silent: true, announcement: undefined });
   });
 });

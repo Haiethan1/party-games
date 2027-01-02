@@ -85,11 +85,43 @@ describe('sound and visual cues', () => {
       handCounts: { p1: 13, p2: 13, p3: 13, p4: 13 },
       isFirstPlayOfGame: false,
     });
-    expect(detectCues(null, deal, 'p1')).toEqual(['deal', 'turn']);
+    expect(detectCues(null, deal, 'p1', true)).toEqual(['deal', 'turn']);
+    expect(detectCues(null, deal, 'p2', true)).toEqual(['deal', 'otherTurn']);
+    expect(detectCues(null, deal, null, true)).toEqual(['deal']);
+    expect(detectCues(null, deal, 'p1', false)).toEqual(['deal', 'turn']);
     expect(detectCues(makeView({ over: true }), deal, null)).toEqual(['deal']);
     expect(detectCues(null, makeView(), null)).toEqual([]);
     expect(detectCues(null, makeView(), 'p1')).toEqual(['turn']);
+    expect(detectCues(null, makeView(), 'p1', false)).toEqual(['turn']);
     expect(detectCues(makeView(), makeView({ over: true }), 'p1')).toEqual(['win']);
+  });
+  it('emits distinct turn cues for self and other transitions only', () => {
+    const p1Turn = makeView({ currentTurn: 'p1' });
+    const p2Turn = makeView({ currentTurn: 'p2' });
+    const p3Turn = makeView({ currentTurn: 'p3' });
+    // self -> other
+    expect(detectCues(p1Turn, p2Turn, 'p1')).toEqual(['otherTurn']);
+    // other -> self
+    expect(detectCues(p2Turn, p1Turn, 'p1')).toEqual(['turn']);
+    // other -> other
+    expect(detectCues(p2Turn, p3Turn, 'p1')).toEqual(['otherTurn']);
+    // identical view (no cues)
+    expect(detectCues(p1Turn, p1Turn, 'p1')).toEqual([]);
+    expect(detectCues(p2Turn, p2Turn, 'p1')).toEqual([]);
+    // action cue comes before turn cue
+    const play = { player: 'p1', cards: ['3S'], comboKind: 'single' as const, length: 1 };
+    const afterPlay = makeView({
+      currentTurn: 'p2',
+      lastPlay: play,
+      handCounts: { p1: 0, p2: 1, p3: 1, p4: 1 },
+    });
+    expect(detectCues(p1Turn, afterPlay, 'p1')).toEqual(['play', 'otherTurn']);
+    expect(detectCues(p1Turn, afterPlay, 'p2')).toEqual(['play', 'turn']);
+    // game over emits no turn cue
+    expect(detectCues(p1Turn, makeView({ over: true, currentTurn: 'p2' }), 'p1')).toEqual(['win']);
+    // spectator (selfId null) emits no turn cues
+    expect(detectCues(p1Turn, p2Turn, null)).toEqual([]);
+    expect(detectCues(p2Turn, p1Turn, null)).toEqual([]);
   });
 });
 

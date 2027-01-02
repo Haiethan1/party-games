@@ -38,10 +38,10 @@ export function detectCues(
   if (
     selfId &&
     !next.over &&
-    next.currentTurn === selfId &&
-    (!prev || prev.over || prev.currentTurn !== selfId)
+    next.currentTurn !== null &&
+    (deal || !prev || prev.over || prev.currentTurn !== next.currentTurn)
   )
-    cues.push('turn');
+    cues.push(next.currentTurn === selfId ? 'turn' : 'otherTurn');
   return cues;
 }
 

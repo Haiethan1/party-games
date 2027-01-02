@@ -11,7 +11,7 @@ export interface GameViewPayload {
   view: GameView;
 }
 export type Values = Record<string, string | boolean>;
-export type Cue = 'deal' | 'play' | 'pass' | 'chop' | 'win' | 'turn';
+export type Cue = 'deal' | 'play' | 'pass' | 'chop' | 'win' | 'turn' | 'otherTurn';
 export interface ValuesProps {
   values: Values;
   set: (key: string, value: string | boolean) => void;
@@ -38,6 +38,7 @@ export interface ScreenProps<V> {
 export interface UpdateEffects {
   announcement?: string | undefined;
   cues?: Cue[];
+  silent?: boolean;
   toasts?: PushToastInput[];
   winner?: { playerId: string; toast?: PushToastInput };
 }

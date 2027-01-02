@@ -124,6 +124,7 @@ export const thirteen: Game<ThirteenView> = {
           : undefined;
       return {
         cues: detectCues(prev, next, selfId, sawLobby),
+        silent: !prev && !sawLobby,
         ...(winner
           ? { winner: { playerId: winner } }
           : taker
