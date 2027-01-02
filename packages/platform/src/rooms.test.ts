@@ -1933,3 +1933,52 @@ describe('RoomManager.peek', () => {
     );
   });
 });
+
+describe('checkSeat', () => {
+  it('reports a live seat and changes nothing', () => {
+    let now = 0;
+    const manager = new RoomManager({ challenge24 }, { now: () => now, idleMs: 1000 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    manager.setConnected(host.code, host.playerId, false);
+    const before = manager.lobbyInfo(host.code);
+    now = 900;
+    expect(manager.checkSeat(host.seatToken)).toEqual({
+      code: host.code,
+      gameId: 'challenge24',
+    });
+    expect(manager.lobbyInfo(host.code)).toEqual(before);
+    now = 1001;
+    expect(manager.sweepIdle()).toBe(1);
+    expect(manager.checkSeat(host.seatToken)).toBeNull();
+  });
+
+  it('covers waiting, kicked and unknown seats', () => {
+    const manager = new RoomManager({ challenge24 });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    const cara = manager.join(host.code, 'Cara');
+    manager.kick(host.code, host.playerId, cara.playerId);
+    expect(manager.checkSeat(cara.seatToken)).toBeNull();
+    expect(manager.checkSeat('nope')).toBeNull();
+    manager.start(host.code, host.playerId);
+    const dan = manager.join(host.code, 'Dan');
+    expect(manager.checkSeat(dan.seatToken)).toEqual({ code: host.code, gameId: 'challenge24' });
+    expect(manager.checkSeat(bob.seatToken)).toEqual({ code: host.code, gameId: 'challenge24' });
+  });
+
+  it('agrees with reconnect about a seat its player left, without reclaiming it', () => {
+    const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
+    const host = manager.createRoom('challenge24', 'Alice');
+    const bob = manager.join(host.code, 'Bob');
+    manager.start(host.code, host.playerId);
+    manager.leave(host.code, bob.playerId);
+    expect(manager.checkSeat(bob.seatToken)).not.toBeNull();
+    expect(manager.lobbyInfo(host.code).players[1]).toMatchObject({ connected: false });
+    // Someone else takes the free place.
+    manager.join(host.code, 'Cara');
+    expect(manager.checkSeat(bob.seatToken)).toBeNull();
+    expect(() => manager.reconnect(bob.seatToken)).toThrow(
+      expect.objectContaining({ code: 'invalid-token' }),
+    );
+  });
+});

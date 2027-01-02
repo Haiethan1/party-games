@@ -1,10 +1,11 @@
 import type { Avatar } from '@party-games/platform/avatars';
 import { AvatarPicker } from '../components/AvatarPicker.js';
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button, Panel, TextField } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
 import { CodeInput } from '../components/CodeInput.js';
+import { ResumeRooms } from '../components/ResumeRooms.js';
 import { defaultGame, games, getGame } from '../games/registry.js';
 import type { Values } from '../games/types.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
@@ -19,6 +20,7 @@ export function HubPage() {
   const navigate = useNavigate();
   const { socket } = useRoomSocket();
   const location = useLocation();
+  const joinHeadingRef = useRef<HTMLHeadingElement>(null);
   // Why the room page sent the player here. Kept locally so a refresh or Back does not repeat it.
   const [notice] = useState(() => (location.state as { notice?: string } | null)?.notice);
   useEffect(() => {
@@ -30,8 +32,6 @@ export function HubPage() {
   const [avatar, setAvatar] = useState<Avatar | undefined>(() => loadSeats()[0]?.avatar);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [code, setCode] = useState<string>('');
-  // Read once per visit: a dead seat is cleared by the room page, which sends the player back here.
-  const [seats] = useState(() => loadSeats());
   const [codeError, setCodeError] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
   const [errorAction, setErrorAction] = useState<'join' | 'create'>('join');
@@ -176,6 +176,8 @@ export function HubPage() {
         </p>
       ) : null}
 
+      <ResumeRooms onEmptied={() => joinHeadingRef.current?.focus()} />
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
         <Panel variant="elevated" className="flex min-w-0 flex-col gap-4">
           <TextField
@@ -204,16 +206,13 @@ export function HubPage() {
             onSubmit={(e) => void handleJoinRoom(e)}
             className="flex min-w-0 flex-col gap-3 border-t border-(--pg-border) pt-4"
           >
-            <h2 className="font-display text-lg font-semibold text-(--pg-text)">Join friends</h2>
-            {seats.map((seat) => (
-              <Link
-                key={seat.code}
-                to={`/r/${seat.code}`}
-                className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-primary) bg-(--pg-primary)/15 px-4 py-2.5 text-base font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
-              >
-                Back to room {seat.code}
-              </Link>
-            ))}
+            <h2
+              ref={joinHeadingRef}
+              tabIndex={-1}
+              className="font-display text-lg font-semibold text-(--pg-text)"
+            >
+              Join friends
+            </h2>
 
             {formError && errorAction === 'join' ? (
               <p
