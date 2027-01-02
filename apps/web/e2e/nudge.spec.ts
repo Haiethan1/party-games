@@ -74,43 +74,47 @@ for (const { label, viewport, alice, bob } of cases) {
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 0.5);
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
 
-      // The bar text that the Nudge button overlays must not be overlapped by the button or clipped.
+      // The explanation bar must be unclipped and not overlapped by the Nudge button.
+      // (If a bot led first, the bar is intentionally empty and invisible, but still has layout.)
       const barCheck = await sender.evaluate(
         ({ name }) => {
           const btn = document.querySelector(`button[aria-label="Nudge ${name}"]`);
-          const bar = btn?.parentElement?.querySelector('p');
+          const bar = document.querySelector('[data-testid="thirteen-table"] p[data-table-info]');
           if (!btn || !bar) return { ok: false, reason: 'missing bar or button' };
-          const style = getComputedStyle(bar);
-          if (style.visibility === 'hidden' || !bar.textContent?.trim()) {
-            return { ok: true, empty: true };
-          }
-          const barRect = bar.getBoundingClientRect();
-          const btnRect = btn.getBoundingClientRect();
           if (bar.scrollWidth > bar.clientWidth + 1) {
             return {
               ok: false,
               reason: `bar horizontally clipped: scrollWidth=${bar.scrollWidth} clientWidth=${bar.clientWidth}`,
             };
           }
-          const range = document.createRange();
-          const span = bar.querySelector('span') ?? bar;
-          range.selectNodeContents(span);
-          for (const rect of range.getClientRects()) {
-            if (rect.width === 0 || rect.height === 0) continue;
-            const overlapsX = rect.left < btnRect.right - 0.5 && rect.right > btnRect.left + 0.5;
-            const overlapsY = rect.top < btnRect.bottom - 0.5 && rect.bottom > btnRect.top + 0.5;
-            if (overlapsX && overlapsY) {
-              return { ok: false, reason: 'text overlaps nudge button' };
-            }
-            if (rect.left < barRect.left - 0.5 || rect.right > barRect.right + 0.5) {
-              return { ok: false, reason: 'text clipped outside bar' };
-            }
+          const span = bar.querySelector('span');
+          if (!span) return { ok: false, reason: 'missing bar span' };
+          if (span.scrollHeight > span.clientHeight + 1) {
+            return {
+              ok: false,
+              reason: `bar span vertically clipped: scrollHeight=${span.scrollHeight} clientHeight=${span.clientHeight}`,
+            };
           }
-          return { ok: true, empty: false };
+          if (span.scrollWidth > span.clientWidth + 1) {
+            return {
+              ok: false,
+              reason: `bar span horizontally clipped: scrollWidth=${span.scrollWidth} clientWidth=${span.clientWidth}`,
+            };
+          }
+          const barRect = bar.getBoundingClientRect();
+          const btnRect = btn.getBoundingClientRect();
+          const intersectsX =
+            btnRect.left < barRect.right - 0.5 && btnRect.right > barRect.left + 0.5;
+          const intersectsY =
+            btnRect.top < barRect.bottom - 0.5 && btnRect.bottom > barRect.top + 0.5;
+          if (intersectsX && intersectsY) {
+            return { ok: false, reason: 'nudge button intersects bar' };
+          }
+          return { ok: true };
         },
         { name: recipientName },
       );
-      expect(barCheck).toMatchObject({ ok: true });
+      expect(barCheck).toEqual({ ok: true });
 
       await nudgeButton.click();
       await expect(recipient.getByText(`${senderName} nudged you — it's your turn`)).toBeVisible();

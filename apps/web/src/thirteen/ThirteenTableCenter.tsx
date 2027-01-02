@@ -167,26 +167,12 @@ export function ThirteenTableCenter({
         </div>
       </div>
 
-      {/* The button overlays the bar so its height holds and nothing shifts. */}
-      <div className="relative w-full max-w-md">
-        <p
-          data-table-info
-          className={`flex h-[44px] w-full items-center justify-center overflow-hidden rounded-[12px] border border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 py-1 text-center text-xs font-medium leading-tight text-(--pg-success-text-pale) sm:text-sm ${canNudge ? 'px-20' : 'px-3'} ${explanation ? '' : 'invisible'}`}
-        >
-          <span className="line-clamp-2 break-words">{explanation}</span>
-        </p>
-        {canNudge && currentTurnName ? (
-          <button
-            type="button"
-            aria-label={nudged ? `Nudged ${currentTurnName}` : `Nudge ${currentTurnName}`}
-            disabled={nudgeDisabled}
-            onClick={onNudge}
-            className="absolute top-0 right-0 inline-flex h-[44px] min-w-[72px] cursor-pointer items-center justify-center rounded-[12px] border border-(--pg-overlay)/20 bg-(--pg-surface-2) px-3 text-xs font-semibold text-(--pg-text) hover:bg-(--pg-surface-3) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--pg-focus-ring) disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {nudged ? 'Nudged' : 'Nudge'}
-          </button>
-        ) : null}
-      </div>
+      <p
+        data-table-info
+        className={`flex h-[44px] w-full max-w-md items-center justify-center overflow-hidden rounded-[12px] border border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 px-3 py-1 text-center text-xs font-medium leading-tight text-(--pg-success-text-pale) sm:text-sm ${explanation ? '' : 'invisible'}`}
+      >
+        <span className="line-clamp-2 break-words">{explanation}</span>
+      </p>
 
       <div className="relative z-50 flex h-[44px] w-full items-center">
         <PileInspector view={view} playerMap={playerMap} />
@@ -224,6 +210,18 @@ export function ThirteenTableCenter({
             </span>
           ) : null}
         </div>
+        {/* Kept in the 44px status row so it never covers the explanation bar above. */}
+        {canNudge && currentTurnName ? (
+          <button
+            type="button"
+            aria-label={nudged ? `Nudged ${currentTurnName}` : `Nudge ${currentTurnName}`}
+            disabled={nudgeDisabled}
+            onClick={onNudge}
+            className="inline-flex h-[44px] min-w-[72px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-(--pg-overlay)/20 bg-(--pg-surface-2) px-3 text-xs font-semibold text-(--pg-text) hover:bg-(--pg-surface-3) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--pg-focus-ring) disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {nudged ? 'Nudged' : 'Nudge'}
+          </button>
+        ) : null}
       </div>
     </div>
   );
