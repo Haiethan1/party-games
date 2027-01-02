@@ -162,6 +162,7 @@ export function RoomPage() {
   const gameEndedWhileAwayRef = useRef(false);
   const gameViewRef = useRef<GameViewPayload | null>(null);
   const inFlightRef = useRef<InFlightAction | null>(null);
+  const seatTokenRef = useRef<string | null>(null);
 
   const prevViewRef = useRef<GameView | null>(null);
   const sawLobbyRef = useRef(false);
@@ -214,6 +215,7 @@ export function RoomPage() {
   }, [pushToast, settleInFlight]);
 
   const leaveLostSeat = useCallback(() => {
+    seatTokenRef.current = null;
     clearSeat(roomCode);
     hasDisconnectedRef.current = false;
     setHasDisconnected(false);
@@ -340,11 +342,10 @@ export function RoomPage() {
         }
         return;
       }
-      const stored = loadSeat(roomCode);
-      if (!stored) {
+      const seatToken = loadSeat(roomCode)?.seatToken ?? seatTokenRef.current;
+      if (!seatToken) {
         settleInFlight({ ok: false, errorMessage: 'You are no longer seated in this room.' });
         if (playerIdRef.current !== null || roomStateRef.current !== null) {
-          socket.emit('room:leave', {}, () => {});
           setConfirmed(false);
           leaveLostSeat();
           return;
@@ -353,10 +354,11 @@ export function RoomPage() {
         setNeedsJoinPrompt(true);
         return;
       }
+      seatTokenRef.current = seatToken;
 
       setReconnectingSeat(true);
       const ack = await emitAck<{ code: string; playerId: string }>(socket, 'room:reconnect', {
-        seatToken: stored.seatToken,
+        seatToken,
       });
 
       if (seq !== reconnectSeqRef.current) {
@@ -406,6 +408,7 @@ export function RoomPage() {
           const password = roomStateRef.current?.password;
           if (password && !window.location.hash)
             window.history.replaceState(null, '', `#${password}`);
+          seatTokenRef.current = null;
           clearSeat(roomCode);
           setWatching(roomCode, true, name, flagged.avatar);
           setAvatar(flagged.avatar);
@@ -469,6 +472,7 @@ export function RoomPage() {
     setGameView(null);
     setHandMotions({});
     lastHandMotion.current = null;
+    seatTokenRef.current = null;
     playerIdRef.current = null;
     setPlayerId(null);
     setSpectating(false);
@@ -622,6 +626,7 @@ export function RoomPage() {
     const onRoomLeft = (info: { code: string; reason?: string }) => {
       if (info.code !== roomCode) return;
       settleInFlight({ ok: false, errorMessage: 'You left the room.' });
+      seatTokenRef.current = null;
       clearSeat(roomCode);
       setWatching(roomCode, false);
       void navigateRef.current('/', {
@@ -647,6 +652,7 @@ export function RoomPage() {
     ) => {
       if (seat.code !== roomCode) return;
       setWatching(roomCode, false);
+      seatTokenRef.current = seat.seatToken;
       saveSeat(seat);
       ack();
       playerIdRef.current = seat.playerId;
@@ -678,6 +684,7 @@ export function RoomPage() {
       settleInFlight({ ok: false, errorMessage: 'You stepped down from your seat.' });
       const password = roomStateRef.current?.password;
       if (password && !window.location.hash) window.history.replaceState(null, '', `#${password}`);
+      seatTokenRef.current = null;
       clearSeat(roomCode);
       setWatching(roomCode, true, seat.name, seat.avatar);
       playerIdRef.current = null;
@@ -828,6 +835,7 @@ export function RoomPage() {
     }
 
     setSpectating(false);
+    seatTokenRef.current = ack.seatToken;
     saveSeat({
       seatToken: ack.seatToken,
       code: ack.code,
@@ -1133,7 +1141,10 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     // A spectator holds no seat; one saved here belongs to another tab.
-    if (!spectating) clearSeat(roomCode);
+    if (!spectating) {
+      seatTokenRef.current = null;
+      clearSeat(roomCode);
+    }
     setWatching(roomCode, false);
     socket.emit('room:leave', {}, () => {});
     void navigate('/');

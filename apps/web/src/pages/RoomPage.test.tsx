@@ -1679,9 +1679,11 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
     window.sessionStorage.clear();
   });
 
-  it('settles an unresolved in-flight action when attemptReconnect finds no stored seat', async () => {
-    // Outcome A: no disconnect, seated player with no stored seat -> emits room:leave and redirects home.
-    await mountConfirmedC24();
+  it('reconnects with the in-memory seat token when storage is cleared and redirects on invalid-token', async () => {
+    let reconnectAck: ((res: unknown) => void) | undefined;
+    await mountConfirmedC24((event, _payload, ack) => {
+      if (event === 'room:reconnect') reconnectAck = ack;
+    });
 
     buildC24Expression();
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
@@ -1692,31 +1694,54 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
     });
     expect(screen.getByText('Checking your move...')).toBeInTheDocument();
 
-    // Lose the stored seat before the next reconnect attempt runs (without disconnecting).
+    // Clear storage before the next reconnect attempt runs.
+    reconnectAck = undefined;
     mockSocket.emit.mockClear();
     window.localStorage.clear();
     await act(async () => {
       mockSocket.trigger('connect');
     });
 
-    expect(screen.queryByText('Checking your move...')).not.toBeInTheDocument();
-    expect(mockSocket.emit).toHaveBeenCalledWith('room:leave', {}, expect.any(Function));
-    expect(screen.getByText('Hub page')).toBeInTheDocument();
-    expect(screen.getByTestId('notice')).toHaveTextContent(/no longer return to your seat/i);
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:reconnect',
+      { seatToken: 'tok-123' },
+      expect.any(Function),
+    );
+    expect(mockSocket.emit.mock.calls.filter(([e]) => e === 'room:leave')).toHaveLength(0);
+    expect(screen.queryByText('Hub page')).not.toBeInTheDocument();
+    expect(screen.getByText('Checking your move...')).toBeInTheDocument();
 
-    // Outcome B: after a disconnect -> clear room state and redirect home with lost-seat notice.
-    cleanup();
-    await mountConfirmedC24();
-    buildC24Expression();
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    // Settle only after the reconnect ack arrives.
+    act(() => {
+      mockSocket.trigger('room:state', c24Room(true, 1));
+      mockSocket.trigger('game:view', { version: 1, view: c24View() });
+    });
+    await act(async () => {
+      reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
+    });
+    expect(screen.queryByText('Checking your move...')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hub page')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText('Your move did not go through. You can try again.').length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // An invalid-token ack then clears the in-memory token and redirects home with the lost-seat notice.
+    reconnectAck = undefined;
+    mockSocket.emit.mockClear();
     mockSocket.connected = false;
     act(() => mockSocket.trigger('disconnect'));
-    window.localStorage.clear();
     mockSocket.connected = true;
     await act(async () => {
       mockSocket.trigger('connect');
     });
+    await act(async () => {
+      reconnectAck?.({
+        ok: false,
+        error: { code: 'invalid-token', message: 'Invalid seat token' },
+      });
+    });
 
+    expect(mockSocket.emit.mock.calls.filter(([e]) => e === 'room:leave')).toHaveLength(0);
     expect(screen.getByText('Hub page')).toBeInTheDocument();
     expect(screen.getByTestId('notice')).toHaveTextContent(/no longer return to your seat/i);
   });
