@@ -101,6 +101,7 @@ type ScreenState = (typeof SCREEN_STATES)[number] & {
   knockedOut?: boolean;
   finished?: boolean;
   passed?: string[];
+  hand?: string[];
   pile?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
   earlierPlays?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
   playerNames?: Record<string, string>;
@@ -198,7 +199,21 @@ async function renderThirteenState(
         players: ['p1', 'p2', 'p3', 'p4'],
         hand: s.finished
           ? []
-          : ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH', '2S'],
+          : (s.hand ?? [
+              '3S',
+              '4C',
+              '5D',
+              '6H',
+              '7S',
+              '8C',
+              '9D',
+              '10H',
+              'JS',
+              'QC',
+              'KD',
+              'AH',
+              '2S',
+            ]),
         // The opening deal is 13 each, the tallest the side seats get.
         handCounts: s.isFirstPlayOfGame
           ? { p1: 13, p2: 13, p3: 13, p4: 13 }
@@ -420,10 +435,12 @@ for (const width of [320, 390]) {
     });
     const page = await context.newPage();
     try {
-      const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      // Only a top breaker on a 2 gives a passed player a legal play.
+      const play = { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 };
       const state = {
         ...SCREEN_STATES[2]!,
         currentTurn: 'p1',
+        hand: ['3S', '3C', '4S', '4C', '5S', '5C', '6S', '6C', 'JS', 'QC', 'KD', 'AH', '2S'],
         playerNames: { p2: 'AlexandertheVeryLongPlay' },
         lastPlay: play,
         pile: [play],
