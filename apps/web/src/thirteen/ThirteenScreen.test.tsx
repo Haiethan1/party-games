@@ -603,6 +603,10 @@ describe('ThirteenScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Beginner hints' }));
     unmount();
     render(<ThirteenScreen {...props} />);
+    expect(screen.getByRole('button', { name: '3 of spades' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Options' }));
     expect(screen.getByRole('button', { name: 'Beginner hints' })).toHaveAttribute(
       'aria-pressed',
