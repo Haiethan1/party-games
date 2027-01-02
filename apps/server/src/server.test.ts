@@ -2287,3 +2287,60 @@ describe('spectators', () => {
     expect(watcher.captured).toEqual([]);
   });
 });
+
+describe('room:checkSeats', () => {
+  it('answers for private rooms without seating the socket or spending its room limit', async () => {
+    const srv = await createServer({ port: 0 });
+    const url = serverUrl(srv);
+    const [ann, visitor] = [0, 1].map(() => createClient(url, { reconnection: false }));
+    try {
+      const made = await emitAck<{ code: string; seatToken: string }>(ann!, 'room:create', {
+        gameId: 'challenge24',
+        name: 'Ann',
+        private: true,
+      });
+      ann!.close();
+      await waitForCondition(() => !srv.manager.lobbyInfo(made.code).players[0]!.connected);
+
+      for (let i = 0; i < ROOM_RATE_LIMIT_CAPACITY; i++) {
+        expect(
+          await emitAck(visitor!, 'room:checkSeats', { seatTokens: [made.seatToken, 'dead'] }),
+        ).toEqual({
+          ok: true,
+          seats: [{ code: made.code, gameId: 'challenge24', started: false }, null],
+        });
+      }
+      expect(srv.manager.lobbyInfo(made.code).players[0]!.connected).toBe(false);
+      expect(await emitAck(visitor!, 'room:checkSeats', { seatTokens: [] })).toMatchObject({
+        error: { code: 'rate-limited' },
+      });
+      expect(
+        await emitAck(visitor!, 'room:reconnect', { seatToken: made.seatToken }),
+      ).toMatchObject({ ok: true, code: made.code });
+    } finally {
+      ann!.close();
+      visitor!.close();
+      await srv.close();
+    }
+  });
+
+  it.each([
+    null,
+    {},
+    { seatTokens: 'token' },
+    { seatTokens: [1] },
+    { seatTokens: ['a', 'b', 'c', 'd', 'e', 'f'] },
+  ])('rejects %j', async (payload) => {
+    const srv = await createServer({ port: 0 });
+    const client = createClient(serverUrl(srv), { reconnection: false });
+    try {
+      expect(await emitAck(client, 'room:checkSeats', payload)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-payload' },
+      });
+    } finally {
+      client.close();
+      await srv.close();
+    }
+  });
+});

@@ -38,6 +38,8 @@ const AUTOMATIC_REPORTS = {
 const MAX_SPECTATORS_PER_ROOM = 20;
 export const ROOM_RATE_LIMIT_CAPACITY = 5;
 export const ROOM_RATE_LIMIT_REFILL_PER_SEC = 1;
+// The most seats the web app keeps.
+const MAX_CHECKED_SEATS = 5;
 const IP_RATE_LIMIT_CAPACITY = 30;
 const IP_RATE_LIMIT_REFILL_PER_SEC = 0.5;
 
@@ -656,6 +658,13 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       now,
     });
     const chatBucket = new TokenBucket({ capacity: 20, refillPerSec: 10, now });
+    // Its own and per socket only, so loading the hub never uses up joining or resuming.
+    // Tokens are 128 random bits, so guessing them is not what this limits.
+    const seatCheckBucket = new TokenBucket({
+      capacity: ROOM_RATE_LIMIT_CAPACITY,
+      refillPerSec: ROOM_RATE_LIMIT_REFILL_PER_SEC,
+      now,
+    });
     // Its own, so a host's lobby edits do not use up Start.
     const startBucket = new TokenBucket({
       capacity: ROOM_RATE_LIMIT_CAPACITY,
@@ -782,6 +791,26 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       } catch (err) {
         const errorAck = toErrorAck(err);
         logger.warn('room.error', { event: 'room:reconnect', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
+    socket.on('room:checkSeats', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!seatCheckBucket.consume()) throw new RoomError('rate-limited', 'Rate limit exceeded');
+        const { seatTokens } = assertPlainObject(payload);
+        if (
+          !Array.isArray(seatTokens) ||
+          seatTokens.length > MAX_CHECKED_SEATS ||
+          !seatTokens.every((token) => typeof token === 'string')
+        ) {
+          throw new RoomError('invalid-payload', 'seatTokens must be a short list of strings');
+        }
+        // A dead seat is null, not an error: it is an ordinary answer.
+        sendAck(ack, { ok: true, seats: seatTokens.map((token) => manager.checkSeat(token)) });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:checkSeats', reason: errorAck.error.code });
         sendAck(ack, errorAck);
       }
     });

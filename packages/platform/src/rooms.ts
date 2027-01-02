@@ -157,6 +157,13 @@ export interface RoomPeek {
   full: boolean;
 }
 
+/** What a seat holder learns about their own seat without taking it. */
+export interface SeatStatus {
+  code: string;
+  gameId: string;
+  started: boolean;
+}
+
 export interface ReconnectResult {
   code: string;
   playerId: PlayerId;
@@ -1062,24 +1069,14 @@ export class RoomManager {
     return false;
   }
 
-  reconnect(seatToken: string): ReconnectResult {
-    if (typeof seatToken !== 'string' || seatToken.length === 0) {
-      throw new RoomError('invalid-token', 'Invalid seat token');
-    }
+  /** The room and seat a token still opens, or why it no longer does. Changes nothing. */
+  private findSeat(seatToken: string) {
     const entry = this.seatIndex.get(seatToken);
-    if (!entry) {
-      throw new RoomError('invalid-token', 'Unknown seat token');
-    }
+    if (!entry) return 'Unknown seat token';
     const room = this.rooms.get(entry.code);
-    if (!room) {
-      this.seatIndex.delete(seatToken);
-      throw new RoomError('invalid-token', 'Room no longer exists');
-    }
+    if (!room) return 'Room no longer exists';
     const player = [...room.players, ...room.waiting].find((p) => p.id === entry.playerId);
-    if (!player) {
-      this.seatIndex.delete(seatToken);
-      throw new RoomError('invalid-token', 'Player no longer in room');
-    }
+    if (!player) return 'Player no longer in room';
     if (
       player.left &&
       (room.players.filter((p) => !p.left).length + room.waiting.length >= room.plugin.maxPlayers ||
@@ -1087,9 +1084,29 @@ export class RoomManager {
           (p) => p.name.toLowerCase() === player.name.toLowerCase(),
         ))
     ) {
-      this.seatIndex.delete(seatToken);
-      throw new RoomError('invalid-token', 'Seat no longer available');
+      return 'Seat no longer available';
     }
+    return { room, player };
+  }
+
+  /** Whether reconnect would work, without taking the seat or keeping the room alive. */
+  checkSeat(seatToken: string): SeatStatus | null {
+    const found = this.findSeat(seatToken);
+    if (typeof found === 'string') return null;
+    const { room } = found;
+    return { code: room.code, gameId: room.gameId, started: room.started };
+  }
+
+  reconnect(seatToken: string): ReconnectResult {
+    if (typeof seatToken !== 'string' || seatToken.length === 0) {
+      throw new RoomError('invalid-token', 'Invalid seat token');
+    }
+    const found = this.findSeat(seatToken);
+    if (typeof found === 'string') {
+      this.seatIndex.delete(seatToken);
+      throw new RoomError('invalid-token', found);
+    }
+    const { room, player } = found;
     player.connected = true;
     delete player.disconnectedAt;
     delete player.left;
