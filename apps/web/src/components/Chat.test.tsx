@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { Socket } from 'socket.io-client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { setReportSocket } from '../lib/report.js';
-import { ChatBubble, ChatButton, ChatProvider } from './Chat.js';
+import { useContext, useState } from 'react';
+import { ChatBubble, ChatButton, ChatDockContext, ChatProvider } from './Chat.js';
 
 afterEach(() => {
   cleanup();
@@ -540,4 +541,62 @@ it('sends a problem note separately from chat', async () => {
   );
   expect(screen.getByRole('status')).toHaveTextContent('Sent.');
   setReportSocket(undefined);
+});
+
+it('moves chat into and out of a dock while keeping the draft and Escape focus return', () => {
+  const socket = { on: vi.fn(), off: vi.fn() } as unknown as Socket;
+  function Dock() {
+    const register = useContext(ChatDockContext);
+    const [visible, setVisible] = useState(true);
+    return (
+      <>
+        <button onClick={() => setVisible(!visible)}>Toggle dock</button>
+        {visible ? <div data-testid="chat-dock" ref={register} /> : null}
+      </>
+    );
+  }
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+      <Dock />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  expect(screen.getByTestId('chat-dock')).toContainElement(
+    screen.getByRole('region', { name: 'Room chat' }),
+  );
+  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: 'Draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle dock' }));
+  expect(screen.getByLabelText('Chat message')).toHaveValue('Draft');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.getByRole('button', { name: 'Open chat' })).toHaveFocus();
+});
+
+it('preserves report state and focus when the dock changes without stealing outside focus', () => {
+  const socket = { on: vi.fn(), off: vi.fn() } as unknown as Socket;
+  let register: (node: HTMLDivElement | null) => void = () => {};
+  function Dock() {
+    register = useContext(ChatDockContext);
+    return <div data-testid="dock" />;
+  }
+  render(
+    <ChatProvider socket={socket} room={null} enabled>
+      <ChatButton />
+      <Dock />
+    </ChatProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  const note = screen.getByRole('textbox', { name: 'Problem note' });
+  fireEvent.change(note, { target: { value: 'Draft report' } });
+  note.focus();
+  act(() => register(screen.getByTestId('dock') as HTMLDivElement));
+  expect(screen.getByRole('textbox', { name: 'Problem note' })).toBe(note);
+  expect(note).toHaveValue('Draft report');
+  expect(note).toHaveFocus();
+  const button = screen.getByRole('button', { name: 'Open chat' });
+  button.focus();
+  act(() => register(null));
+  expect(button).toHaveFocus();
+  expect(screen.getByRole('textbox', { name: 'Problem note' })).toBe(note);
 });

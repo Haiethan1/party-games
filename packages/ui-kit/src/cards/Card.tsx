@@ -70,9 +70,10 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
           aria-hidden="true"
           className="ml-auto flex w-[18px] rotate-180 flex-col items-center leading-none"
         >
-          <span className={`font-sans font-bold tracking-tight tabular-nums ${spec.rank}`}>
-            {card.rank}
-          </span>
+          <span
+            data-mirror-rank={card.rank}
+            className={`font-sans font-bold tracking-tight tabular-nums before:content-[attr(data-mirror-rank)] ${spec.rank}`}
+          />
           <SuitIcon suit={card.suit} size={spec.pipCorner} className="mt-0.5 shrink-0" />
         </span>
       ) : null}

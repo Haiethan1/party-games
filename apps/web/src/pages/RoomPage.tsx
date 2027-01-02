@@ -949,7 +949,13 @@ export function RoomPage() {
           isThirteenActive
             ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
             : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-          isWideActive ? 'max-w-5xl' : isLobby || isGameOver ? 'max-w-xl lg:max-w-5xl' : 'max-w-xl',
+          isWideActive
+            ? isThirteenActive
+              ? 'max-w-5xl xl:max-w-[96rem]'
+              : 'max-w-5xl'
+            : isLobby || isGameOver
+              ? 'max-w-xl lg:max-w-5xl'
+              : 'max-w-xl',
         ].join(' ')}
       >
         <ToastViewport toasts={toasts} onDismiss={dismissToast} />
@@ -995,11 +1001,11 @@ export function RoomPage() {
         />
         {isThirteenActive && !spectating ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <AppHeader compact />
+            <AppHeader compact gameUtilitiesMenu="left" />
             {renderCancelBar(roomState, true)}
           </div>
         ) : (
-          <AppHeader compact />
+          <AppHeader compact gameUtilitiesMenu={isThirteenActive ? 'right' : undefined} />
         )}
         {inRoom && !(isThirteenActive && !spectating) ? (
           <SpectatorRoster names={roomState.spectators} />
