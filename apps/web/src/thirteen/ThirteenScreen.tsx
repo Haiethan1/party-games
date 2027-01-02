@@ -128,7 +128,7 @@ export function ThirteenScreen({
   const stagingRef = useRef(staging);
   stagingRef.current = staging;
   const autoSubmitting = useRef(false);
-  const lastManualPassAt = useRef<number | null>(null);
+  const lastPassAt = useRef<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
@@ -305,6 +305,9 @@ export function ThirteenScreen({
     if (submitting) {
       return;
     }
+    if (action.type === 'pass') {
+      lastPassAt.current = performance.now();
+    }
     autoSubmitting.current = auto;
     setSubmitting(true);
     setErrorReason(null);
@@ -342,7 +345,6 @@ export function ThirteenScreen({
     if (!passEval.canPass) {
       return;
     }
-    lastManualPassAt.current = Date.now();
     void submitAction({ type: 'pass' }, false);
   };
 
@@ -351,12 +353,16 @@ export function ThirteenScreen({
       isMyTurn ||
       selfInactive ||
       submitting ||
-      (lastManualPassAt.current !== null && Date.now() - lastManualPassAt.current < 500)
+      (lastPassAt.current !== null && performance.now() - lastPassAt.current < 500)
     ) {
       return;
     }
     if (stagingRef.current.stages.some((stage) => stage.when === 'pass')) {
       setNotice('Already queued');
+      return;
+    }
+    if (stagingRef.current.stages.some((stage) => stage.when === 'lead')) {
+      setNotice('Cannot queue a pass after a lead');
       return;
     }
     setNotice(null);

@@ -267,6 +267,65 @@ describe('thirteen staging', () => {
     ]);
   });
 
+  it('refuses a pass queued after a lead while keeping [pass, lead] and [follow, pass]', () => {
+    const view = makeView({ hand: ['4S', 'KS', '3S'], lastPlay: null });
+    const lead = stageSelection(
+      ['4S'],
+      view.hand,
+      2,
+      false,
+      clearStaging(),
+      'lead',
+      'p1',
+      view.players,
+    );
+    expect(stageSelection([], view.hand, 3, true, lead, 'pass', 'p1', view.players)).toBe(lead);
+
+    const passThenLead = stageSelection(
+      ['KS'],
+      view.hand,
+      2,
+      false,
+      stageSelection([], view.hand, 2, false, clearStaging(), 'pass', 'p1', view.players),
+      'lead',
+      'p1',
+      view.players,
+    );
+    expect(passThenLead.stages).toEqual([
+      { cardIds: [], when: 'pass' },
+      { cardIds: ['KS'], when: 'lead' },
+    ]);
+
+    const followThenPass = stageSelection(
+      [],
+      view.hand,
+      2,
+      false,
+      stageSelection(['4S'], view.hand, 2, false, clearStaging(), 'follow', 'p1', view.players),
+      'pass',
+      'p1',
+      view.players,
+    );
+    expect(followThenPass.stages).toEqual([
+      { cardIds: ['4S'], when: 'follow' },
+      { cardIds: [], when: 'pass' },
+    ]);
+
+    // Removing the middle stage from [follow, lead, follow] never produces [lead, pass],
+    // and removing the lead from [follow, lead] leaves only [follow].
+    const followLead = stageSelection(
+      ['KS'],
+      view.hand,
+      2,
+      false,
+      stageSelection(['4S'], view.hand, 2, false, clearStaging(), 'follow', 'p1', view.players),
+      'lead',
+      'p1',
+      view.players,
+    );
+    expect(removeStage(followLead, 1).stages.map((stage) => stage.when)).toEqual(['follow']);
+  });
+
   it('handles pass advance rules across active, reset, lead, reconnect and invalid states', () => {
     const active = makeView({ currentTurn: 'p2' });
     const passOnActive = stageSelection(

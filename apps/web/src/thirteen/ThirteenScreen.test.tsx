@@ -996,6 +996,80 @@ describe('ThirteenScreen', () => {
     }
   });
 
+  it('ignores a stage-pass tap within 500ms of an auto-pass', async () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn(async () => ({ ok: true }));
+      const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const { rerender } = render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay })}
+          version={4}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. pass');
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p1', lastPlay })}
+          version={5}
+          onAction={onAction}
+        />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5);
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay: null })}
+          version={6}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+
+      vi.advanceTimersByTime(500);
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. pass');
+      expect(onAction).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a notice and refuses to queue a pass after a lead', () => {
+    const onAction = vi.fn();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2' })}
+        version={1}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent(
+      'Cannot queue a pass after a lead',
+    );
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. lead');
+    expect(screen.getByTestId('staging-tray')).not.toHaveTextContent('2. pass');
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   it('auto-submits a staged pass once, handles rejection, and does not replay after remount', async () => {
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     const onAction = vi.fn(async () => ({ ok: true }));

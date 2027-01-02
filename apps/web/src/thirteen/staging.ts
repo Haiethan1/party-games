@@ -47,7 +47,7 @@ export function stageSelection(
 ): StagingState {
   let cardIds: CardId[];
   if (when === 'pass') {
-    if (state.stages.some((stage) => stage.when === 'pass')) return state;
+    if (state.stages.some((stage) => stage.when === 'pass' || stage.when === 'lead')) return state;
     cardIds = [];
   } else {
     const hand = new Set(handIds);
