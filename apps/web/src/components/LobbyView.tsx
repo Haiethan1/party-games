@@ -1,7 +1,8 @@
 import { ChatBubble } from './Chat.js';
+import { BotDifficultySelect, formatBotDifficulty } from './BotDifficultySelect.js';
 import { useEffect, useState } from 'react';
 import { defaultGame, getGame } from '../games/registry.js';
-import type { LobbyInfo } from '@party-games/platform';
+import type { BotDifficulty, LobbyInfo } from '@party-games/platform';
 import {
   Badge,
   Button,
@@ -21,7 +22,7 @@ export interface LobbyViewProps {
   onStart: () => void;
   starting: boolean;
   startError: string | null;
-  onAddBot?: () => void;
+  onAddBot?: (difficulty: BotDifficulty) => void;
   onRemoveBot?: (botPlayerId: string) => void;
   onKick?: (playerId: string) => void;
   botBusy?: boolean;
@@ -65,6 +66,7 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
   const game = getGame(room.gameId) ?? defaultGame;
   const settings = game.lobby;
   const SettingsFields = settings.Fields;
@@ -200,14 +202,22 @@ export function LobbyView({
                 </Button>
               ) : null}
               {isHost && supportsBots && onAddBot ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={isFull || botBusy}
-                  onClick={onAddBot}
-                >
-                  Add bot
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <BotDifficultySelect
+                    value={botDifficulty}
+                    onChange={setBotDifficulty}
+                    disabled={isFull || botBusy}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={isFull || botBusy}
+                    onClick={() => onAddBot(botDifficulty)}
+                    className="min-h-[44px]"
+                  >
+                    Add bot
+                  </Button>
+                </div>
               ) : null}
               <Badge variant={canStart ? 'success' : 'default'}>
                 {room.players.length} / {maxPlayers}
@@ -235,6 +245,9 @@ export function LobbyView({
                       className="min-w-0 border-transparent bg-transparent px-0 py-1"
                     />
                   </div>
+                  {player.isBot ? (
+                    <Badge variant="default">{formatBotDifficulty(player.difficulty)}</Badge>
+                  ) : null}
                   {player.score !== undefined ? (
                     <span className="shrink-0 text-xs font-semibold tabular-nums text-(--pg-text-secondary)">
                       {formatPoints(player.score)}

@@ -15,8 +15,13 @@ export async function replayCli(
       'SELECT id, finished_at, record FROM finished_games ORDER BY finished_at DESC, id DESC',
     );
     for (const row of rows) {
+      const botEntries = row.record.bots ? Object.entries(row.record.bots) : [];
+      const botsSuffix =
+        botEntries.length > 0
+          ? ` bots: ${botEntries.map(([playerId, level]) => `${playerId}=${level}`).join(',')}`
+          : '';
       print(
-        `${row.id} ${new Date(row.finished_at).toISOString()} ${row.record.gameId} ${row.record.players.length} players ${row.record.log.length} moves`,
+        `${row.id} ${new Date(row.finished_at).toISOString()} ${row.record.gameId} ${row.record.players.length} players ${row.record.log.length} moves${botsSuffix}`,
       );
     }
     return;

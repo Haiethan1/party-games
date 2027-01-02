@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
+import type { BotDifficulty, LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import {
   Badge,
   Button,
@@ -711,10 +711,10 @@ export function RoomPage() {
     }
   };
 
-  const handleAddBot = async () => {
+  const handleAddBot = async (difficulty: BotDifficulty = 'normal') => {
     setBotError(null);
     setBotBusy(true);
-    const ack = await emitAck<{ bot: LobbyPlayerInfo }>(socket, 'room:addBot', {});
+    const ack = await emitAck<{ bot: LobbyPlayerInfo }>(socket, 'room:addBot', { difficulty });
     setBotBusy(false);
     if (!ack.ok) {
       setBotError(formatServerError(ack.error));
@@ -1183,7 +1183,7 @@ export function RoomPage() {
               onStart={() => void handleStartGame()}
               starting={starting}
               startError={startError}
-              onAddBot={() => void handleAddBot()}
+              onAddBot={(difficulty) => void handleAddBot(difficulty)}
               onRemoveBot={(id) => void handleRemoveBot(id)}
               onKick={(id) => void handleKick(id)}
               botBusy={botBusy}

@@ -1,3 +1,4 @@
+import type { BotDifficulty, PlayerId } from '@party-games/game-kit';
 import type { SqlExecutor } from './ledger/types.js';
 import type { GameMove, GameSetup, SavedGame } from './rooms.js';
 
@@ -38,11 +39,18 @@ export class SqlGameLog implements GameLog {
     if (!rows.length || rows.some((row, index) => row.step !== index)) return;
     const setup = rows[0]!.entry as GameSetup;
     if (!setup.seed) return;
+    const bots: Record<PlayerId, BotDifficulty> = {};
+    for (const player of setup.players) {
+      if (player.isBot) {
+        bots[player.id] = player.difficulty ?? 'normal';
+      }
+    }
     const record = {
       gameId: setup.gameId,
       seed: setup.seed,
       ...(setup.config === undefined ? {} : { config: setup.config }),
       players: setup.players.map((player) => player.id),
+      ...(Object.keys(bots).length > 0 ? { bots } : {}),
       log: rows.slice(1).map(({ entry }) => {
         const move = entry as GameMove;
         return { actor: move.playerId, action: move.action, at: move.at };
