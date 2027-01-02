@@ -15,8 +15,13 @@ export async function replayCli(
       'SELECT id, finished_at, record FROM finished_games ORDER BY finished_at DESC, id DESC',
     );
     for (const row of rows) {
+      const botEntries = row.record.bots ? Object.entries(row.record.bots) : [];
+      const botsSuffix =
+        botEntries.length > 0
+          ? ` bots: ${botEntries.map(([playerId, level]) => `${playerId}=${level}`).join(',')}`
+          : '';
       print(
-        `${row.id} ${new Date(row.finished_at).toISOString()} ${row.record.gameId} ${row.record.players.length} players ${row.record.log.length} moves`,
+        `${row.id} ${new Date(row.finished_at).toISOString()} ${row.record.gameId} ${row.record.players.length} players ${row.record.log.length} moves${botsSuffix}`,
       );
     }
     return;
@@ -31,6 +36,9 @@ export async function replayCli(
   const plugin = defaultRegistry[record.gameId] as
     GamePlugin<unknown, { type: string }, unknown, unknown> | undefined;
   if (!plugin) throw new Error('Unknown game');
+  if (record.bots && Object.keys(record.bots).length > 0) {
+    print(`Bots: ${JSON.stringify(record.bots)}`);
+  }
   for (const move of record.log) print(JSON.stringify(move));
   const state = replay(plugin, record);
   if (!plugin.isTerminal(state)) throw new Error('Game is not terminal');

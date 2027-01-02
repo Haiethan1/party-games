@@ -44,6 +44,59 @@ it('archives only replay fields, including zero-move games, and rejects gaps', a
   }
 });
 
+it('archives bot difficulties and omits bots when no bots played', async () => {
+  const db = createPgliteExecutor();
+  try {
+    await migrate(db);
+    const log = new SqlGameLog(db);
+    await log.start({
+      roomId: 'room-bots',
+      code: 'BOTS',
+      gameId: 'thirteen',
+      seed: 'bot-seed',
+      hostId: 'p1',
+      config: undefined,
+      players: [
+        { id: 'p1', name: 'Alice', seatToken: 't1', isBot: false },
+        { id: 'p2', name: 'Bot 1', seatToken: null, isBot: true, difficulty: 'hard' },
+        { id: 'p3', name: 'Bot 2', seatToken: null, isBot: true },
+        { id: 'p4', name: 'Bot 3', seatToken: null, isBot: true, difficulty: 'easy' },
+      ],
+    });
+    await log.archive('room-bots');
+    const { rows } = await db.query<{ record: Record<string, unknown> }>(
+      'SELECT record FROM finished_games WHERE seed = $1',
+      ['bot-seed'],
+    );
+    expect(rows[0]?.record['bots']).toEqual({
+      p2: 'hard',
+      p3: 'normal',
+      p4: 'easy',
+    });
+
+    await log.start({
+      roomId: 'room-humans',
+      code: 'HUMN',
+      gameId: 'thirteen',
+      seed: 'human-seed',
+      hostId: 'p1',
+      config: undefined,
+      players: [
+        { id: 'p1', name: 'Alice', seatToken: 't1', isBot: false },
+        { id: 'p2', name: 'Bob', seatToken: 't2', isBot: false },
+      ],
+    });
+    await log.archive('room-humans');
+    const humanRows = await db.query<{ record: Record<string, unknown> }>(
+      'SELECT record FROM finished_games WHERE seed = $1',
+      ['human-seed'],
+    );
+    expect(humanRows.rows[0]?.record).not.toHaveProperty('bots');
+  } finally {
+    await db.close?.();
+  }
+});
+
 it('retains only the newest 100 finished games', async () => {
   const db = createPgliteExecutor();
   try {

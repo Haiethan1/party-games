@@ -5,6 +5,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { isIPv6, SocketAddress } from 'node:net';
+import { BOT_DIFFICULTIES, type BotDifficulty } from '@party-games/game-kit';
 import {
   DEFAULT_IDLE_MS,
   RoomError,
@@ -950,19 +951,31 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (!botBucket.consume() || !consumeIp(socket)) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
+        let difficulty: BotDifficulty = 'normal';
         if (payload !== undefined && typeof payload !== 'function') {
-          assertPlainObject(payload);
+          const body = assertPlainObject(payload);
+          const rawDifficulty = body['difficulty'];
+          if (rawDifficulty !== undefined) {
+            if (
+              typeof rawDifficulty !== 'string' ||
+              !(BOT_DIFFICULTIES as readonly string[]).includes(rawDifficulty)
+            ) {
+              throw new RoomError('invalid-payload', 'Invalid bot difficulty');
+            }
+            difficulty = rawDifficulty as BotDifficulty;
+          }
         }
         const binding = bindings.get(socket.id);
         if (!binding) {
           throw new RoomError('not-in-room', 'Socket is not in a room');
         }
-        const bot = manager.addBot(binding.code, binding.playerId);
+        const bot = manager.addBot(binding.code, binding.playerId, difficulty);
         emitRoomUpdate(binding.code);
         logger.info('room.bot_added', {
           code: binding.code,
           playerId: binding.playerId,
           botId: bot.id,
+          difficulty,
         });
         sendAck(actualAck, { ok: true, bot });
       } catch (err) {

@@ -198,10 +198,46 @@ it.each([null, 'false'])(
       'room:start',
     ]);
     expect(emit.mock.calls[0]![1]).not.toHaveProperty('turnSeconds');
-    expect(emit.mock.calls.slice(1).map((call) => call[1])).toEqual([{}, {}, {}, {}]);
+    expect(emit.mock.calls.slice(1).map((call) => call[1])).toEqual([
+      { difficulty: 'normal' },
+      { difficulty: 'normal' },
+      { difficulty: 'normal' },
+      {},
+    ]);
     expect(localStorage.getItem('party-games-thirteen-beginner-hints')).toBe(preference ?? 'true');
   },
 );
+
+it('sends the selected practice bot difficulty for every bot', async () => {
+  emit.mockReset();
+  emit.mockImplementation((event: string, _payload: unknown, ack: (result: unknown) => void) => {
+    ack(
+      event === 'room:create'
+        ? { ok: true, code: 'ABCD', playerId: 'p1', seatToken: 't' }
+        : { ok: true },
+    );
+  });
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<HubPage />} />
+        <Route path="/r/:code" element={<div>Room reached</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByTestId('game-card-thirteen'));
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+  const select = screen.getByLabelText('Bot difficulty');
+  expect(select).toHaveValue('normal');
+  fireEvent.change(select, { target: { value: 'hard' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Practice with bots' }));
+  await screen.findByText('Room reached');
+  expect(emit.mock.calls.slice(1, 4).map((call) => call[1])).toEqual([
+    { difficulty: 'hard' },
+    { difficulty: 'hard' },
+    { difficulty: 'hard' },
+  ]);
+});
 
 it.each(['room:addBot', 'room:start'])(
   'practice enters the lobby after %s fails',

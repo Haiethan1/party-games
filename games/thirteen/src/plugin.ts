@@ -941,7 +941,7 @@ export const thirteen: GamePlugin<
     return [...(state.hands[player] ?? [])];
   },
 
-  bot(view, legalActions, rng) {
-    return chooseBotAction(view, legalActions, rng.int);
+  bot(view, legalActions, rng, difficulty) {
+    return chooseBotAction(view, legalActions, rng.int, difficulty);
   },
 };

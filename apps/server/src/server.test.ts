@@ -994,6 +994,17 @@ describe('Socket.IO room server', () => {
     expect(srv.manager.hasBots(created.code)).toBe(false);
 
     // Invalid payloads on addBot / removeBot
+    const badDifficulty = await emitAck<AckError>(alice, 'room:addBot', { difficulty: 'genius' });
+    expect(badDifficulty.ok).toBe(false);
+    expect(badDifficulty.error.code).toBe('invalid-payload');
+
+    const badDifficultyType = await emitAck<AckError>(alice, 'room:addBot', { difficulty: 123 });
+    expect(badDifficultyType.ok).toBe(false);
+    expect(badDifficultyType.error.code).toBe('invalid-payload');
+
+    // Refill bucket after invalid difficulty checks so the rate-limit sequence below starts full
+    nowMs += 5_000;
+
     const badAdd = await emitAck<AckError>(alice, 'room:addBot', 'bad');
     expect(badAdd.ok).toBe(false);
     expect(badAdd.error.code).toBe('invalid-payload');
@@ -1002,10 +1013,15 @@ describe('Socket.IO room server', () => {
     expect(badRemove.ok).toBe(false);
     expect(badRemove.error.code).toBe('invalid-payload');
 
-    // Add 1 bot, remove it, add again (5th bot-bucket token), then 6th call hits rate-limited
+    // Add 1 bot (missing difficulty defaults to normal), remove it, add again (5th bot-bucket token), then 6th call hits rate-limited
     const add1 = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
     expect(add1.ok).toBe(true);
-    expect(add1.bot).toMatchObject({ name: 'Bot 1', isBot: true, connected: true });
+    expect(add1.bot).toMatchObject({
+      name: 'Bot 1',
+      isBot: true,
+      connected: true,
+      difficulty: 'normal',
+    });
     expect(srv.manager.hasBots(created.code)).toBe(true);
 
     const rem1 = await emitAck<{ ok: true }>(alice, 'room:removeBot', {
@@ -1013,8 +1029,11 @@ describe('Socket.IO room server', () => {
     });
     expect(rem1.ok).toBe(true);
 
-    const add2 = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
+    const add2 = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {
+      difficulty: 'hard',
+    });
     expect(add2.ok).toBe(true);
+    expect(add2.bot).toMatchObject({ difficulty: 'hard' });
 
     const rateLimitedBot = await emitAck<AckError>(alice, 'room:addBot', {});
     expect(rateLimitedBot.ok).toBe(false);
@@ -1022,10 +1041,14 @@ describe('Socket.IO room server', () => {
 
     // Refill bucket and add remaining 2 bots
     nowMs += 5_000;
-    const addB = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
+    const addB = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {
+      difficulty: 'easy',
+    });
     const addC = await emitAck<{ ok: true; bot: LobbyPlayerInfo }>(alice, 'room:addBot', {});
     expect(addB.ok).toBe(true);
+    expect(addB.bot).toMatchObject({ difficulty: 'easy' });
     expect(addC.ok).toBe(true);
+    expect(addC.bot).toMatchObject({ difficulty: 'normal' });
     expect(srv.manager.lobbyInfo(created.code).players).toHaveLength(4);
     expect(srv.manager.connectedPlayerCount).toBe(2); // Alice + Bob only; bots excluded
 

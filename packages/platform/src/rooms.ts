@@ -1,7 +1,9 @@
 import { isAvatar, type Avatar } from './avatars.js';
 import { randomBytes as nodeRandomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
+  BOT_DIFFICULTIES,
   rngFor,
+  type BotDifficulty,
   type Ctx,
   type GamePlugin,
   type PlayerId,
@@ -81,7 +83,9 @@ export interface GamePluginLike {
   readonly turnTimeout?: boolean | undefined;
   readonly firstTurnExtraMs?: number | undefined;
   secretsOf(state: never, player: PlayerId): string[];
-  readonly bot?: ((view: never, legalActions: never, rng: Rng) => { type: string }) | undefined;
+  readonly bot?:
+    | ((view: never, legalActions: never, rng: Rng, difficulty?: BotDifficulty) => { type: string })
+    | undefined;
 }
 
 export type PluginRegistry = Record<string, GamePluginLike>;
@@ -101,6 +105,8 @@ export interface LobbyPlayerInfo {
   avatar?: Avatar | undefined;
   connected: boolean;
   isBot: boolean;
+  /** Bot difficulty level; only present on bots. */
+  difficulty?: BotDifficulty | undefined;
   steppingDown?: true;
   /** Running total in this lobby; absent until a game has finished. */
   score?: number;
@@ -178,6 +184,7 @@ export interface GameSetup {
     seatToken: string | null;
     clientId?: string | undefined;
     isBot: boolean;
+    difficulty?: BotDifficulty | undefined;
   }[];
 }
 
@@ -220,6 +227,7 @@ interface InternalPlayer {
   clientId?: string | undefined;
   connected: boolean;
   isBot: boolean;
+  difficulty?: BotDifficulty | undefined;
   /** Left a started game on purpose: the seat is dropped when the lobby reopens. */
   left?: boolean;
   // shortcut: pending step-downs are not saved and are cancelled by a server restart.
@@ -274,6 +282,10 @@ interface InternalRoom {
   state: unknown;
   version: number;
   lastActiveAt: number;
+}
+
+function isBotDifficulty(value: unknown): value is BotDifficulty {
+  return typeof value === 'string' && (BOT_DIFFICULTIES as readonly string[]).includes(value);
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -796,11 +808,18 @@ export class RoomManager {
     return true;
   }
 
-  addBot(code: string, requesterId: PlayerId): LobbyPlayerInfo {
+  addBot(
+    code: string,
+    requesterId: PlayerId,
+    difficulty: BotDifficulty = 'normal',
+  ): LobbyPlayerInfo {
     const room = this.getRoom(code);
     this.assertHostLobbyRequester(room, requesterId, 'add bots');
     if (!room.plugin.bot) {
       throw new RoomError('invalid', `Game '${room.gameId}' does not support bots`);
+    }
+    if (!isBotDifficulty(difficulty)) {
+      throw new RoomError('invalid-payload', 'Invalid bot difficulty');
     }
     if (room.players.length >= room.plugin.maxPlayers) {
       throw new RoomError('room-full', `Room '${room.code}' is full`);
@@ -820,11 +839,18 @@ export class RoomManager {
       seatToken: null,
       connected: true,
       isBot: true,
+      difficulty,
     };
     room.players.push(bot);
     delete room.leader;
     room.lastActiveAt = this.now();
-    return { id: bot.id, name: bot.name, connected: bot.connected, isBot: true };
+    return {
+      id: bot.id,
+      name: bot.name,
+      connected: bot.connected,
+      isBot: true,
+      difficulty,
+    };
   }
 
   removeBot(code: string, requesterId: PlayerId, botPlayerId: PlayerId): void {
@@ -1228,13 +1254,14 @@ export class RoomManager {
       ...(room.password ? { password: room.password } : {}),
       turnMs: room.turnMs,
       ...(room.removedClientIds.size > 0 ? { removedClientIds: [...room.removedClientIds] } : {}),
-      players: room.players.map(({ id, name, avatar, seatToken, clientId, isBot }) => ({
+      players: room.players.map(({ id, name, avatar, seatToken, clientId, isBot, difficulty }) => ({
         id,
         name,
         ...(avatar ? { avatar } : {}),
         seatToken,
         ...(clientId !== undefined ? { clientId } : {}),
         isBot,
+        ...(isBot ? { difficulty: difficulty ?? 'normal' } : {}),
       })),
     };
   }
@@ -1266,13 +1293,14 @@ export class RoomManager {
       password: room.password,
       turnMs: room.turnMs,
       removedClientIds: [...room.removedClientIds],
-      players: players.map(({ id, name, avatar, seatToken, clientId, isBot }) => ({
+      players: players.map(({ id, name, avatar, seatToken, clientId, isBot, difficulty }) => ({
         id,
         name,
         ...(avatar ? { avatar } : {}),
         seatToken,
         clientId,
         isBot,
+        ...(isBot ? { difficulty: difficulty ?? 'normal' } : {}),
       })),
     };
   }
@@ -1333,9 +1361,10 @@ export class RoomManager {
       queue: [],
       admitted: [],
       steppedDown: [],
-      players: setup.players.map(({ avatar, ...p }) => ({
+      players: setup.players.map(({ avatar, difficulty, ...p }) => ({
         ...p,
         ...(isAvatar(avatar) ? { avatar } : {}),
+        ...(p.isBot ? { difficulty: isBotDifficulty(difficulty) ? difficulty : 'normal' } : {}),
         connected: p.isBot,
         ...(p.isBot ? {} : { disconnectedAt: this.now() }),
       })),
@@ -1400,6 +1429,7 @@ export class RoomManager {
         ...(p.avatar ? { avatar: p.avatar } : {}),
         connected: p.connected,
         isBot: p.isBot,
+        ...(p.isBot ? { difficulty: p.difficulty ?? 'normal' } : {}),
         ...(p.steppingDown ? { steppingDown: true as const } : {}),
         ...(room.scores ? { score: room.scores[p.id] ?? 0 } : {}),
       })),
@@ -1430,10 +1460,11 @@ export class RoomManager {
       const view = room.plugin.viewFor(room.state as never, player.id);
       const rng = rngFor(room.seed, room.version);
       const botFn = room.plugin.bot;
+      const difficulty = player.difficulty ?? 'normal';
       return {
         playerId: player.id,
         version: room.version,
-        chooseAction: () => botFn(view as never, legalActions as never, rng),
+        chooseAction: () => botFn(view as never, legalActions as never, rng, difficulty),
       };
     }
     return null;

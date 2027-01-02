@@ -1146,3 +1146,40 @@ describe('invite preview', () => {
     expect(screen.getByText(/watchers can join the queue/i)).toBeInTheDocument();
   });
 });
+
+describe('RoomPage bot difficulty', () => {
+  it('sends chosen bot difficulty in room:addBot payload', async () => {
+    saveSeat({ seatToken: 'tok-host', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (typeof ack !== 'function') return;
+      if (event === 'room:reconnect') (ack as (v: unknown) => void)({ ok: true, playerId: 'p1' });
+      if (event === 'room:addBot') {
+        (ack as (v: unknown) => void)({
+          ok: true,
+          bot: { id: 'p2', name: 'Bot 1', connected: true, isBot: true, difficulty: 'hard' },
+        });
+      }
+    });
+    renderRoomPage();
+    await act(async () => {});
+    act(() =>
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'thirteen',
+        host: 'p1',
+        started: false,
+        version: 0,
+        players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('Bot difficulty'), { target: { value: 'hard' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add bot' }));
+    await act(async () => {});
+    expect(mockSocket.emit).toHaveBeenCalledWith(
+      'room:addBot',
+      { difficulty: 'hard' },
+      expect.any(Function),
+    );
+  });
+});

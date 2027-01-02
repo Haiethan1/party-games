@@ -57,8 +57,16 @@ describe('LobbyView bot controls', () => {
     expect(screen.getByTestId('lobby-players')).toHaveTextContent('Bot 1');
     expect(screen.getByTestId('lobby-players')).toHaveTextContent('Bot');
 
+    const diffControl = screen.getByLabelText('Bot difficulty');
+    expect(diffControl).toHaveValue('normal');
+
     fireEvent.click(addBtn);
     expect(onAddBot).toHaveBeenCalledTimes(1);
+    expect(onAddBot).toHaveBeenLastCalledWith('normal');
+
+    fireEvent.change(diffControl, { target: { value: 'hard' } });
+    fireEvent.click(addBtn);
+    expect(onAddBot).toHaveBeenLastCalledWith('hard');
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Bot 1' }));
     expect(onRemoveBot).toHaveBeenCalledWith('p2');
@@ -69,9 +77,9 @@ describe('LobbyView bot controls', () => {
         room={makeLobby({
           players: [
             { id: 'p1', name: 'Alice', connected: true, isBot: false },
-            { id: 'p2', name: 'Bot 1', connected: true, isBot: true },
-            { id: 'p3', name: 'Bot 2', connected: true, isBot: true },
-            { id: 'p4', name: 'Bot 3', connected: true, isBot: true },
+            { id: 'p2', name: 'Bot 1', connected: true, isBot: true, difficulty: 'easy' },
+            { id: 'p3', name: 'Bot 2', connected: true, isBot: true, difficulty: 'normal' },
+            { id: 'p4', name: 'Bot 3', connected: true, isBot: true, difficulty: 'hard' },
           ],
         })}
         playerId="p1"
@@ -85,6 +93,10 @@ describe('LobbyView bot controls', () => {
       />,
     );
 
+    const playersList = screen.getByTestId('lobby-players');
+    expect(playersList).toHaveTextContent('Easy');
+    expect(playersList).toHaveTextContent('Normal');
+    expect(playersList).toHaveTextContent('Hard');
     expect(screen.getByText('4 / 4')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start game' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Add bot' })).toBeDisabled();

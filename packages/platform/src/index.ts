@@ -9,6 +9,7 @@ export {
 } from './ledger/index.js';
 export { SqlGameLog, type GameLog } from './gameLog.js';
 export { TokenBucket, type TokenBucketOptions } from './rateLimit.js';
+export type { BotDifficulty } from '@party-games/game-kit';
 export {
   RoomError,
   RoomManager,

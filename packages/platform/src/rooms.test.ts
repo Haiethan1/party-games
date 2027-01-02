@@ -881,9 +881,21 @@ describe('RoomManager', () => {
     }
 
     const botA = manager.addBot(r.code, r.playerId);
-    expect(botA).toEqual({ id: 'p3', name: 'Bot 2', connected: true, isBot: true });
+    expect(botA).toEqual({
+      id: 'p3',
+      name: 'Bot 2',
+      connected: true,
+      isBot: true,
+      difficulty: 'normal',
+    });
     const botB = manager.addBot(r.code, r.playerId);
-    expect(botB).toEqual({ id: 'p4', name: 'Bot 3', connected: true, isBot: true });
+    expect(botB).toEqual({
+      id: 'p4',
+      name: 'Bot 3',
+      connected: true,
+      isBot: true,
+      difficulty: 'normal',
+    });
     expect(manager.hasBots(r.code)).toBe(true);
 
     // Bots do not count toward connected human count
@@ -943,6 +955,101 @@ describe('RoomManager', () => {
     nowMs = 15_000;
     expect(manager.sweepIdle()).toBe(2);
     expect(manager.activeRoomCount).toBe(0);
+  });
+
+  it('persists bot difficulty across lobby snapshot, mid-game restore, play again, and legacy restore', () => {
+    const seenDifficulties: (string | undefined)[] = [];
+    const botPlugin: GamePlugin<
+      { turn: number; over: boolean; players: string[] },
+      { type: 'move' },
+      { turn: number }
+    > = {
+      id: 'diff-game',
+      minPlayers: 4,
+      maxPlayers: 4,
+      init: (_seed, _config, players) => ({ turn: 0, over: false, players: [...players] }),
+      validate: () => ({ ok: true }),
+      apply: (s) => ({
+        ...s,
+        turn: s.turn + 1,
+        over: s.turn + 1 >= 4,
+      }),
+      legalActions: (s, actor) =>
+        !s.over && s.players[s.turn] === actor ? [{ type: 'move' }] : [],
+      isTerminal: (s) => s.over,
+      viewFor: (s) => ({ turn: s.turn }),
+      settle: (s) => Object.fromEntries(s.players.map((p) => [p, 0])),
+      secretsOf: () => [],
+      bot: (_view, legal, _rng, difficulty) => {
+        seenDifficulties.push(difficulty);
+        return legal[0]!;
+      },
+    };
+
+    const manager = new RoomManager({ 'diff-game': botPlugin });
+    const host = manager.createRoom('diff-game', 'Alice');
+    const b1 = manager.addBot(host.code, host.playerId, 'easy');
+    const b2 = manager.addBot(host.code, host.playerId);
+    const b3 = manager.addBot(host.code, host.playerId, 'hard');
+    expect(b1.difficulty).toBe('easy');
+    expect(b2.difficulty).toBe('normal');
+    expect(b3.difficulty).toBe('hard');
+    // Humans do not carry difficulty
+    expect(manager.lobbyInfo(host.code).players[0]).not.toHaveProperty('difficulty');
+
+    // Lobby restart preserves difficulties
+    const lobbySnap = manager.lobbySnapshot(host.code)!;
+    const afterLobbyRestart = new RoomManager({ 'diff-game': botPlugin });
+    afterLobbyRestart.restore({ setup: lobbySnap, moves: [] });
+    expect(
+      afterLobbyRestart.lobbyInfo(host.code).players.map((p) => (p.isBot ? p.difficulty : 'human')),
+    ).toEqual(['human', 'easy', 'normal', 'hard']);
+
+    // Mid-game restart preserves difficulties and passes them to nextBotTurn
+    manager.start(host.code, host.playerId);
+    const move0 = manager.submit(host.code, host.playerId, { type: 'move' }, 0);
+    const setup = manager.gameSetup(host.code);
+    const moves = [{ playerId: host.playerId, action: { type: 'move' }, at: move0.at }];
+    const restored = new RoomManager({ 'diff-game': botPlugin });
+    restored.restore({ setup, moves });
+    expect(
+      restored.lobbyInfo(host.code).players.map((p) => (p.isBot ? p.difficulty : 'human')),
+    ).toEqual(['human', 'easy', 'normal', 'hard']);
+
+    for (let step = 0; step < 3; step++) {
+      const turn = restored.nextBotTurn(host.code);
+      expect(turn).not.toBeNull();
+      const action = turn!.chooseAction();
+      restored.submit(host.code, turn!.playerId, action, turn!.version);
+    }
+    expect(seenDifficulties).toEqual(['easy', 'normal', 'hard']);
+
+    // Play again preserves bot difficulties
+    restored.settleIfTerminal(host.code);
+    restored.reconnect(host.seatToken);
+    restored.playAgain(host.code, host.playerId);
+    expect(
+      restored.lobbyInfo(host.code).players.map((p) => (p.isBot ? p.difficulty : 'human')),
+    ).toEqual(['human', 'easy', 'normal', 'hard']);
+
+    // Legacy snapshot without difficulty restores bots as normal
+    const legacy = new RoomManager({ 'diff-game': botPlugin });
+    legacy.restore({
+      setup: {
+        ...lobbySnap,
+        code: 'LGCY',
+        players: lobbySnap.players.map((p) => {
+          const rest = { ...p };
+          delete rest.difficulty;
+          return rest;
+        }),
+      },
+      moves: [],
+    });
+    expect(legacy.lobbyInfo('LGCY').players.map((p) => (p.isBot ? p.difficulty : 'human'))).toEqual(
+      ['human', 'normal', 'normal', 'normal'],
+    );
+    expect(legacy.lobbyInfo('LGCY').players[0]).not.toHaveProperty('difficulty');
   });
 
   it('settleIfTerminal computes plugin.settle once, uses unique room instance ids, and never includes seed', () => {

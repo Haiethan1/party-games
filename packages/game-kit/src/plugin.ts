@@ -16,6 +16,9 @@ export type SystemAction = {
 
 export type ValidationResult = { ok: true } | { ok: false; reason: string };
 
+export const BOT_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
+
 /** The id `viewFor` is given for an onlooker without a seat; its view must hold public state only. */
 export const SPECTATOR_ID: PlayerId = 'spectator';
 
@@ -48,12 +51,14 @@ export interface GamePlugin<State, Action extends { type: string }, View, Config
   /** Extra time added to the first turn of a timed game. */
   firstTurnExtraMs?: number;
   /** Optional bot action selector using only the bot's own view and legal actions. */
-  bot?: (view: View, legalActions: Action[], rng: Rng) => Action;
+  bot?: (view: View, legalActions: Action[], rng: Rng, difficulty?: BotDifficulty) => Action;
 }
 
 export interface GameRecord<Action> {
   seed: string;
   config: unknown;
   players: PlayerId[];
+  /** Bot seat difficulties recorded at archive time for reproducible replays. */
+  bots?: Record<PlayerId, BotDifficulty>;
   log: { actor: PlayerId | 'system'; action: Action | SystemAction; at: number }[];
 }

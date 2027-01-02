@@ -1,5 +1,7 @@
+import type { BotDifficulty } from '@party-games/platform';
 import type { Avatar } from '@party-games/platform/avatars';
 import { AvatarPicker } from '../components/AvatarPicker.js';
+import { BotDifficultySelect } from '../components/BotDifficultySelect.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Panel, TextField } from '@party-games/ui-kit';
@@ -37,6 +39,7 @@ export function HubPage() {
   const [errorAction, setErrorAction] = useState<'join' | 'create'>('join');
   const [creating, setCreating] = useState(false);
   const [practicing, setPracticing] = useState(false);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
   const [isPrivate, setIsPrivate] = useState(false);
   const [optionsByGame, setOptionsByGame] = useState<Record<string, Values>>(() =>
     Object.fromEntries(games.map((game) => [game.id, game.hub.initialOptions])),
@@ -101,7 +104,7 @@ export function HubPage() {
       enableBeginnerHintsIfUnset();
       let added = true;
       for (let i = 1; i < selected.minPlayers; i++) {
-        const bot = await emitAck(socket, 'room:addBot', {});
+        const bot = await emitAck(socket, 'room:addBot', { difficulty: botDifficulty });
         if (!bot.ok) {
           added = false;
           break;
@@ -341,16 +344,24 @@ export function HubPage() {
             Create room
           </Button>
           {selected.supportsBots ? (
-            <Button
-              variant="secondary"
-              size="lg"
-              fullWidth
-              loading={practicing}
-              disabled={busy}
-              onClick={() => void handleCreateRoom(true)}
-            >
-              Practice with bots
-            </Button>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <BotDifficultySelect
+                value={botDifficulty}
+                onChange={setBotDifficulty}
+                disabled={busy}
+                className="shrink-0"
+              />
+              <Button
+                variant="secondary"
+                size="lg"
+                fullWidth
+                loading={practicing}
+                disabled={busy}
+                onClick={() => void handleCreateRoom(true)}
+              >
+                Practice with bots
+              </Button>
+            </div>
           ) : null}
         </section>
       </Panel>
