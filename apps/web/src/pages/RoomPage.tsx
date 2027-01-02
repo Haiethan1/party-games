@@ -185,11 +185,14 @@ export function RoomPage() {
     if (!current || current.settled || current.status !== 'unknown') return;
     const latest = gameViewRef.current;
     if (!latest) return;
-    if (latest.version !== current.expectedVersion) {
-      const game = getGameForView(latest.view);
+    const game = getGameForView(latest.view);
+    const sameGameBase = current.baseView !== null && game.room.isView(current.baseView);
+    const movedOn =
+      sameGameBase && Boolean(game.room.tableMovedOn?.(current.baseView, latest.view));
+    if (latest.version !== current.expectedVersion || movedOn) {
       const proved =
-        current.baseView !== null &&
-        game.room.isView(current.baseView) &&
+        sameGameBase &&
+        !movedOn &&
         game.room.confirmAction(current.baseView, latest.view, current.action, current.playerId);
       if (proved) {
         pushToast({ title: 'Your move went through.', variant: 'success' });
@@ -205,6 +208,27 @@ export function RoomPage() {
     pushToast({ title: msg, variant: 'info' });
     settleInFlight({ ok: false, errorMessage: msg });
   }, [pushToast, settleInFlight]);
+
+  const leaveLostSeat = useCallback(() => {
+    clearSeat(roomCode);
+    hasDisconnectedRef.current = false;
+    setHasDisconnected(false);
+    setPlayerId(null);
+    setRoomState(null);
+    setGameView(null);
+    gameViewRef.current = null;
+    setJoinError(null);
+    setReconnectError(null);
+    setReconnectRetryCount(0);
+    // Kicked while offline, lost local seat, and swept room all end up here; the wording must fit any.
+    void navigateRef.current('/', {
+      replace: true,
+      state: {
+        notice:
+          'You can no longer return to your seat — the room has closed, or you are no longer in it.',
+      },
+    });
+  }, [roomCode]);
 
   const bumpTimerRef = useRef<number | null>(null);
   const connectTimerRef = useRef<number | null>(null);
@@ -315,6 +339,15 @@ export function RoomPage() {
       const stored = loadSeat(roomCode);
       if (!stored) {
         settleInFlight({ ok: false, errorMessage: 'You are no longer seated in this room.' });
+        if (playerIdRef.current !== null || roomStateRef.current !== null) {
+          if (!hasDisconnectedRef.current) {
+            setConfirmed(true);
+            return;
+          }
+          setConfirmed(false);
+          leaveLostSeat();
+          return;
+        }
         setResolvingSeat(false);
         setNeedsJoinPrompt(true);
         return;
@@ -383,22 +416,7 @@ export function RoomPage() {
           void attemptReconnect(0);
           return;
         }
-        clearSeat(roomCode);
-        setPlayerId(null);
-        setRoomState(null);
-        setGameView(null);
-        gameViewRef.current = null;
-        setJoinError(null);
-        setReconnectError(null);
-        setReconnectRetryCount(0);
-        // Kicked while offline and swept room both end up here; the wording must fit either.
-        void navigateRef.current('/', {
-          replace: true,
-          state: {
-            notice:
-              'You can no longer return to your seat — the room has closed, or you are no longer in it.',
-          },
-        });
+        leaveLostSeat();
         return;
       }
 
@@ -418,6 +436,7 @@ export function RoomPage() {
     },
     [
       clearReconnectRetryTimer,
+      leaveLostSeat,
       pushToast,
       reconcileInFlight,
       roomCode,
@@ -645,6 +664,14 @@ export function RoomPage() {
       avatar?: Avatar;
     }) => {
       if (seat.code !== roomCode) return;
+      clearReconnectRetryTimer();
+      reconnectSeqRef.current += 1;
+      setReconnectingSeat(false);
+      setReconnectError(null);
+      setReconnectRetryCount(0);
+      hasDisconnectedRef.current = false;
+      setHasDisconnected(false);
+      setConfirmed(true);
       settleInFlight({ ok: false, errorMessage: 'You stepped down from your seat.' });
       const password = roomStateRef.current?.password;
       if (password && !window.location.hash) window.history.replaceState(null, '', `#${password}`);
@@ -831,6 +858,7 @@ export function RoomPage() {
   };
 
   const handleQueue = async () => {
+    if (!seatConfirmedRef.current) return;
     setQueueError(null);
     setQueuePending(true);
     try {
@@ -1008,6 +1036,7 @@ export function RoomPage() {
   };
 
   const handleCancelGame = (skipping: boolean) => {
+    if (!seatConfirmedRef.current) return;
     if (!skipping && !window.confirm('Cancel the game for everyone and go back to the lobby?'))
       return;
     void emitAck(socket, 'room:cancel', {}).then((ack) => {
@@ -1030,9 +1059,10 @@ export function RoomPage() {
         aria-label={
           compact ? (steppingDown ? 'Keep seat' : 'Step down after this game') : undefined
         }
-        disabled={standDownPending}
+        disabled={standDownPending || !seatConfirmed}
         onClick={() =>
           void (async () => {
+            if (!seatConfirmedRef.current) return;
             setStandDownPending(true);
             setStandDownError(null);
             try {
@@ -1064,7 +1094,12 @@ export function RoomPage() {
           </span>
         ) : null}
         {compact ? renderStandDown(room, true) : null}
-        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!seatConfirmed}
+          onClick={() => handleCancelGame(gone.length > 0)}
+        >
           {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
         </Button>
         {compact && room.spectators?.length ? <SpectatorRoster names={room.spectators} /> : null}
@@ -1245,7 +1280,7 @@ export function RoomPage() {
                   onChange={(e) => setJoinName(e.target.value)}
                 />
               ) : null}
-              <Button disabled={queuePending} onClick={() => void handleQueue()}>
+              <Button disabled={queuePending || !seatConfirmed} onClick={() => void handleQueue()}>
                 {queueId ? 'Leave queue' : 'Join queue'}
               </Button>
             </div>

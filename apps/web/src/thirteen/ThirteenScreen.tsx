@@ -401,15 +401,15 @@ export function ThirteenScreen({
   };
 
   useEffect(() => {
-    // On reconnect, game:view arrives before the seat ack; hold pre-moves until confirmed.
-    if (!seatConfirmed) return;
     if (submitting && autoSubmitting.current) return;
     const result = advance(stagingRef.current, view, playerId, version);
-    if (result.type === 'cancel') cancelPreMove(result.reason);
     if (result.type === 'keep' && result.state !== stagingRef.current) {
       stagingRef.current = result.state;
       setStaging(result.state);
     }
+    // On reconnect, game:view arrives before the seat ack; hold back submit/cancel until confirmed.
+    if (!seatConfirmed) return;
+    if (result.type === 'cancel') cancelPreMove(result.reason);
     if (result.type === 'submit') {
       if (submitting) {
         cancelPreMove('another action is still submitting');

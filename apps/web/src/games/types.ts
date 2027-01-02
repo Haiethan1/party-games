@@ -86,5 +86,7 @@ export interface Game<V extends GameView> {
       action: GameAction,
       selfId: string | null,
     ) => boolean;
+    /** Optional check for a state reset or new deal even when the version matches expectedVersion. */
+    tableMovedOn?: (previous: V | null, next: V) => boolean;
   };
 }

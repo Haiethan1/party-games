@@ -1677,6 +1677,7 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
   });
 
   it('settles an unresolved in-flight action when attemptReconnect finds no stored seat', async () => {
+    // Outcome A: no disconnect -> server binding still valid, stay in room and re-confirm.
     await mountConfirmedC24();
 
     buildC24Expression();
@@ -1688,7 +1689,7 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
     });
     expect(screen.getByText('Checking your move...')).toBeInTheDocument();
 
-    // Lose the stored seat before the next reconnect attempt runs.
+    // Lose the stored seat before the next reconnect attempt runs (without disconnecting).
     window.localStorage.clear();
     await act(async () => {
       mockSocket.trigger('connect');
@@ -1696,5 +1697,220 @@ describe('RoomPage reconnect confirmation and pending actions (#319)', () => {
 
     expect(screen.queryByText('Checking your move...')).not.toBeInTheDocument();
     expect(screen.getByTestId('answer-error')).toHaveTextContent(/no longer seated in this room/i);
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+    expect(screen.queryByText('Hub page')).not.toBeInTheDocument();
+
+    // Outcome B: after a disconnect -> clear room state and redirect home with lost-seat notice.
+    cleanup();
+    await mountConfirmedC24();
+    buildC24Expression();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    window.localStorage.clear();
+    mockSocket.connected = true;
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    expect(screen.getByText('Hub page')).toBeInTheDocument();
+    expect(screen.getByTestId('notice')).toHaveTextContent(/no longer return to your seat/i);
+  });
+
+  it('reports table moved on when a Thirteen resync has a new deal even at the same version', async () => {
+    let reconnectAck: ((res: unknown) => void) | undefined;
+    await mountConfirmedThirteen(thirteenView({ hand: ['3S', '4S', '5D'] }), (event, _p, ack) => {
+      if (event === 'room:reconnect') reconnectAck = ack;
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Single' }));
+
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    mockSocket.connected = true;
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    // Same version (1), but hand now contains a new card (9H) that was not in base hand.
+    act(() => {
+      mockSocket.trigger('room:state', thirteenRoom(true, 1));
+      mockSocket.trigger('game:view', {
+        version: 1,
+        view: thirteenView({ hand: ['4S', '9H'] }),
+      });
+    });
+    await act(async () => {
+      reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
+    });
+
+    expect(
+      screen.getAllByText('The table has moved on - check it before trying again.').length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('disables Play again while seat is unconfirmed', async () => {
+    let reconnectAck: ((res: unknown) => void) | undefined;
+    await mountConfirmedC24((event, _p, ack) => {
+      if (event === 'room:reconnect') reconnectAck = ack;
+    });
+
+    act(() => {
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: c24View({ over: true, wins: { p1: 1, p2: 0 } }),
+      });
+    });
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
+
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeDisabled();
+
+    mockSocket.connected = true;
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+    await act(async () => {
+      reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
+    });
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
+  });
+
+  it('disables Quit to lobby, Skip the wait, step-down, and queue buttons while unconfirmed', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await mountConfirmedC24();
+    act(() => {
+      mockSocket.trigger('room:state', { ...c24Room(true, 1), spectators: ['Cara'] });
+    });
+    expect(screen.getByRole('button', { name: 'Quit to lobby' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Give up seat after this game' })).toBeEnabled();
+
+    mockSocket.emit.mockClear();
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    expect(screen.getByRole('button', { name: 'Quit to lobby' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Give up seat after this game' })).toBeDisabled();
+
+    // Also verify queue button for spectator while disconnected
+    cleanup();
+    window.sessionStorage.setItem('party-games:watch:ABCD', '1');
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _p: unknown, ack?: unknown) => {
+      if (event === 'room:watch' && typeof ack === 'function')
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD' });
+    });
+    renderRoomPage();
+    await act(async () => {});
+    act(() => mockSocket.trigger('room:state', c24Room(true, 1)));
+    expect(screen.getByRole('button', { name: 'Join queue' })).toBeEnabled();
+
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    expect(screen.getByRole('button', { name: 'Join queue' })).toBeDisabled();
+    window.sessionStorage.clear();
+    confirmSpy.mockRestore();
+  });
+
+  it('tracks keep updates for Thirteen pre-moves while unconfirmed and submits once confirmed', async () => {
+    let reconnectAck: ((res: unknown) => void) | undefined;
+    const actionEvents: unknown[] = [];
+    await mountConfirmedThirteen(
+      thirteenView({
+        hand: ['3S', '4S', '5D'],
+        currentTurn: 'p2',
+        trickLeader: 'p2',
+        lastPlay: { player: 'p2', cards: ['3C'], comboKind: 'single', length: 1 },
+      }),
+      (event, payload, ack) => {
+        if (event === 'room:reconnect') reconnectAck = ack;
+        if (event === 'game:action') actionEvents.push(payload);
+      },
+    );
+
+    // Stage 4S at version 1
+    fireEvent.click(screen.getByRole('button', { name: '4 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pre-move' }));
+
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    mockSocket.connected = true;
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+
+    // Version 2: still p2's turn -> keep (seenVersion must advance to 2!)
+    act(() => {
+      mockSocket.trigger('room:state', thirteenRoom(true, 2));
+      mockSocket.trigger('game:view', {
+        version: 2,
+        view: thirteenView({
+          hand: ['3S', '4S', '5D'],
+          currentTurn: 'p3',
+          trickLeader: 'p2',
+          lastPlay: { player: 'p2', cards: ['3C'], comboKind: 'single', length: 1 },
+        }),
+      });
+    });
+
+    // Version 3: now p1's turn -> held back while unconfirmed
+    act(() => {
+      mockSocket.trigger('room:state', thirteenRoom(true, 3));
+      mockSocket.trigger('game:view', {
+        version: 3,
+        view: thirteenView({
+          hand: ['3S', '4S', '5D'],
+          currentTurn: 'p1',
+          trickLeader: 'p2',
+          lastPlay: { player: 'p2', cards: ['3C'], comboKind: 'single', length: 1 },
+        }),
+      });
+    });
+    expect(actionEvents).toHaveLength(0);
+
+    // Confirm seat -> submits cleanly at version 3 instead of cancelling for a missed update
+    await act(async () => {
+      reconnectAck?.({ ok: true, code: 'ABCD', playerId: 'p1' });
+    });
+    expect(actionEvents).toEqual([{ action: { type: 'play', cards: ['4S'] }, expectedVersion: 3 }]);
+  });
+
+  it('drops pending reconnect, confirms spectator, and clears reconnect error on room:steppedDown', async () => {
+    let staleReconnectAck: ((res: unknown) => void) | undefined;
+    await mountConfirmedC24((event, _p, ack) => {
+      if (event === 'room:reconnect') staleReconnectAck = ack;
+    });
+
+    mockSocket.connected = false;
+    act(() => mockSocket.trigger('disconnect'));
+    mockSocket.connected = true;
+    await act(async () => {
+      mockSocket.trigger('connect');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+    // Start another reconnect attempt, then step down before it finishes
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
+    act(() => {
+      mockSocket.trigger('room:steppedDown', { code: 'ABCD', playerId: 'p1', name: 'Alice' });
+    });
+
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Reconnecting...')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join queue' })).toBeEnabled();
+
+    // Late invalid-token from the dropped reconnect must NOT kick the spectator home
+    await act(async () => {
+      staleReconnectAck?.({ ok: false, error: { code: 'invalid-token', message: 'Expired' } });
+    });
+    expect(screen.queryByText('Hub page')).not.toBeInTheDocument();
+    expect(screen.getByText('Spectating')).toBeInTheDocument();
+    window.sessionStorage.clear();
   });
 });

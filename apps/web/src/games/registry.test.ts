@@ -171,5 +171,20 @@ describe('game registry', () => {
         'p1',
       ),
     ).toBe(false);
+    // New deal: next.hand contains a card not in prev.hand
+    expect(
+      thirteen.confirmAction(
+        { hand: ['3S', '4S'] } as never,
+        { hand: ['4S', '9H'] } as never,
+        { type: 'play', cards: ['3S'] },
+        'p1',
+      ),
+    ).toBe(false);
+    expect(
+      thirteen.tableMovedOn?.({ hand: ['3S', '4S'] } as never, { hand: ['4S', '9H'] } as never),
+    ).toBe(true);
+    expect(
+      thirteen.tableMovedOn?.({ hand: ['3S', '4S'] } as never, { hand: ['4S'] } as never),
+    ).toBe(false);
   });
 });
