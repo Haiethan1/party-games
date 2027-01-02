@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSeat, saveSeat } from '../lib/storage.js';
 import { RoomPage } from './RoomPage.js';
@@ -1106,35 +1106,355 @@ describe('Thirteen instant win sound', () => {
 });
 
 describe('invite preview', () => {
-  it.each([
-    [{ ok: true, gameId: 'thirteen', started: false, full: false }, /ready to join/i, true],
-    [{ ok: true, gameId: 'thirteen', started: true, full: false }, /next game/i, true],
-    [{ ok: true, gameId: 'thirteen', started: false, full: true }, /room is full/i, false],
-    [{ ok: false, error: { code: 'timeout', message: 'Timed out' } }, /enter your name/i, true],
-    [{ ok: false, error: { code: 'wrong-password', message: 'wrong' } }, /room is private/i, true],
-  ])('shows the appropriate prompt for %o', async (response, copy, canJoin) => {
+  beforeEach(() => window.sessionStorage.clear());
+
+  const basePeek = {
+    ok: true as const,
+    gameId: 'thirteen',
+    started: false,
+    playing: false,
+    full: false,
+    seats: 2,
+    maxSeats: 4,
+    watchable: true,
+  };
+
+  function mockPeek(response: unknown) {
     mockSocket.connected = true;
     mockSocket.emit.mockImplementation(
-      (event: string, _payload: unknown, ack: (value: unknown) => void) => {
-        if (event === 'room:peek') ack(response);
+      (event: string, _payload: unknown, ack?: (value: unknown) => void) => {
+        if (event === 'room:peek') ack?.(response);
+      },
+    );
+  }
+
+  it.each([
+    [
+      { ...basePeek, started: false, playing: false, full: false, watchable: true },
+      /ready to join/i,
+      'Not playing yet',
+      true,
+      false,
+      true,
+    ],
+    [
+      { ...basePeek, started: true, playing: true, full: false, watchable: true },
+      /next game/i,
+      'Game underway',
+      true,
+      false,
+      true,
+    ],
+    [
+      { ...basePeek, started: true, playing: false, full: false, watchable: true },
+      /next game/i,
+      'Not playing yet',
+      true,
+      false,
+      true,
+    ],
+    [
+      { ...basePeek, started: false, playing: false, full: false, watchable: false },
+      /ready to join/i,
+      'Not playing yet',
+      true,
+      false,
+      false,
+    ],
+    [
+      {
+        ...basePeek,
+        started: false,
+        playing: false,
+        full: true,
+        seats: 3,
+        maxSeats: 4,
+        watchable: true,
+      },
+      /room is full/i,
+      'Not playing yet',
+      false,
+      true,
+      true,
+    ],
+    [
+      {
+        ...basePeek,
+        started: true,
+        playing: true,
+        full: true,
+        seats: 4,
+        maxSeats: 4,
+        watchable: false,
+      },
+      /no one else can watch/i,
+      'Game underway',
+      false,
+      false,
+      false,
+    ],
+  ])(
+    'shows the appropriate prompt and actions for %o',
+    async (response, copy, playState, canJoin, canWaitlist, canWatch) => {
+      mockPeek(response);
+      renderRoomPage();
+      await act(async () => {});
+      expect(screen.getByText('13', { exact: true })).toBeInTheDocument();
+      expect(
+        screen.getByText(`${response.seats} of ${response.maxSeats} seats taken`),
+      ).toBeInTheDocument();
+      expect(screen.getByText(playState)).toBeInTheDocument();
+      expect(screen.getByText(copy)).toBeInTheDocument();
+      expect(Boolean(screen.queryByRole('button', { name: 'Join room' }))).toBe(canJoin);
+      expect(Boolean(screen.queryByRole('button', { name: 'Join waitlist' }))).toBe(canWaitlist);
+      expect(Boolean(screen.queryByRole('button', { name: 'Watch' }))).toBe(canWatch);
+      expect(screen.getByRole('button', { name: 'Back to Hub' })).toBeInTheDocument();
+      if (!canJoin && !canWaitlist && !canWatch) {
+        expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+      }
+    },
+  );
+
+  it.each([
+    ['timeout', /enter your name/i],
+    ['rate-limited', /enter your name/i],
+  ])('keeps the form usable with no preview on %s', async (code, copy) => {
+    mockPeek({ ok: false, error: { code, message: 'Temporary error' } });
+    renderRoomPage();
+    await act(async () => {});
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(screen.getByLabelText('Your name')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+    expect(screen.queryByText(/seats taken/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['not-found', /does not exist|closed|expired/i],
+    ['wrong-password', /room is private/i],
+    ['removed', /removed from this room/i],
+  ])('hides the form, game and seat count when peek fails with %s', async (code, copy) => {
+    mockPeek({ ok: false, error: { code, message: 'blocked' } });
+    renderRoomPage();
+    await act(async () => {});
+    expect(screen.getByRole('heading')).toBeInTheDocument();
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Hub' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join waitlist' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/seats taken/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('13', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText('Challenge 24', { exact: true })).not.toBeInTheDocument();
+  });
+
+  it('re-runs peek and clears the old error when the URL hash changes', async () => {
+    mockSocket.connected = true;
+    const seenPasswords: string[] = [];
+    mockSocket.emit.mockImplementation(
+      (event: string, payload: { password?: string }, ack?: (value: unknown) => void) => {
+        if (event !== 'room:peek') return;
+        const pw = payload.password ?? '';
+        seenPasswords.push(pw);
+        if (pw === 'secret') ack?.(basePeek);
+        else ack?.({ ok: false, error: { code: 'wrong-password', message: 'wrong' } });
+      },
+    );
+
+    function Harness() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button type="button" onClick={() => void navigate('/r/ABCD#secret')}>
+            Paste invite
+          </button>
+          <RoomPage />
+        </>
+      );
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/r/ABCD']}>
+        <Routes>
+          <Route path="/r/:code" element={<Harness />} />
+          <Route path="/" element={<HubStub />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getByText(/room is private/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Paste invite' }));
+    await act(async () => {});
+    expect(seenPasswords).toEqual(['', 'secret']);
+    expect(screen.queryByText(/room is private/i)).not.toBeInTheDocument();
+    expect(screen.getByText('13', { exact: true })).toBeInTheDocument();
+    expect(screen.getByLabelText('Your name')).toBeInTheDocument();
+  });
+
+  it('validates the name before joining the waitlist', async () => {
+    mockPeek({ ...basePeek, full: true, seats: 4, maxSeats: 4, watchable: true });
+    renderRoomPage();
+    await act(async () => {});
+    mockSocket.emit.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    await act(async () => {});
+    expect(screen.getByText(/enter a name/i)).toBeInTheDocument();
+    expect(mockSocket.emit).not.toHaveBeenCalled();
+  });
+
+  it('joins waitlist by watching first then queueing', async () => {
+    mockSocket.connected = true;
+    const calls: Array<{ event: string; payload: unknown }> = [];
+    mockSocket.emit.mockImplementation(
+      (event: string, payload: unknown, ack?: (value: unknown) => void) => {
+        calls.push({ event, payload });
+        if (event === 'room:peek') ack?.({ ...basePeek, full: true, seats: 4, maxSeats: 4 });
+        if (event === 'room:watch') ack?.({ ok: true, code: 'ABCD' });
+        if (event === 'queue:join') ack?.({ ok: true, id: 'q1' });
       },
     );
     renderRoomPage();
     await act(async () => {});
-    expect(screen.getByText(copy)).toBeInTheDocument();
-    expect(Boolean(screen.queryByRole('button', { name: 'Join room' }))).toBe(canJoin);
-    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
-    if (response.ok) expect(screen.getByText('13', { exact: true })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    await act(async () => {});
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'thirteen',
+        host: 'p1',
+        started: false,
+        version: 1,
+        players: [],
+        queue: [{ id: 'q1', name: 'Sam' }],
+      });
+    });
+    const afterPeek = calls.filter((c) => c.event !== 'room:peek');
+    expect(afterPeek.map((c) => c.event)).toEqual(['room:watch', 'queue:join']);
+    expect(afterPeek[0]?.payload).toMatchObject({ code: 'ABCD', name: 'Sam' });
+    expect(afterPeek[1]?.payload).toEqual({ name: 'Sam' });
+    expect(screen.getByText('Waiting for a seat')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Leave queue' })).toBeInTheDocument();
   });
 
-  it('switches to watching when a join finds the room full', async () => {
+  it('leaves the visitor spectating with an error if queue:join fails', async () => {
     mockSocket.connected = true;
     mockSocket.emit.mockImplementation(
-      (event: string, _payload: unknown, ack: (value: unknown) => void) => {
-        if (event === 'room:peek')
-          ack({ ok: true, gameId: 'thirteen', started: false, full: false });
+      (event: string, _payload: unknown, ack?: (value: unknown) => void) => {
+        if (event === 'room:peek') ack?.({ ...basePeek, full: true, seats: 4, maxSeats: 4 });
+        if (event === 'room:watch') ack?.({ ok: true, code: 'ABCD' });
+        if (event === 'queue:join')
+          ack?.({ ok: false, error: { code: 'rate-limited', message: 'slow down' } });
+      },
+    );
+    renderRoomPage();
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    await act(async () => {});
+    act(() => {
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'thirteen',
+        host: 'p1',
+        started: false,
+        version: 1,
+        players: [],
+      });
+    });
+    expect(screen.getByText('Spectating')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many requests/i);
+    expect(screen.getByRole('button', { name: 'Join queue' })).toBeInTheDocument();
+  });
+
+  it('does not overwrite a seat granted before the queue:join ack arrives', async () => {
+    mockSocket.connected = true;
+    let queueAck: ((value: unknown) => void) | undefined;
+    mockSocket.emit.mockImplementation(
+      (event: string, _payload: unknown, ack?: (value: unknown) => void) => {
+        if (event === 'room:peek') ack?.({ ...basePeek, full: true, seats: 4, maxSeats: 4 });
+        if (event === 'room:watch') ack?.({ ok: true, code: 'ABCD' });
+        if (event === 'queue:join') queueAck = ack;
+      },
+    );
+    renderRoomPage();
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
+    });
+    expect(queueAck).toBeDefined();
+    act(() => {
+      mockSocket.trigger(
+        'room:seated',
+        { code: 'ABCD', playerId: 'p4', seatToken: 'tok-4', name: 'Sam' },
+        vi.fn(),
+      );
+      mockSocket.trigger('room:state', {
+        code: 'ABCD',
+        gameId: 'thirteen',
+        host: 'p1',
+        started: false,
+        version: 2,
+        players: [{ id: 'p4', name: 'Sam', connected: true, isBot: false }],
+      });
+    });
+    await act(async () => {
+      queueAck?.({ ok: true, id: 'q1' });
+    });
+    expect(screen.queryByText('Spectating')).not.toBeInTheDocument();
+    expect(screen.queryByText('Waiting for a seat')).not.toBeInTheDocument();
+    expect(screen.getByTestId('lobby-players')).toHaveTextContent('Sam');
+  });
+
+  it('re-peeks with real counts when a join finds the room full', async () => {
+    mockSocket.connected = true;
+    let peekCalls = 0;
+    mockSocket.emit.mockImplementation(
+      (event: string, _payload: unknown, ack?: (value: unknown) => void) => {
+        if (event === 'room:peek') {
+          peekCalls += 1;
+          ack?.(
+            peekCalls === 1
+              ? { ...basePeek, seats: 3, maxSeats: 4, full: false }
+              : { ...basePeek, seats: 4, maxSeats: 4, full: true },
+          );
+        }
         if (event === 'room:join')
-          ack({ ok: false, error: { code: 'room-full', message: 'full' } });
+          ack?.({ ok: false, error: { code: 'room-full', message: 'full' } });
+      },
+    );
+    renderRoomPage();
+    await act(async () => {});
+    expect(screen.getByText('3 of 4 seats taken')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    await act(async () => {});
+    expect(peekCalls).toBe(2);
+    expect(screen.getByText('4 of 4 seats taken')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join waitlist' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
+  });
+
+  it('still switches to the full state if the re-peek fails after room-full', async () => {
+    mockSocket.connected = true;
+    let peekCalls = 0;
+    mockSocket.emit.mockImplementation(
+      (event: string, _payload: unknown, ack?: (value: unknown) => void) => {
+        if (event === 'room:peek') {
+          peekCalls += 1;
+          ack?.(
+            peekCalls === 1
+              ? { ...basePeek, seats: 3, maxSeats: 4, full: false }
+              : { ok: false, error: { code: 'timeout', message: 'timeout' } },
+          );
+        }
+        if (event === 'room:join')
+          ack?.({ ok: false, error: { code: 'room-full', message: 'full' } });
       },
     );
     renderRoomPage();
@@ -1142,7 +1462,9 @@ describe('invite preview', () => {
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
     await act(async () => {});
+    expect(peekCalls).toBe(2);
     expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument();
-    expect(screen.getByText(/watchers can join the queue/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join waitlist' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch' })).toBeInTheDocument();
   });
 });

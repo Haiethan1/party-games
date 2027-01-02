@@ -10,7 +10,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { LobbyInfo, LobbyPlayerInfo } from '@party-games/platform';
 import {
   Badge,
@@ -74,6 +74,7 @@ function SpectatorRoster({ names }: { names?: string[] | undefined }) {
 /** Room route handling seat reconnect, join-by-link prompt, lobby, gameplay, and game-over. */
 export function RoomPage() {
   const { code: rawCode } = useParams<{ code: string }>();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const roomCode = (rawCode ?? '').trim().toUpperCase();
   const { socket, connected, everConnected } = useRoomSocket();
@@ -105,9 +106,16 @@ export function RoomPage() {
     code: string;
     gameId: string;
     started: boolean;
+    playing: boolean;
     full: boolean;
+    seats: number;
+    maxSeats: number;
+    watchable: boolean;
   } | null>(null);
-  const [peekError, setPeekError] = useState<string | null>(null);
+  const [peekError, setPeekError] = useState<{ code: string; message: string } | null>(null);
+  const [peekSeq, setPeekSeq] = useState(0);
+  const [forcedFull, setForcedFull] = useState(false);
+  const lastPeekKeyRef = useRef('');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
@@ -585,41 +593,101 @@ export function RoomPage() {
   useEffect(() => {
     if (!needsJoinPrompt || roomState !== null || playerId !== null || spectating) return;
     let current = true;
-    setPeek(null);
+    const peekKey = `${roomCode}#${hash}`;
+    if (lastPeekKeyRef.current !== peekKey) {
+      lastPeekKeyRef.current = peekKey;
+      setPeek(null);
+      setForcedFull(false);
+    }
     setPeekError(null);
-    void emitAck<{ gameId: string; started: boolean; full: boolean }>(socket, 'room:peek', {
+    void emitAck<{
+      gameId: string;
+      started: boolean;
+      playing: boolean;
+      full: boolean;
+      seats: number;
+      maxSeats: number;
+      watchable: boolean;
+    }>(socket, 'room:peek', {
       code: roomCode,
-      password: window.location.hash.slice(1),
+      password: hash.slice(1),
       clientId: getClientId(),
     }).then((ack) => {
       if (!current) return;
-      if (ack.ok)
-        setPeek((current) => ({
+      if (ack.ok) {
+        // The fresh answer replaces what a room-full reply implied.
+        setForcedFull(false);
+        setPeek({
           code: roomCode,
           gameId: ack.gameId,
           started: ack.started,
-          full: ack.full || (current?.code === roomCode && current.full),
-        }));
-      else if (['wrong-password', 'not-found', 'removed'].includes(ack.error.code)) {
-        setPeekError(formatServerError(ack.error));
+          playing: ack.playing,
+          full: ack.full,
+          seats: ack.seats,
+          maxSeats: ack.maxSeats,
+          watchable: ack.watchable,
+        });
+      } else if (['wrong-password', 'not-found', 'removed'].includes(ack.error.code)) {
+        setPeekError({
+          code: ack.error.code,
+          message:
+            ack.error.code === 'not-found'
+              ? 'This room does not exist, or it has closed or expired (idle rooms are removed). Check the 4-letter code and try again.'
+              : formatServerError(ack.error),
+        });
       }
     });
     return () => {
       current = false;
     };
-  }, [needsJoinPrompt, roomCode, socket, roomState, playerId, spectating]);
+  }, [needsJoinPrompt, roomCode, hash, peekSeq, socket, roomState, playerId, spectating]);
 
-  const handleJoinSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (peek?.code === roomCode && peek.full) {
-      await handleWatch();
-      return;
-    }
+  const activePeek = peek?.code === roomCode ? peek : null;
+  const peekIsFull = Boolean(activePeek?.full || forcedFull);
+  const peekIsWatchable = activePeek ? activePeek.watchable : true;
+
+  const validateJoinName = (): string | null => {
     const trimmed = joinName.trim();
     if (trimmed.length < 1 || trimmed.length > MAX_NAME_LENGTH) {
       setJoinError(`Enter a name (1-${MAX_NAME_LENGTH} characters).`);
+      return null;
+    }
+    return trimmed;
+  };
+
+  const emitQueueJoin = async (name: string) => {
+    setQueueError(null);
+    setQueuePending(true);
+    try {
+      const ack = await emitAck<{ id: string }>(socket, 'queue:join', {
+        name,
+        ...(avatar ? { avatar } : {}),
+      });
+      if (!ack.ok) {
+        if (spectatingRef.current) setQueueError(formatServerError(ack.error));
+        return;
+      }
+      if (spectatingRef.current) setQueueId(ack.id);
+    } finally {
+      setQueuePending(false);
+    }
+  };
+
+  const handleJoinWaitlist = async () => {
+    const trimmed = validateJoinName();
+    if (!trimmed) return;
+    if (!(await handleWatch())) return;
+    await emitQueueJoin(trimmed);
+  };
+
+  const handleJoinSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (peekIsFull) {
+      if (peekIsWatchable) await handleJoinWaitlist();
       return;
     }
+    const trimmed = validateJoinName();
+    if (!trimmed) return;
     setJoinError(null);
     setJoining(true);
     const ack = await emitAck<{ code: string; playerId: string; seatToken: string }>(
@@ -638,12 +706,8 @@ export function RoomPage() {
 
     if (!ack.ok) {
       if (ack.error.code === 'room-full') {
-        setPeek((current) => ({
-          code: roomCode,
-          gameId: current?.gameId ?? '',
-          started: current?.started ?? false,
-          full: true,
-        }));
+        setForcedFull(true);
+        setPeekSeq((n) => n + 1);
       }
       setJoinError(formatServerError(ack.error));
       return;
@@ -660,7 +724,7 @@ export function RoomPage() {
     setNeedsJoinPrompt(false);
   };
 
-  const handleWatch = async () => {
+  const handleWatch = async (): Promise<boolean> => {
     setJoinError(null);
     setJoining(true);
     const name = joinName.trim();
@@ -672,30 +736,32 @@ export function RoomPage() {
     });
     setJoining(false);
     if (!ack.ok) {
+      // The last watching place may have just gone; ask again.
+      if (ack.error.code === 'room-full') setPeekSeq((n) => n + 1);
       setJoinError(formatServerError(ack.error));
-      return;
+      return false;
     }
     setWatching(roomCode, true, name, avatar);
+    spectatingRef.current = true;
     setSpectating(true);
     setNeedsJoinPrompt(false);
+    return true;
   };
 
   const handleQueue = async () => {
+    if (!queueId) {
+      await emitQueueJoin(joinName.trim());
+      return;
+    }
     setQueueError(null);
     setQueuePending(true);
     try {
-      const ack = queueId
-        ? await emitAck<Record<string, never>>(socket, 'queue:leave', {})
-        : await emitAck<{ id: string }>(socket, 'queue:join', {
-            name: joinName.trim(),
-            ...(avatar ? { avatar } : {}),
-          });
+      const ack = await emitAck<Record<string, never>>(socket, 'queue:leave', {});
       if (!ack.ok) {
         setQueueError(formatServerError(ack.error));
         return;
       }
-      if ('id' in ack && spectatingRef.current) setQueueId(ack.id as string);
-      else setQueueId(null);
+      setQueueId(null);
     } finally {
       setQueuePending(false);
     }
@@ -1084,63 +1150,90 @@ export function RoomPage() {
                 Back to Hub
               </Button>
             </div>
-            <div>
-              {peek?.code === roomCode && getGame(peek.gameId) ? (
-                <Badge variant="default">{getGame(peek.gameId)?.label}</Badge>
-              ) : null}
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
-                Join Room
-              </h1>
-              <p className="mt-1 text-sm text-(--pg-text-muted)">
-                {peek?.code === roomCode && peek.full
-                  ? 'This room is full. Watchers can join the queue for a seat.'
-                  : peek?.code === roomCode && peek.started
-                    ? 'The game has started. Join room to join the next game.'
-                    : peek?.code === roomCode
-                      ? 'The room is ready to join.'
-                      : `Enter your name to grab a seat in room ${roomCode}.`}{' '}
-                For watching, a name is optional and visible to players.
-              </p>
-            </div>
             {peekError ? (
-              <p role="alert" className="text-sm font-medium text-(--pg-danger-text)">
-                {peekError}
-              </p>
-            ) : null}
-            <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
-              <TextField
-                label="Your name"
-                placeholder="e.g. Sam"
-                maxLength={MAX_NAME_LENGTH}
-                value={joinName}
-                error={joinError ?? undefined}
-                disabled={joining}
-                onChange={(e) => {
-                  setJoinName(e.target.value);
-                  if (joinError) {
-                    setJoinError(null);
-                  }
-                }}
-              />
-              <AvatarPicker value={avatar} onChange={setAvatar} />
-              {!(peek?.code === roomCode && peek.full) ? (
-                <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
-                  Join room
-                </Button>
-              ) : null}
-              <Button
-                type={peek?.code === roomCode && peek.full ? 'submit' : 'button'}
-                variant={peek?.code === roomCode && peek.full ? 'primary' : 'secondary'}
-                size="lg"
-                fullWidth
-                disabled={joining}
-                onClick={
-                  peek?.code === roomCode && peek.full ? undefined : () => void handleWatch()
-                }
-              >
-                Watch
-              </Button>
-            </form>
+              <div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
+                  {peekError.code === 'wrong-password'
+                    ? 'Private room'
+                    : peekError.code === 'removed'
+                      ? 'Removed from room'
+                      : 'Room unavailable'}
+                </h1>
+                <p role="alert" className="mt-1 text-sm font-medium text-(--pg-danger-text)">
+                  {peekError.message}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div>
+                  {activePeek ? (
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-(--pg-text-muted)">
+                      {getGame(activePeek.gameId) ? (
+                        <Badge variant="default">{getGame(activePeek.gameId)?.label}</Badge>
+                      ) : null}
+                      <span className="tabular-nums">
+                        {activePeek.seats} of {activePeek.maxSeats} seats taken
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{activePeek.playing ? 'Game underway' : 'Not playing yet'}</span>
+                    </div>
+                  ) : null}
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
+                    Join Room
+                  </h1>
+                  <p className="mt-1 text-sm text-(--pg-text-muted)">
+                    {peekIsFull && !peekIsWatchable
+                      ? 'This room is full and no one else can watch right now.'
+                      : peekIsFull
+                        ? activePeek && activePeek.seats < activePeek.maxSeats
+                          ? 'This room is full: the waitlist has claimed the open seats. Join it, or watch.'
+                          : 'This room is full. Join the waitlist for a seat, or watch.'
+                        : activePeek?.started
+                          ? 'The game has started. Join room to join the next game.'
+                          : activePeek
+                            ? 'The room is ready to join.'
+                            : `Enter your name to grab a seat in room ${roomCode}.`}
+                    {peekIsWatchable
+                      ? ' For watching, a name is optional and visible to players.'
+                      : null}
+                  </p>
+                </div>
+                {!(peekIsFull && !peekIsWatchable) ? (
+                  <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
+                    <TextField
+                      label="Your name"
+                      placeholder="e.g. Sam"
+                      maxLength={MAX_NAME_LENGTH}
+                      value={joinName}
+                      error={joinError ?? undefined}
+                      disabled={joining}
+                      onChange={(e) => {
+                        setJoinName(e.target.value);
+                        if (joinError) {
+                          setJoinError(null);
+                        }
+                      }}
+                    />
+                    <AvatarPicker value={avatar} onChange={setAvatar} />
+                    <Button type="submit" variant="primary" size="lg" fullWidth loading={joining}>
+                      {peekIsFull ? 'Join waitlist' : 'Join room'}
+                    </Button>
+                    {peekIsWatchable ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="lg"
+                        fullWidth
+                        disabled={joining}
+                        onClick={() => void handleWatch()}
+                      >
+                        Watch
+                      </Button>
+                    ) : null}
+                  </form>
+                ) : null}
+              </>
+            )}
           </Panel>
         ) : roomState && inRoom ? (
           spectating ? (
