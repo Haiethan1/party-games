@@ -1146,3 +1146,73 @@ describe('invite preview', () => {
     expect(screen.getByText(/watchers can join the queue/i)).toBeInTheDocument();
   });
 });
+
+describe('RoomPage nudge handling', () => {
+  it('shows a toast when game:view and nudge arrive in the same act, and drops stale version or gameNumber', async () => {
+    saveSeat({ seatToken: 'tok-nudge', code: 'ABCD', name: 'Alice' });
+    mockSocket.connected = true;
+    mockSocket.emit.mockImplementation((event: string, _payload: unknown, ack?: unknown) => {
+      if (event === 'room:reconnect' && typeof ack === 'function') {
+        (ack as (res: unknown) => void)({ ok: true, code: 'ABCD', playerId: 'p1' });
+      }
+    });
+    renderRoomPage();
+    await act(async () => {});
+
+    const room = {
+      code: 'ABCD',
+      gameId: 'thirteen',
+      host: 'p1',
+      started: true,
+      version: 0,
+      gameNumber: 2,
+      players: [
+        { id: 'p1', name: 'Alice', connected: true, isBot: false },
+        { id: 'p2', name: 'Bob', connected: true, isBot: false },
+        { id: 'p3', name: 'Cara', connected: true, isBot: false },
+        { id: 'p4', name: 'Dan', connected: true, isBot: false },
+      ],
+    };
+    const makeView = (currentTurn: string) => ({
+      players: ['p1', 'p2', 'p3', 'p4'],
+      hand: ['3S', '4C'],
+      handCounts: { p1: 2, p2: 2, p3: 2, p4: 2 },
+      currentTurn,
+      trickLeader: currentTurn,
+      lastPlay: null,
+      passed: [],
+      finishedOrder: [],
+      knockedOut: [],
+      hasPlayed: { p1: true, p2: true },
+      isFirstPlayOfGame: false,
+      instantWins: {},
+      rankings: null,
+      transfers: [],
+      history: [],
+      pile: [],
+      earlierPlays: [],
+      pointDeltas: null,
+      over: false,
+    });
+
+    // Deliver room:state, game:view, and matching nudge inside a single act() before React re-renders.
+    act(() => {
+      mockSocket.trigger('room:state', room);
+      mockSocket.trigger('game:view', { version: 3, view: makeView('p1') });
+      mockSocket.trigger('nudge', { playerId: 'p2', version: 3, gameNumber: 2 });
+    });
+    expect(screen.getByText("Bob nudged you — it's your turn")).toBeVisible();
+
+    // Old version shows no toast.
+    act(() => {
+      mockSocket.trigger('nudge', { playerId: 'p3', version: 2, gameNumber: 2 });
+    });
+    expect(screen.queryByText("Cara nudged you — it's your turn")).not.toBeInTheDocument();
+
+    // Mismatched gameNumber shows no toast.
+    act(() => {
+      mockSocket.trigger('nudge', { playerId: 'p4', version: 3, gameNumber: 1 });
+    });
+    expect(screen.queryByText("Dan nudged you — it's your turn")).not.toBeInTheDocument();
+  });
+});

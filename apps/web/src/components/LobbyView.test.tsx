@@ -20,6 +20,7 @@ function makeLobby(overrides: Partial<LobbyInfo> = {}): LobbyInfo {
     host: 'p1',
     started: false,
     version: 0,
+    gameNumber: 0,
     players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
     ...overrides,
   };

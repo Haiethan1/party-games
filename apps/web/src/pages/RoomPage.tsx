@@ -126,10 +126,17 @@ export function RoomPage() {
   const [playAgainError, setPlayAgainError] = useState<string | null>(null);
 
   const roomStateRef = useRef<LobbyInfo | null>(null);
-  roomStateRef.current = roomState;
-
   const gameViewRef = useRef<GameViewPayload | null>(null);
-  gameViewRef.current = gameView;
+
+  const updateRoomState = useCallback((next: LobbyInfo | null) => {
+    roomStateRef.current = next;
+    setRoomState(next);
+  }, []);
+
+  const updateGameView = useCallback((next: GameViewPayload | null) => {
+    gameViewRef.current = next;
+    setGameView(next);
+  }, []);
 
   const playerIdRef = useRef<string | null>(null);
   playerIdRef.current = playerId;
@@ -235,8 +242,8 @@ export function RoomPage() {
           setSpectating(false);
           setReconnectError(null);
           setReconnectRetryCount(0);
-          setRoomState(null);
-          setGameView(null);
+          updateRoomState(null);
+          updateGameView(null);
           setNeedsJoinPrompt(true);
           setJoinError(formatServerError(ack.error));
         }
@@ -293,8 +300,8 @@ export function RoomPage() {
         }
         clearSeat(roomCode);
         setPlayerId(null);
-        setRoomState(null);
-        setGameView(null);
+        updateRoomState(null);
+        updateGameView(null);
         setJoinError(null);
         setReconnectError(null);
         setReconnectRetryCount(0);
@@ -319,7 +326,7 @@ export function RoomPage() {
         setReconnectRetryCount(MAX_RECONNECT_RETRIES);
       }
     },
-    [clearReconnectRetryTimer, roomCode, socket],
+    [clearReconnectRetryTimer, roomCode, socket, updateGameView, updateRoomState],
   );
 
   // Listen to room:state and game:view updates for this room.
@@ -332,8 +339,8 @@ export function RoomPage() {
     setQueueId(null);
     setQueueError(null);
     setStandDownError(null);
-    setRoomState(null);
-    setGameView(null);
+    updateRoomState(null);
+    updateGameView(null);
     setHandMotions({});
     lastHandMotion.current = null;
     setPlayerId(null);
@@ -359,7 +366,7 @@ export function RoomPage() {
       setStandDownError(null);
       if (!info.started) {
         sawLobbyRef.current = true;
-        setGameView(null);
+        updateGameView(null);
         setHandMotions({});
         lastHandMotion.current = null;
         prevViewRef.current = null;
@@ -372,7 +379,7 @@ export function RoomPage() {
         setSettingsError(null);
       }
       setQueueId((id) => (id && !info.queue?.some((entry) => entry.id === id) ? null : id));
-      setRoomState(info);
+      updateRoomState(info);
     };
 
     const onGameView = (payload: GameViewPayload) => {
@@ -405,7 +412,7 @@ export function RoomPage() {
         bumpTimerRef.current = window.setTimeout(() => setBumpedPlayerId(null), 600);
       }
       prevViewRef.current = payload.view;
-      setGameView(payload);
+      updateGameView(payload);
     };
 
     const onHandMotion = ({
@@ -516,9 +523,10 @@ export function RoomPage() {
       setAvatar(seat.avatar);
       setStandDownError(null);
     };
-    const onNudge = (payload: { playerId: string; version: number }) => {
+    const onNudge = (payload: { playerId: string; version: number; gameNumber: number }) => {
       if (spectatingRef.current) return;
       if (gameViewRef.current?.version !== payload.version) return;
+      if (roomStateRef.current?.gameNumber !== payload.gameNumber) return;
       const sender = roomStateRef.current?.players.find((p) => p.id === payload.playerId);
       const name = sender?.name ?? payload.playerId;
       pushToast({
@@ -574,6 +582,8 @@ export function RoomPage() {
     roomCode,
     scheduleConnectTimeout,
     socket,
+    updateGameView,
+    updateRoomState,
   ]);
 
   const handleRetryConnect = () => {
@@ -824,9 +834,11 @@ export function RoomPage() {
 
   const nudgePlayer = async (
     expectedVersion: number,
+    expectedGame: number,
   ): Promise<{ ok: boolean; errorMessage?: string }> => {
     const ack = await emitAck<{ version?: number }>(socket, 'game:nudge', {
       expectedVersion,
+      expectedGame,
     });
     if (!ack.ok) {
       // formatServerError's 'stale' and 'rate-limited' wording is about answers and requests.
@@ -942,7 +954,9 @@ export function RoomPage() {
         }}
         bumpedPlayerId={bumpedPlayerId}
         onAction={submitGameAction}
-        {...(room.gameId === 'thirteen' ? { onNudge: nudgePlayer } : {})}
+        {...(room.gameId === 'thirteen'
+          ? { onNudge: (expectedVersion: number) => nudgePlayer(expectedVersion, room.gameNumber) }
+          : {})}
         onPlayAgain={() => void handlePlayAgain()}
         playingAgain={playingAgain}
         playAgainError={playAgainError}

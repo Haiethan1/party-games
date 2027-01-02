@@ -2349,10 +2349,12 @@ describe('game:nudge', () => {
     servers.push(srv);
     const url = serverUrl(srv);
     const connect = async () => {
-      const nudges: { playerId: string; version: number }[] = [];
+      const nudges: { playerId: string; version: number; gameNumber: number }[] = [];
       const captured: unknown[] = [];
       const socket = await connectClient(url, captured);
-      socket.on('nudge', (msg: { playerId: string; version: number }) => nudges.push(msg));
+      socket.on('nudge', (msg: { playerId: string; version: number; gameNumber: number }) =>
+        nudges.push(msg),
+      );
       sockets.push(socket);
       return { socket, nudges, captured };
     };
@@ -2403,23 +2405,39 @@ describe('game:nudge', () => {
     const { connect, code, p1, p2, p3, p4, watcher, advance } = await setup();
 
     // Spectator is rejected.
-    expect(await emitAck(watcher.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
+    expect(
+      await emitAck(watcher.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
       ok: false,
       error: { code: 'not-in-room' },
     });
 
     // Invalid payload rejected.
-    expect(await emitAck(p2.socket, 'game:nudge', { expectedVersion: '0' })).toMatchObject({
+    expect(
+      await emitAck(p2.socket, 'game:nudge', { expectedVersion: '0', expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-payload' },
+    });
+    expect(
+      await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0, expectedGame: '1' }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-payload' },
+    });
+    expect(await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
       ok: false,
       error: { code: 'invalid-payload' },
     });
 
-    // p2 nudges p1: only p1 receives the event.
-    expect(await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
+    // p2 nudges p1: only p1 receives the event, including gameNumber.
+    expect(
+      await emitAck(p2.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
       ok: true,
     });
     await waitForCondition(() => p1.nudges.length === 1);
-    expect(p1.nudges).toEqual([{ playerId: p2.playerId, version: 0 }]);
+    expect(p1.nudges).toEqual([{ playerId: p2.playerId, version: 0, gameNumber: 1 }]);
     expect(p2.nudges).toEqual([]);
     expect(p3.nudges).toEqual([]);
     expect(p4.nudges).toEqual([]);
@@ -2430,47 +2448,74 @@ describe('game:nudge', () => {
     const p2Reconnected = await connect();
     await emitAck(p2Reconnected.socket, 'room:reconnect', { seatToken: p2.seatToken });
     advance(15_000);
-    expect(await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject(
-      {
-        ok: false,
-        error: { code: 'rate-limited' },
-      },
-    );
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
 
     // Recipient reconnecting on a new socket is still protected by recipient cooldown.
     p1.socket.disconnect();
     const p1Reconnected = await connect();
     await emitAck(p1Reconnected.socket, 'room:reconnect', { seatToken: p1.seatToken });
-    expect(await emitAck(p3.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
+    expect(
+      await emitAck(p3.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
       ok: true,
     });
     await waitForCondition(() => p1Reconnected.nudges.length === 1);
-    expect(p1Reconnected.nudges).toEqual([{ playerId: p3.playerId, version: 0 }]);
+    expect(p1Reconnected.nudges).toEqual([{ playerId: p3.playerId, version: 0, gameNumber: 1 }]);
 
     // Reconnect p1 immediately after being nudged: recipient cooldown still holds.
     p1Reconnected.socket.disconnect();
     const p1Reconnected2 = await connect();
     await emitAck(p1Reconnected2.socket, 'room:reconnect', { seatToken: p1.seatToken });
-    expect(await emitAck(p4.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
+    expect(
+      await emitAck(p4.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
       ok: false,
       error: { code: 'rate-limited' },
     });
 
     // After recipient cooldown, 3rd nudge succeeds.
     advance(10_000);
-    expect(await emitAck(p4.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject({
+    expect(
+      await emitAck(p4.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
       ok: true,
     });
     await waitForCondition(() => p1Reconnected2.nudges.length === 1);
 
     // Per-turn cap still holds after reconnects and cooldown expiry.
     advance(30_000);
-    expect(await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0 })).toMatchObject(
-      {
-        ok: false,
-        error: { code: 'rate-limited' },
-      },
-    );
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
+
+    // Cancel and restart: old expectedGame is rejected with stale and consumes nothing.
+    expect(await emitAck(p1Reconnected2.socket, 'room:cancel', {})).toMatchObject({ ok: true });
+    expect(await emitAck(p1Reconnected2.socket, 'room:start', {})).toMatchObject({ ok: true });
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 1 }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'stale' },
+    });
+    expect(
+      await emitAck(p2Reconnected.socket, 'game:nudge', { expectedVersion: 0, expectedGame: 2 }),
+    ).toMatchObject({
+      ok: true,
+    });
+    await waitForCondition(() => p1Reconnected2.nudges.length === 2);
+    expect(p1Reconnected2.nudges[1]).toEqual({
+      playerId: p2.playerId,
+      version: 0,
+      gameNumber: 2,
+    });
     expect(code).toHaveLength(4);
   });
 });

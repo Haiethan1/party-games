@@ -34,7 +34,7 @@ export function ThirteenTableCenter({
   playerMap,
   currentTurnName,
   canNudge = false,
-  nudgePending = false,
+  nudgeDisabled = false,
   nudged = false,
   onNudge,
 }: {
@@ -55,7 +55,7 @@ export function ThirteenTableCenter({
   playerMap: Map<string, LobbyInfo['players'][number]>;
   currentTurnName: string | null;
   canNudge?: boolean;
-  nudgePending?: boolean;
+  nudgeDisabled?: boolean;
   nudged?: boolean;
   onNudge?: () => void;
 }) {
@@ -168,8 +168,9 @@ export function ThirteenTableCenter({
       </div>
 
       {/* The button overlays the bar so its height holds and nothing shifts. */}
-      <div data-table-info className="relative w-full max-w-md">
+      <div className="relative w-full max-w-md">
         <p
+          data-table-info
           className={`flex h-[44px] w-full items-center justify-center overflow-hidden rounded-[12px] border border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 py-1 text-center text-xs font-medium leading-tight text-(--pg-success-text-pale) sm:text-sm ${canNudge ? 'px-20' : 'px-3'} ${explanation ? '' : 'invisible'}`}
         >
           <span className="line-clamp-2 break-words">{explanation}</span>
@@ -177,8 +178,8 @@ export function ThirteenTableCenter({
         {canNudge && currentTurnName ? (
           <button
             type="button"
-            aria-label={`Nudge ${currentTurnName}`}
-            disabled={nudgePending || nudged}
+            aria-label={nudged ? `Nudged ${currentTurnName}` : `Nudge ${currentTurnName}`}
+            disabled={nudgeDisabled}
             onClick={onNudge}
             className="absolute top-0 right-0 inline-flex h-[44px] min-w-[72px] cursor-pointer items-center justify-center rounded-[12px] border border-(--pg-overlay)/20 bg-(--pg-surface-2) px-3 text-xs font-semibold text-(--pg-text) hover:bg-(--pg-surface-3) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--pg-focus-ring) disabled:cursor-not-allowed disabled:opacity-60"
           >

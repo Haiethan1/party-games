@@ -1327,9 +1327,17 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion)) {
           throw new RoomError('invalid-payload', 'expectedVersion must be an integer');
         }
-        const res = manager.nudge(binding.code, binding.playerId, expectedVersion);
+        const expectedGame = body['expectedGame'];
+        if (typeof expectedGame !== 'number' || !Number.isInteger(expectedGame)) {
+          throw new RoomError('invalid-payload', 'expectedGame must be an integer');
+        }
+        const res = manager.nudge(binding.code, binding.playerId, expectedVersion, expectedGame);
         for (const socketId of socketsOfSeat(binding.code, res.targetId)) {
-          io.to(socketId).emit('nudge', { playerId: binding.playerId, version: res.version });
+          io.to(socketId).emit('nudge', {
+            playerId: binding.playerId,
+            version: res.version,
+            gameNumber: res.gameNumber,
+          });
         }
         sendAck(ack, { ok: true, version: res.version });
       } catch (err) {

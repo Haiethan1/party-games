@@ -74,6 +74,7 @@ async function prepareGameOver(page: Page): Promise<void> {
         host: 'p1',
         started: true,
         version: 2,
+        gameNumber: 1,
         players,
         nextSeats: players.map(({ id, name, avatar, connected, isBot }): NextSeat => ({
           id,

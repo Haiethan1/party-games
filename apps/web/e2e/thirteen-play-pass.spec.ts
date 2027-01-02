@@ -84,6 +84,7 @@ async function mountMockedThirteen(
           host: 'p1',
           started: true,
           version: 2,
+          gameNumber: 1,
           players,
         };
         socket.send('42' + JSON.stringify(['room:state', room]));

@@ -159,6 +159,7 @@ test('selected cards can be dragged between rows with touch at phone width', asy
       host: 'p1',
       started: true,
       version: 2,
+      gameNumber: 1,
       players: ['Alice', 'Bob', 'Cara', 'Dan'].map((name, i) => ({
         id: `p${i + 1}`,
         name,

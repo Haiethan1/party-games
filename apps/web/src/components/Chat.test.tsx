@@ -69,6 +69,7 @@ it('renders messages literally and persists chat mute', () => {
     host: 'p1',
     started: false,
     version: 0,
+    gameNumber: 0,
     players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
   };
   const renderChat = () =>
@@ -325,6 +326,7 @@ it('announces incoming messages and moves focus when opening and closing', () =>
     host: 'p1',
     started: false,
     version: 0,
+    gameNumber: 0,
     players: [{ id: 'p2', name: 'Alice', connected: true, isBot: false }],
   };
   render(
@@ -436,6 +438,7 @@ it('ignores stale replies after reopening or leaving', async () => {
     host: 'p1',
     started: false,
     version: 0,
+    gameNumber: 0,
     players: [],
   };
   const view = (enabled: boolean) => (
@@ -473,6 +476,7 @@ it('isolates pending sends and identical drafts across rooms', async () => {
     host: 'p1',
     started: false,
     version: 0,
+    gameNumber: 0,
     players: [],
   };
   const view = (code: string) => (

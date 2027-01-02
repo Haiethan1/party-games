@@ -145,6 +145,7 @@ test('768x1024 narrow-desktop keeps 12-card lastPlay within center without overl
         host: 'p1',
         started: true,
         version: 5,
+        gameNumber: 1,
         players: [
           { id: 'p1', name: 'Alice', connected: true, isBot: false },
           { id: 'p2', name: longName, connected: true, isBot: true },
@@ -340,6 +341,7 @@ test('selecting a card and showing Clear (n) does not shift or expand the hand p
           host: 'p1',
           started: true,
           version: 5,
+          gameNumber: 1,
           players: [
             { id: 'p1', name: 'Alice', connected: true, isBot: false },
             { id: 'p2', name: 'Bob', connected: true, isBot: true },

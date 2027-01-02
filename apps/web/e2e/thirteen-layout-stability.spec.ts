@@ -184,6 +184,7 @@ async function renderThirteenState(
         host: 'p1',
         started: true,
         version: s.version,
+        gameNumber: 1,
         turnMs: s.turnMs,
         turnLeftMs: s.turnLeftMs,
         players: [

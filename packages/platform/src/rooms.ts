@@ -124,6 +124,8 @@ export interface LobbyInfo {
   host: PlayerId;
   started: boolean;
   version: number;
+  /** Per-room game counter (starts at 0, increments on each successful start). Never derives from seed. */
+  gameNumber: number;
   /** Private rooms only; everyone inside can pass the invite on. */
   password?: string;
   /** Validated room config, when set (no secrets). */
@@ -289,6 +291,7 @@ interface InternalRoom {
   seed: string | null;
   state: unknown;
   version: number;
+  gameNumber: number;
   lastActiveAt: number;
   nudgeTurn?: { key: string; count: number } | undefined;
 }
@@ -547,6 +550,7 @@ export class RoomManager {
       seed: null,
       state: null,
       version: 0,
+      gameNumber: 0,
       lastActiveAt: this.now(),
     };
     const host = this.addPlayerToRoom(room, trimmedHostName, clientId, false, avatar);
@@ -1156,6 +1160,7 @@ export class RoomManager {
     room.state = initialState;
     room.started = true;
     room.version = 0;
+    room.gameNumber += 1;
     room.turnStartedAt = this.now();
     // Someone still gone from the lobby gets a fresh grace period for this game.
     for (const p of room.players) if (!p.isBot && !p.connected) p.disconnectedAt = this.now();
@@ -1222,7 +1227,8 @@ export class RoomManager {
     code: string,
     senderId: PlayerId,
     expectedVersion: number,
-  ): { targetId: PlayerId; version: number } {
+    expectedGame: number,
+  ): { targetId: PlayerId; version: number; gameNumber: number } {
     const normalized = normalizeCode(code);
     const room = this.rooms.get(normalized);
     if (!room) {
@@ -1237,6 +1243,9 @@ export class RoomManager {
     }
     if (room.plugin.isTerminal(room.state as never)) {
       throw new RoomError('over', `Game in room '${room.code}' is already over`);
+    }
+    if (expectedGame !== room.gameNumber) {
+      throw new RoomError('stale', `Expected game ${room.gameNumber}, got ${String(expectedGame)}`);
     }
     if (expectedVersion !== room.version) {
       throw new RoomError(
@@ -1285,7 +1294,7 @@ export class RoomManager {
     sender.lastNudgeSentAt = now;
     target.lastNudgeReceivedAt = now;
     room.nudgeTurn = { key: turnKey, count: turnCount + 1 };
-    return { targetId: target.id, version: room.version };
+    return { targetId: target.id, version: room.version, gameNumber: room.gameNumber };
   }
 
   private turnLimit(room: InternalRoom): number {
@@ -1467,6 +1476,7 @@ export class RoomManager {
       seed,
       state,
       version: moves.length,
+      gameNumber: seed === null ? 0 : 1,
       lastActiveAt: this.now(),
     });
     for (const p of setup.players) {
@@ -1484,6 +1494,7 @@ export class RoomManager {
       host: room.hostId,
       started: room.started,
       version: room.version,
+      gameNumber: room.gameNumber,
       ...(room.password ? { password: room.password } : {}),
       ...(room.config !== undefined ? { config: room.config } : {}),
       ...(room.turnMs ? { turnMs: room.turnMs } : {}),

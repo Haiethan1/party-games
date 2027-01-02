@@ -30,6 +30,9 @@ import {
   type StagingState,
 } from './staging.js';
 
+// Mirrors NUDGE_SENDER_COOLDOWN_MS in packages/platform/src/rooms.ts; web cannot import server code.
+const NUDGE_SENDER_COOLDOWN_MS = 30_000;
+
 export interface ThirteenScreenProps {
   handMotions?: Record<string, HandMotion & { seq: number }>;
   onHandMotion?: (motion: HandMotion) => void;
@@ -117,7 +120,7 @@ export function ThirteenScreen({
   const autoSubmitting = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [nudgePending, setNudgePending] = useState(false);
-  const [nudged, setNudged] = useState(false);
+  const [nudgedAt, setNudgedAt] = useState<number | null>(null);
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
@@ -199,11 +202,6 @@ export function ThirteenScreen({
   // Clear action error when version advances.
   useEffect(() => {
     setErrorReason(null);
-    setNudged(false);
-    if (nudgeTimer.current) {
-      clearTimeout(nudgeTimer.current);
-      nudgeTimer.current = null;
-    }
   }, [version]);
 
   useEffect(
@@ -307,18 +305,21 @@ export function ThirteenScreen({
     !currentTurnPlayer.isBot &&
     currentTurnPlayer.connected,
   );
+  const nudged = nudgedAt === version;
+  const nudgeDisabled = nudgePending || nudgedAt !== null;
   const handleNudge = () => {
-    if (!onNudge || !canNudge || nudgePending || nudged) return;
+    if (!onNudge || !canNudge || nudgeDisabled) return;
+    const sentVersion = version;
     setNudgePending(true);
-    void onNudge(version)
+    void onNudge(sentVersion)
       .then((res) => {
         if (res.ok) {
-          setNudged(true);
+          setNudgedAt(sentVersion);
           if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
           nudgeTimer.current = setTimeout(() => {
             nudgeTimer.current = null;
-            setNudged(false);
-          }, 3000);
+            setNudgedAt(null);
+          }, NUDGE_SENDER_COOLDOWN_MS);
         }
       })
       .finally(() => {
@@ -563,7 +564,7 @@ export function ThirteenScreen({
             playerMap={playerMap}
             currentTurnName={currentTurnName}
             canNudge={canNudge}
-            nudgePending={nudgePending}
+            nudgeDisabled={nudgeDisabled}
             nudged={nudged}
             onNudge={handleNudge}
           />

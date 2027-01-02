@@ -17,6 +17,7 @@ function makeRoom(hostConnected = true): LobbyInfo {
     host: 'p1',
     started: true,
     version: 1,
+    gameNumber: 1,
     players: [
       { id: 'p1', name: 'Alice', connected: hostConnected, isBot: false },
       { id: 'p2', name: 'Bob', connected: true, isBot: false },
