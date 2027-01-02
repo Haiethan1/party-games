@@ -1,6 +1,6 @@
 import type { Avatar } from '@party-games/platform/avatars';
 import { AvatarPicker } from '../components/AvatarPicker.js';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button, Panel, TextField } from '@party-games/ui-kit';
 import { AppHeader } from '../components/AppHeader.js';
@@ -20,6 +20,7 @@ export function HubPage() {
   const navigate = useNavigate();
   const { socket } = useRoomSocket();
   const location = useLocation();
+  const joinHeadingRef = useRef<HTMLHeadingElement>(null);
   // Why the room page sent the player here. Kept locally so a refresh or Back does not repeat it.
   const [notice] = useState(() => (location.state as { notice?: string } | null)?.notice);
   useEffect(() => {
@@ -175,7 +176,7 @@ export function HubPage() {
         </p>
       ) : null}
 
-      <ResumeRooms />
+      <ResumeRooms onEmptied={() => joinHeadingRef.current?.focus()} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
         <Panel variant="elevated" className="flex min-w-0 flex-col gap-4">
@@ -205,7 +206,13 @@ export function HubPage() {
             onSubmit={(e) => void handleJoinRoom(e)}
             className="flex min-w-0 flex-col gap-3 border-t border-(--pg-border) pt-4"
           >
-            <h2 className="font-display text-lg font-semibold text-(--pg-text)">Join friends</h2>
+            <h2
+              ref={joinHeadingRef}
+              tabIndex={-1}
+              className="font-display text-lg font-semibold text-(--pg-text)"
+            >
+              Join friends
+            </h2>
 
             {formError && errorAction === 'join' ? (
               <p

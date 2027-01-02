@@ -399,3 +399,219 @@ it.each(['room:addBot', 'room:start'])(
     await waitFor(() => expect(emit.mock.calls.at(-1)?.[0]).toBe(failure));
   },
 );
+
+it('keeps a replacement seat saved by another tab on Remove and rechecks it as a plain link', async () => {
+  let pendingAck: ((res: unknown) => void) | undefined;
+  let attempt = 0;
+  emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    if (event === 'room:checkSeats') {
+      attempt += 1;
+      if (attempt === 1) {
+        ack({ ok: true, seats: [null] });
+      } else {
+        pendingAck = ack;
+      }
+    }
+  });
+  saveSeat({ seatToken: 'old-token', code: 'ZZZZ', name: 'Bob' });
+  renderHubPage();
+  expect(
+    await screen.findByText('Room ZZZZ has closed, or you are no longer in it.'),
+  ).toBeInTheDocument();
+
+  // Another tab saves a new seat token for the same room code after the check completed.
+  saveSeat({ seatToken: 'new-token', code: 'ZZZZ', name: 'Bob' });
+  fireEvent.click(screen.getByRole('button', { name: /Remove.*ZZZZ/ }));
+
+  expect(loadSeats().map((seat) => seat.seatToken)).toEqual(['new-token']);
+  expect(attempt).toBe(2);
+  expect(emit).toHaveBeenLastCalledWith(
+    'room:checkSeats',
+    { seatTokens: ['new-token'] },
+    expect.any(Function),
+  );
+  expect(screen.getByRole('link', { name: 'Room ZZZZ' })).toHaveAttribute('href', '/r/ZZZZ');
+
+  act(() => {
+    pendingAck?.({ ok: true, seats: [{ code: 'ZZZZ', gameId: 'thirteen' }] });
+  });
+  expect(await screen.findByRole('link', { name: 'Resume 13 in room ZZZZ' })).toHaveAttribute(
+    'href',
+    '/r/ZZZZ',
+  );
+});
+
+it('keeps the Resume link across disconnect and reconnect until the new answer or 4s fallback', async () => {
+  vi.useFakeTimers();
+  try {
+    let secondAck: ((res: unknown) => void) | undefined;
+    let attempt = 0;
+    emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
+      if (event === 'room:checkSeats') {
+        attempt += 1;
+        if (attempt === 1) {
+          ack({ ok: true, seats: [{ code: 'ABCD', gameId: 'thirteen' }] });
+        } else {
+          secondAck = ack;
+        }
+      }
+    });
+    saveSeat({ seatToken: 't1', code: 'ABCD', name: 'Alice' });
+    const { rerender } = renderHubPage();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('link', { name: 'Resume 13 in room ABCD' })).toBeInTheDocument();
+
+    // Disconnect: Resume link stays while waiting for the 4s fallback.
+    socketState.connected = false;
+    rerender(
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: 'Resume 13 in room ABCD' })).toBeInTheDocument();
+
+    // Reconnect before 4s: Resume link stays while recheck is pending.
+    socketState.connected = true;
+    rerender(
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>,
+    );
+    expect(attempt).toBe(2);
+    expect(screen.getByRole('link', { name: 'Resume 13 in room ABCD' })).toBeInTheDocument();
+
+    // New answer arrives and updates the link.
+    act(() => {
+      secondAck?.({ ok: true, seats: [{ code: 'ABCD', gameId: 'challenge24' }] });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByRole('link', { name: 'Resume Challenge 24 in room ABCD' }),
+    ).toBeInTheDocument();
+
+    // Disconnect for 4s: fallback switches to error links.
+    socketState.connected = false;
+    rerender(
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Resume Challenge 24 in room ABCD' }),
+    ).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText(/Couldn.?t check/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Room ABCD' })).toHaveAttribute('href', '/r/ABCD');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the same role="status" node mounted before and after the check with updated text', async () => {
+  let resolveAck: ((res: unknown) => void) | undefined;
+  emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    if (event === 'room:checkSeats') {
+      resolveAck = ack;
+    }
+  });
+  saveSeat({ seatToken: 't1', code: 'ABCD', name: 'Alice' });
+  saveSeat({ seatToken: 't2', code: 'ZZZZ', name: 'Bob' });
+  renderHubPage();
+
+  const statusNode = screen.getByRole('status');
+  expect(statusNode).toHaveTextContent('Checking your saved rooms…');
+
+  act(() => {
+    resolveAck?.({ ok: true, seats: [null, { code: 'ABCD', gameId: 'thirteen' }] });
+  });
+  await waitFor(() => expect(statusNode).toHaveTextContent('1 room ready to resume.'));
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.getByRole('status')).toBe(statusNode);
+  expect(statusNode).not.toHaveTextContent('Room ZZZZ has closed');
+});
+
+it('keeps focus on a focused fallback link when a delayed ack resolves, or moves to the heading when gone', async () => {
+  let resolveAck: ((res: unknown) => void) | undefined;
+  emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    if (event === 'room:checkSeats') {
+      resolveAck = ack;
+    }
+  });
+  saveSeat({ seatToken: 't1', code: 'ABCD', name: 'Alice' });
+  const { unmount } = renderHubPage();
+
+  const fallbackLive = screen.getByRole('link', { name: 'Room ABCD' });
+  fallbackLive.focus();
+  expect(fallbackLive).toHaveFocus();
+
+  act(() => {
+    resolveAck?.({ ok: true, seats: [{ code: 'ABCD', gameId: 'thirteen' }] });
+  });
+  const resumeLink = await screen.findByRole('link', { name: 'Resume 13 in room ABCD' });
+  expect(resumeLink).toHaveFocus();
+
+  unmount();
+  window.localStorage.clear();
+  resolveAck = undefined;
+  saveSeat({ seatToken: 't2', code: 'ZZZZ', name: 'Bob' });
+  renderHubPage();
+
+  const fallbackGone = screen.getByRole('link', { name: 'Room ZZZZ' });
+  fallbackGone.focus();
+  expect(fallbackGone).toHaveFocus();
+
+  act(() => {
+    resolveAck?.({ ok: true, seats: [null] });
+  });
+  await screen.findByText('Room ZZZZ has closed, or you are no longer in it.');
+  expect(screen.getByRole('heading', { name: 'Resume a room' })).toHaveFocus();
+});
+
+it('moves focus to the Join friends heading when removing the only saved seat', async () => {
+  emit.mockImplementation((event: string, _payload: unknown, ack: (res: unknown) => void) => {
+    if (event === 'room:checkSeats') {
+      ack({ ok: true, seats: [null] });
+    }
+  });
+  saveSeat({ seatToken: 't1', code: 'ZZZZ', name: 'Bob' });
+  renderHubPage();
+  expect(
+    await screen.findByText('Room ZZZZ has closed, or you are no longer in it.'),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /Remove.*ZZZZ/ }));
+  expect(screen.queryByRole('heading', { name: 'Resume a room' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Join friends' })).toHaveFocus();
+});
+
+it('moves focus to the heading when Try again unmounts on reconnect', () => {
+  vi.useFakeTimers();
+  try {
+    socketState.connected = false;
+    saveSeat({ seatToken: 't1', code: 'ABCD', name: 'Alice' });
+    const { rerender } = renderHubPage();
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    const retryButton = screen.getByRole('button', { name: 'Try again' });
+    retryButton.focus();
+    expect(retryButton).toHaveFocus();
+
+    socketState.connected = true;
+    rerender(
+      <MemoryRouter>
+        <HubPage />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Resume a room' })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Panel } from '@party-games/ui-kit';
 import { getGame } from '../games/registry.js';
 import { useRoomSocket } from '../lib/RoomSocketContext.js';
 import { emitAck } from '../lib/socket.js';
-import { clearSeat, loadSeats, type StoredSeat } from '../lib/storage.js';
+import { clearSeat, loadSeat, loadSeats, type StoredSeat } from '../lib/storage.js';
 
 interface SeatCheck {
   code: string;
@@ -29,17 +29,53 @@ const PLAIN_LINK_CLASSES =
   'inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border border-(--pg-border) bg-(--pg-inset) px-3.5 py-2 text-sm font-medium text-(--pg-text) underline underline-offset-2 transition-colors hover:border-(--pg-primary)/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)';
 
 /** Checks saved seats with the server and lets players resume active rooms or remove closed ones. */
-export function ResumeRooms() {
+export function ResumeRooms({ onEmptied }: { onEmptied?: () => void }) {
   const { socket, connected } = useRoomSocket();
   const [seats, setSeats] = useState<StoredSeat[]>(() => loadSeats().slice(0, MAX_CHECKED_SEATS));
   const [checkState, setCheckState] = useState<CheckState>({ status: 'checking' });
   const [retryCount, setRetryCount] = useState(0);
   const seatsRef = useRef(seats);
   const socketRef = useRef(socket);
+  const checkStateRef = useRef(checkState);
+  const sectionRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const pendingFocusRef = useRef<{ element: HTMLElement; href: string | null } | null>(null);
 
   seatsRef.current = seats;
   socketRef.current = socket;
+  checkStateRef.current = checkState;
+
+  const captureFocus = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && sectionRef.current?.contains(active)) {
+      pendingFocusRef.current = {
+        element: active,
+        href: active instanceof HTMLAnchorElement ? active.getAttribute('href') : null,
+      };
+    } else {
+      pendingFocusRef.current = null;
+    }
+  };
+
+  useLayoutEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) {
+      return;
+    }
+    pendingFocusRef.current = null;
+    if (pending.element.isConnected) {
+      return;
+    }
+    const links = sectionRef.current?.querySelectorAll('a') ?? [];
+    const match = pending.href
+      ? Array.from(links).find((link) => link.getAttribute('href') === pending.href)
+      : undefined;
+    if (match) {
+      match.focus();
+    } else {
+      headingRef.current?.focus();
+    }
+  }, [checkState]);
 
   useEffect(() => {
     if (seatsRef.current.length === 0) {
@@ -48,11 +84,13 @@ export function ResumeRooms() {
 
     const tokens = seatsRef.current.map((seat) => seat.seatToken);
     let cancelled = false;
-    setCheckState({ status: 'checking' });
+    captureFocus();
+    setCheckState((current) => (current.status === 'done' ? current : { status: 'checking' }));
 
     if (!connected) {
       const timer = window.setTimeout(() => {
         if (!cancelled) {
+          captureFocus();
           setCheckState({ status: 'error' });
         }
       }, DISCONNECTED_FALLBACK_MS);
@@ -69,6 +107,7 @@ export function ResumeRooms() {
         return;
       }
       if (!ack.ok || !Array.isArray(ack.seats) || ack.seats.length !== tokens.length) {
+        captureFocus();
         setCheckState({ status: 'error' });
         return;
       }
@@ -76,6 +115,7 @@ export function ResumeRooms() {
       for (let i = 0; i < tokens.length; i++) {
         results[tokens[i]!] = ack.seats[i] ?? null;
       }
+      captureFocus();
       setCheckState({ status: 'done', results });
     });
 
@@ -88,9 +128,23 @@ export function ResumeRooms() {
     return null;
   }
 
-  const handleRemove = (code: string) => {
-    clearSeat(code);
-    setSeats((current) => current.filter((seat) => seat.code !== code));
+  const handleRemove = (seat: StoredSeat) => {
+    if (loadSeat(seat.code)?.seatToken === seat.seatToken) {
+      clearSeat(seat.code);
+    }
+    const next = loadSeats().slice(0, MAX_CHECKED_SEATS);
+    setSeats(next);
+    if (next.length === 0) {
+      onEmptied?.();
+      return;
+    }
+    const current = checkStateRef.current;
+    if (
+      current.status !== 'done' ||
+      next.some((item) => current.results[item.seatToken] === undefined)
+    ) {
+      setRetryCount((count) => count + 1);
+    }
     headingRef.current?.focus();
   };
 
@@ -101,6 +155,7 @@ export function ResumeRooms() {
 
   const available: { seat: StoredSeat; info: SeatCheck }[] = [];
   const gone: StoredSeat[] = [];
+  const unchecked: StoredSeat[] = [];
 
   if (checkState.status === 'done') {
     for (const seat of seats) {
@@ -109,16 +164,32 @@ export function ResumeRooms() {
         available.push({ seat, info });
       } else if (info === null) {
         gone.push(seat);
+      } else {
+        unchecked.push(seat);
       }
     }
   }
 
   const primary = available[0];
   const secondary = available.slice(1);
+  const statusText =
+    checkState.status === 'checking'
+      ? 'Checking your saved rooms…'
+      : checkState.status === 'error'
+        ? "Couldn't check your saved rooms right now."
+        : available.length === 0
+          ? 'No rooms ready to resume.'
+          : available.length === 1
+            ? '1 room ready to resume.'
+            : `${available.length} rooms ready to resume.`;
 
   return (
     <Panel variant="elevated" className="min-w-0">
-      <section aria-labelledby="resume-heading" className="flex min-w-0 flex-col gap-3">
+      <section
+        ref={sectionRef}
+        aria-labelledby="resume-heading"
+        className="flex min-w-0 flex-col gap-3"
+      >
         <h2
           id="resume-heading"
           ref={headingRef}
@@ -128,43 +199,34 @@ export function ResumeRooms() {
           Resume a room
         </h2>
 
-        {checkState.status === 'checking' ? (
-          <div className="flex min-w-0 flex-col gap-3">
-            <p role="status" className="text-sm text-(--pg-text-muted)">
-              Checking your saved rooms…
-            </p>
-            <ul className="flex flex-wrap gap-2">
-              {seats.map((seat) => (
-                <li key={seat.code}>
-                  <Link to={`/r/${seat.code}`} className={PLAIN_LINK_CLASSES}>
-                    Room {seat.code}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p
+            role="status"
+            className={
+              checkState.status === 'error'
+                ? 'min-w-0 break-words text-sm text-(--pg-text-secondary)'
+                : 'text-sm text-(--pg-text-muted)'
+            }
+          >
+            {statusText}
+          </p>
+          {checkState.status === 'error' ? (
+            <Button variant="secondary" size="sm" onClick={handleRetry}>
+              Try again
+            </Button>
+          ) : null}
+        </div>
 
-        {checkState.status === 'error' ? (
-          <div className="flex min-w-0 flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p role="status" className="min-w-0 break-words text-sm text-(--pg-text-secondary)">
-                Couldn&apos;t check your saved rooms right now.
-              </p>
-              <Button variant="secondary" size="sm" onClick={handleRetry}>
-                Try again
-              </Button>
-            </div>
-            <ul className="flex flex-wrap gap-2">
-              {seats.map((seat) => (
-                <li key={seat.code}>
-                  <Link to={`/r/${seat.code}`} className={PLAIN_LINK_CLASSES}>
-                    Room {seat.code}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+        {checkState.status === 'checking' || checkState.status === 'error' ? (
+          <ul className="flex flex-wrap gap-2">
+            {seats.map((seat) => (
+              <li key={seat.code}>
+                <Link to={`/r/${seat.code}`} className={PLAIN_LINK_CLASSES}>
+                  Room {seat.code}
+                </Link>
+              </li>
+            ))}
+          </ul>
         ) : null}
 
         {checkState.status === 'done' ? (
@@ -218,6 +280,18 @@ export function ResumeRooms() {
               </ul>
             ) : null}
 
+            {unchecked.length > 0 ? (
+              <ul className="flex flex-wrap gap-2">
+                {unchecked.map((seat) => (
+                  <li key={seat.code}>
+                    <Link to={`/r/${seat.code}`} className={PLAIN_LINK_CLASSES}>
+                      Room {seat.code}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
             {gone.length > 0 ? (
               <ul className="flex min-w-0 flex-col gap-2">
                 {gone.map((seat) => (
@@ -232,7 +306,7 @@ export function ResumeRooms() {
                       variant="secondary"
                       size="sm"
                       aria-label={`Remove room ${seat.code}`}
-                      onClick={() => handleRemove(seat.code)}
+                      onClick={() => handleRemove(seat)}
                     >
                       Remove
                     </Button>
