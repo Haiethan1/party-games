@@ -555,9 +555,7 @@ async function focusCardById(page: Page, cardId: string): Promise<void> {
       await page.keyboard.press(key);
     }
   }
-  throw new Error(
-    `Could not focus card ${cardId} via Tab`,
-  );
+  throw new Error(`Could not focus card ${cardId} via Tab`);
 }
 
 async function focusButtonMatching(page: Page, pattern: RegExp): Promise<void> {
@@ -581,9 +579,7 @@ async function focusButtonMatching(page: Page, pattern: RegExp): Promise<void> {
       await page.keyboard.press(key);
     }
   }
-  throw new Error(
-    `Could not focus button matching ${pattern} via Tab`,
-  );
+  throw new Error(`Could not focus button matching ${pattern} via Tab`);
 }
 
 async function selectAndSubmitThirteenMoveKeyboard(
