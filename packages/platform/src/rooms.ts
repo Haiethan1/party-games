@@ -1512,6 +1512,17 @@ export class RoomManager {
     return this.rooms.size;
   }
 
+  /** Rooms per game, split into games in progress and rooms waiting to start one. */
+  roomCounts(): Record<string, { playing: number; waiting: number }> {
+    const counts: Record<string, { playing: number; waiting: number }> = {};
+    for (const room of this.rooms.values()) {
+      const count = (counts[room.gameId] ??= { playing: 0, waiting: 0 });
+      // `started` stays set on a finished game until the room reopens as a lobby.
+      count[room.started && !room.settled ? 'playing' : 'waiting'] += 1;
+    }
+    return counts;
+  }
+
   get connectedPlayerCount(): number {
     let count = 0;
     for (const room of this.rooms.values()) {

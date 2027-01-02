@@ -129,6 +129,16 @@ sudo docker compose -f nas-compose.yaml run --rm --no-deps server sh -c 'cat /ap
 
 The previous file exists only after rotation. Timestamps are UTC. Server logs use up to two 10 MiB files (about 20 MiB in total) and survive container updates; web, tunnel, and postgres only retain Docker's capped log buffer (three 10 MB files per container). `docker compose down -v` deletes the logs and the database.
 
+## Operator view
+
+See [RUNNING.md](RUNNING.md#operator-view) for what it shows. To turn it on, update `nas-compose.yaml` (below), replace `${OPS_PASSWORD:-}` with a password of 16 or more letters and digits (not the Postgres one), and run `up -d`. From your PC, forward the port and open `http://127.0.0.1:3002`:
+
+```sh
+ssh -N -L 3002:127.0.0.1:3002 <user>@<nas>
+```
+
+If the NAS refuses the forward, SSH port forwarding is turned off in its settings. Never publish port 3002 any other way.
+
 ## Backups
 
 Games in progress are saved in the `party-games_postgres_data` volume. To back up over SSH, run from `<project-folder>` (the redirect runs as `<user>`, who has no home folder):

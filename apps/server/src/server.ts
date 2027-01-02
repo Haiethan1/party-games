@@ -111,6 +111,8 @@ export interface ServerInstance {
   io: SocketIOServer;
   httpServer: HttpServer;
   manager: RoomManager;
+  /** People watching, counting each once per room however many tabs they have. */
+  spectatorCount(): number;
   close(): Promise<void>;
 }
 
@@ -1435,5 +1437,8 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
     await logQueue;
   };
 
-  return { io, httpServer, manager, close };
+  const spectatorCount = (): number =>
+    new Set([...spectators.values()].map((w) => JSON.stringify([w.room.code, w.key]))).size;
+
+  return { io, httpServer, manager, spectatorCount, close };
 }

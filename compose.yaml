@@ -26,6 +26,11 @@ services:
       TRUST_PROXY: '1'
       DATABASE_URL: postgresql://${POSTGRES_USER:-partygames}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/${POSTGRES_DB:-partygames}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Operator view: off while empty. OPS_HOST is safe because the port is published on loopback.
+      OPS_PASSWORD: ${OPS_PASSWORD:-}
+      OPS_HOST: 0.0.0.0
+    ports:
+      - '127.0.0.1:${OPS_HOST_PORT:-3002}:3002'
     depends_on:
       postgres:
         condition: service_healthy

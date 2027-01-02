@@ -1,6 +1,7 @@
 import { SqlGameLog, createPgExecutor, migrate, type GameLog } from '@party-games/platform';
 import { createLogger } from './log.js';
 import { createLogFile, logUncaught } from './logFile.js';
+import { createRecentProblems, startOps } from './ops.js';
 import { createServer } from './server.js';
 import { initTelemetry } from './telemetry.js';
 
@@ -8,11 +9,13 @@ const DEFAULT_PORT = 3001;
 const logPath = process.env['LOG_FILE']?.trim();
 const fileWriter = logPath ? createLogFile(logPath) : undefined;
 let exportLog: (line: string) => void = () => {};
+const problems = createRecentProblems();
 const logger = createLogger({
   write: (line) => {
     process.stdout.write(`${line}\n`);
     fileWriter?.(line);
     exportLog(line);
+    problems.add(line);
   },
 });
 
@@ -58,7 +61,16 @@ async function main(): Promise<void> {
     otelEnabled: otel.enabled,
   });
 
+  const ops = await startOps(process.env, {
+    server,
+    problems,
+    storage: gameLog ? 'postgres' : 'memory',
+    logger,
+  });
+
   const shutdown = async (): Promise<void> => {
+    ops?.closeAllConnections();
+    ops?.close();
     await server.close();
     await closeStorage?.();
     await otel.shutdown();
