@@ -681,14 +681,18 @@ export function RoomPage() {
     await emitQueueJoin(trimmed);
   };
 
-  /** The room this page is still showing; null once it is gone. */
-  const shownRoomRef = useRef<string | null>(null);
-  useEffect(() => {
-    shownRoomRef.current = roomCode;
-    return () => {
-      shownRoomRef.current = null;
-    };
-  }, [roomCode]);
+  /** The room whose `room:watch` reply is still on its way. */
+  const pendingWatchRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (pendingWatchRef.current === null) return;
+      // Sent now, not on the reply: it must reach the server before any later create or join.
+      pendingWatchRef.current = null;
+      setJoining(false);
+      socket.emit('room:leave', {}, () => {});
+    },
+    [roomCode, socket],
+  );
 
   const handleJoinSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -738,17 +742,16 @@ export function RoomPage() {
     setJoinError(null);
     setJoining(true);
     const name = joinName.trim();
+    pendingWatchRef.current = roomCode;
     const ack = await emitAck<{ code: string }>(socket, 'room:watch', {
       code: roomCode,
       password: window.location.hash.slice(1),
       clientId: getClientId(),
       ...(name ? { name } : {}),
     });
-    if (shownRoomRef.current !== roomCode) {
-      // Left while the reply was on its way: do not stay on as a watcher.
-      if (ack.ok && shownRoomRef.current === null) socket.emit('room:leave', {}, () => {});
-      return false;
-    }
+    // Left while the reply was on its way.
+    if (pendingWatchRef.current !== roomCode) return false;
+    pendingWatchRef.current = null;
     setJoining(false);
     if (!ack.ok) {
       // The last watching place may have just gone; ask again.

@@ -1498,11 +1498,14 @@ describe('invite preview', () => {
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join waitlist' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to Hub' }));
+    const sent = () => mockSocket.emit.mock.calls.map(([event]) => event);
+    // Before the reply, so it cannot undo a seat taken after it.
+    expect(sent()).toContain('room:leave');
     await act(async () => {
       watchAck?.({ ok: true, code: 'ABCD' });
     });
-    const events = mockSocket.emit.mock.calls.map(([event]) => event);
-    expect(events).toContain('room:leave');
+    const events = sent();
+    expect(events.filter((event) => event === 'room:leave')).toHaveLength(1);
     expect(events).not.toContain('queue:join');
   });
 });
