@@ -921,6 +921,47 @@ describe('ThirteenScreen', () => {
     }
   });
 
+  it('ignores a stage-pass double tap within 500ms of a manual pass', async () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn(async () => ({ ok: true }));
+      const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const { rerender } = render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p1', lastPlay })}
+          version={4}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 4);
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay: null })}
+          version={5}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+
+      vi.advanceTimersByTime(500);
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. pass');
+      expect(onAction).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('auto-submits a staged pass once, handles rejection, and does not replay after remount', async () => {
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     const onAction = vi.fn(async () => ({ ok: true }));
@@ -948,7 +989,7 @@ describe('ThirteenScreen', () => {
     expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5);
 
     unmount();
-    render(
+    const remounted = render(
       <ThirteenScreen
         room={ROOM}
         playerId="p1"
@@ -958,6 +999,7 @@ describe('ThirteenScreen', () => {
       />,
     );
     expect(onAction).toHaveBeenCalledTimes(1);
+    remounted.unmount();
 
     const rejectAction = vi
       .fn()
@@ -972,7 +1014,7 @@ describe('ThirteenScreen', () => {
         onAction={rejectAction}
       />,
     );
-    fireEvent.click(second.getAllByRole('button', { name: 'Stage pass' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
     second.rerender(
       <ThirteenScreen
         room={ROOM}
@@ -983,13 +1025,9 @@ describe('ThirteenScreen', () => {
       />,
     );
     await waitFor(() =>
-      expect(
-        second
-          .getAllByTestId('pre-move-notice')
-          .some((el) => /Pile changed/.test(el.textContent ?? '')),
-      ).toBe(true),
+      expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Pile changed'),
     );
-    expect(second.getAllByRole('button', { name: 'Pass' })[0]).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
     log.mockRestore();
   });
 

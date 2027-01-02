@@ -113,6 +113,7 @@ export function ThirteenScreen({
   const stagingRef = useRef(staging);
   stagingRef.current = staging;
   const autoSubmitting = useRef(false);
+  const lastManualPassAt = useRef<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
@@ -326,11 +327,17 @@ export function ThirteenScreen({
     if (!passEval.canPass) {
       return;
     }
+    lastManualPassAt.current = Date.now();
     void submitAction({ type: 'pass' }, false);
   };
 
   const handleStagePass = () => {
-    if (isMyTurn || selfInactive || submitting) {
+    if (
+      isMyTurn ||
+      selfInactive ||
+      submitting ||
+      (lastManualPassAt.current !== null && Date.now() - lastManualPassAt.current < 500)
+    ) {
       return;
     }
     if (stagingRef.current.stages.some((stage) => stage.when === 'pass')) {
