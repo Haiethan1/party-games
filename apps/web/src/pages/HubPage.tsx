@@ -163,7 +163,7 @@ export function HubPage() {
   const busy = creating || practicing || joining;
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-3.5 py-6 sm:px-6 sm:py-10">
+    <main className="mx-auto flex w-full max-w-2xl lg:max-w-5xl flex-col gap-5 px-3.5 py-5 sm:px-6 sm:py-6 lg:py-5">
       {/* Header */}
       <AppHeader subtitle="Pick a table, share a 4-letter room code, and play together from any phone or laptop." />
 
@@ -176,90 +176,91 @@ export function HubPage() {
         </p>
       ) : null}
 
-      {/* Player Name + Room Controls */}
-      <Panel variant="elevated" className="flex flex-col gap-4">
-        <TextField
-          label="Your name"
-          placeholder="e.g. Alex"
-          maxLength={MAX_NAME_LENGTH}
-          value={name}
-          error={nameError}
-          disabled={busy}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (nameError) {
-              setNameError(undefined);
-            }
-            if (formError) {
-              setFormError(null);
-            }
-          }}
-        />
-
-        <AvatarPicker value={avatar} onChange={setAvatar} />
-
-        {/* Join with Code */}
-        <form
-          aria-label="Join friends"
-          onSubmit={(e) => void handleJoinRoom(e)}
-          className="flex flex-col gap-3 rounded-[16px] border border-(--pg-overlay)/10 bg-(--pg-inset)/70 p-4"
-        >
-          <h2 className="font-display text-lg font-semibold text-(--pg-text)">Join friends</h2>
-          {seats.map((seat) => (
-            <Link
-              key={seat.code}
-              to={`/r/${seat.code}`}
-              className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-primary) bg-(--pg-primary)/15 px-4 py-2.5 text-base font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
-            >
-              Back to room {seat.code}
-            </Link>
-          ))}
-
-          {formError && errorAction === 'join' ? (
-            <p
-              role="alert"
-              className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2.5 text-sm font-medium text-(--pg-danger-text)"
-            >
-              {formError}
-            </p>
-          ) : null}
-
-          <CodeInput
-            value={code}
-            error={codeError}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:items-start">
+        <Panel variant="elevated" className="flex min-w-0 flex-col gap-4">
+          <TextField
+            label="Your name"
+            placeholder="e.g. Alex"
+            maxLength={MAX_NAME_LENGTH}
+            value={name}
+            error={nameError}
             disabled={busy}
-            onChange={(next) => {
-              setCode(next);
-              if (codeError) {
-                setCodeError(undefined);
+            onChange={(e) => {
+              setName(e.target.value);
+              if (nameError) {
+                setNameError(undefined);
               }
               if (formError) {
                 setFormError(null);
               }
             }}
           />
-          <Button
-            type="submit"
-            variant="secondary"
-            size="lg"
-            fullWidth
-            loading={joining}
-            disabled={busy}
+
+          <AvatarPicker value={avatar} onChange={setAvatar} />
+
+          {/* Join with Code */}
+          <form
+            aria-label="Join friends"
+            onSubmit={(e) => void handleJoinRoom(e)}
+            className="flex min-w-0 flex-col gap-3 border-t border-(--pg-border) pt-4"
           >
-            Join room
-          </Button>
-        </form>
-        {/* Create Room */}
-        <section
-          aria-labelledby="host-heading"
-          className="flex flex-col gap-2 rounded-[16px] border border-(--pg-overlay)/10 bg-(--pg-inset)/70 p-4"
-        >
-          <h2 id="host-heading" className="font-display text-lg font-semibold text-(--pg-text)">
-            Host a game
-          </h2>
-          {/* Game Cards */}
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <h2 className="font-display text-lg font-semibold text-(--pg-text)">Join friends</h2>
+            {seats.map((seat) => (
+              <Link
+                key={seat.code}
+                to={`/r/${seat.code}`}
+                className="inline-flex min-h-[46px] items-center justify-center rounded-[14px] border border-(--pg-primary) bg-(--pg-primary)/15 px-4 py-2.5 text-base font-semibold text-(--pg-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
+              >
+                Back to room {seat.code}
+              </Link>
+            ))}
+
+            {formError && errorAction === 'join' ? (
+              <p
+                role="alert"
+                className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2.5 text-sm font-medium text-(--pg-danger-text)"
+              >
+                {formError}
+              </p>
+            ) : null}
+
+            <CodeInput
+              value={code}
+              error={codeError}
+              disabled={busy}
+              onChange={(next) => {
+                setCode(next);
+                if (codeError) {
+                  setCodeError(undefined);
+                }
+                if (formError) {
+                  setFormError(null);
+                }
+              }}
+            />
+            <Button
+              type="submit"
+              variant="secondary"
+              size="lg"
+              fullWidth
+              loading={joining}
+              disabled={busy}
+            >
+              Join room
+            </Button>
+          </form>
+        </Panel>
+
+        <Panel className="min-w-0">
+          <section aria-labelledby="host-heading" className="flex flex-col gap-2">
+            <h2 id="host-heading" className="font-display text-lg font-semibold text-(--pg-text)">
+              Host a game
+            </h2>
+            <div
+              role="group"
+              aria-label="Choose a game"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
               {games.map((game) => (
                 <button
                   key={game.id}
@@ -268,22 +269,20 @@ export function HubPage() {
                   aria-pressed={selectedGame === game.id}
                   onClick={() => setSelectedGame(game.id)}
                   className={[
-                    'flex flex-col justify-between gap-3 rounded-[18px] p-4 text-left transition-all duration-150 cursor-pointer',
+                    'flex flex-col justify-between gap-2 rounded-[18px] border p-4 text-left transition-colors duration-150 cursor-pointer',
                     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
                     selectedGame === game.id
-                      ? 'border-2 border-(--pg-primary)/85 bg-gradient-to-b from-(--pg-game-panel-top) to-(--pg-surface-1) shadow-(--pg-shadow-game-panel)'
-                      : 'border border-(--pg-overlay)/15 bg-(--pg-game-panel-inset)/85 hover:border-(--pg-overlay)/30',
+                      ? 'border-(--pg-primary) bg-(--pg-surface-1)'
+                      : 'border-(--pg-border) bg-(--pg-inset) hover:border-(--pg-primary)/60',
                   ].join(' ')}
                 >
-                  <div className="flex w-full items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-xl font-bold text-(--pg-text)">
-                        {game.label}
-                      </h3>
-                      <p className="mt-1 text-xs font-medium text-(--pg-primary-text)">
-                        {game.hub.tagline}
-                      </p>
-                    </div>
+                  <div className="w-full">
+                    <h3 className="font-display text-xl font-bold text-(--pg-text)">
+                      {game.label}
+                    </h3>
+                    <p className="mt-0.5 text-xs font-medium text-(--pg-primary-text)">
+                      {game.hub.tagline}
+                    </p>
                   </div>
                   <p className="text-sm leading-relaxed text-(--pg-text-muted)">
                     {game.hub.description}
@@ -291,69 +290,69 @@ export function HubPage() {
                 </button>
               ))}
             </div>
-          </div>
 
-          <p className="text-xs text-(--pg-text-muted)">
-            Host {selected.label} and invite your friends.
-          </p>
-          {Options ? (
-            <Options
-              values={options}
-              set={(key, value) =>
-                setOptionsByGame((current) => ({
-                  ...current,
-                  [selected.id]: {
-                    ...(current[selected.id] ?? selected.hub.initialOptions),
-                    [key]: value,
-                  },
-                }))
-              }
-              busy={busy}
-            />
-          ) : null}
-          <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-(--pg-text-secondary)">
-            <input
-              type="checkbox"
-              className="h-5 w-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-              disabled={busy}
-              checked={isPrivate}
-              onChange={(e) => setIsPrivate(e.target.checked)}
-            />
-            Private room (join by invite link only)
-          </label>
-          {formError && errorAction === 'create' ? (
-            <p
-              role="alert"
-              className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2.5 text-sm font-medium text-(--pg-danger-text)"
-            >
-              {formError}
+            <p className="text-xs text-(--pg-text-muted)">
+              Host {selected.label} and invite your friends.
             </p>
-          ) : null}
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={creating}
-            disabled={busy}
-            onClick={() => void handleCreateRoom()}
-            className="mt-2"
-          >
-            Create room
-          </Button>
-          {selected.supportsBots ? (
+            {Options ? (
+              <Options
+                values={options}
+                set={(key, value) =>
+                  setOptionsByGame((current) => ({
+                    ...current,
+                    [selected.id]: {
+                      ...(current[selected.id] ?? selected.hub.initialOptions),
+                      [key]: value,
+                    },
+                  }))
+                }
+                busy={busy}
+              />
+            ) : null}
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-(--pg-text-secondary)">
+              <input
+                type="checkbox"
+                className="h-5 w-5 shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+                disabled={busy}
+                checked={isPrivate}
+                onChange={(e) => setIsPrivate(e.target.checked)}
+              />
+              Private room (join by invite link only)
+            </label>
+            {formError && errorAction === 'create' ? (
+              <p
+                role="alert"
+                className="rounded-[14px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2.5 text-sm font-medium text-(--pg-danger-text)"
+              >
+                {formError}
+              </p>
+            ) : null}
             <Button
-              variant="secondary"
+              variant="primary"
               size="lg"
               fullWidth
-              loading={practicing}
+              loading={creating}
               disabled={busy}
-              onClick={() => void handleCreateRoom(true)}
+              onClick={() => void handleCreateRoom()}
+              className="mt-2"
             >
-              Practice with bots
+              Create room
             </Button>
-          ) : null}
-        </section>
-      </Panel>
+            {selected.supportsBots ? (
+              <Button
+                variant="secondary"
+                size="lg"
+                fullWidth
+                loading={practicing}
+                disabled={busy}
+                onClick={() => void handleCreateRoom(true)}
+              >
+                Practice with bots
+              </Button>
+            ) : null}
+          </section>
+        </Panel>
+      </div>
     </main>
   );
 }

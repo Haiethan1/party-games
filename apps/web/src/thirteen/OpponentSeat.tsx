@@ -54,23 +54,23 @@ export function OpponentSeat({
         : 'flex-col items-center gap-1 md:flex-row md:justify-center md:gap-2';
 
   const seatWidthClass =
-    position === 'top' ? 'w-full md:w-auto md:max-w-[420px]' : 'w-full md:w-auto';
+    position === 'top' ? 'w-full md:w-auto md:max-w-[460px]' : 'w-full md:w-auto';
   const nameplateWidthClass =
     position === 'top'
-      ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[120px]'
-      : 'min-w-0 w-full max-w-full md:max-w-[84px] lg:w-auto lg:max-w-[120px]';
+      ? 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px]'
+      : 'min-w-0 w-full max-w-full md:w-auto md:max-w-[140px] lg:max-w-[180px]';
 
   const nameplateStateClass = isActiveTurn
-    ? 'border-(--pg-accent) bg-(--pg-accent)/20 text-(--pg-accent-text-pale) shadow-(--pg-shadow-accent-glow)'
+    ? 'border-(--pg-accent) bg-(--pg-accent)/20 text-(--pg-accent-text-pale)'
     : knockedOut
-      ? 'border-(--pg-danger)/75 bg-(--pg-danger)/20 text-(--pg-danger-text-pale) opacity-75'
+      ? 'border-(--pg-danger)/60 bg-(--pg-danger)/18 text-(--pg-danger-text-pale) opacity-80'
       : rank === 1
-        ? 'border-(--pg-accent)/70 bg-(--pg-accent)/15 text-(--pg-accent-text)'
+        ? 'border-(--pg-border-strong) bg-(--pg-surface-2) text-(--pg-text)'
         : rank !== undefined
-          ? 'border-(--pg-success)/65 bg-(--pg-success)/18 text-(--pg-success-text)'
+          ? 'border-(--pg-success)/60 bg-(--pg-success)/18 text-(--pg-success-text)'
           : passed
             ? 'border-(--pg-overlay)/15 bg-(--pg-inset) text-(--pg-text-secondary)'
-            : 'border-(--pg-overlay)/20 bg-(--pg-success-inset)/80 text-(--pg-text)';
+            : 'border-(--pg-overlay)/15 bg-(--pg-success-inset)/70 text-(--pg-text)';
 
   const disconnectedClass = !connected ? 'border-dashed border-(--pg-overlay)/30 opacity-55' : '';
 
@@ -89,12 +89,18 @@ export function OpponentSeat({
       aria-label={statusParts.join(', ')}
       className={['flex min-w-0 p-1', seatWidthClass, seatLayoutClass].join(' ')}
     >
-      <span className={['relative flex flex-col', nameplateWidthClass].join(' ')}>
+      <span
+        className={[
+          'relative flex flex-col',
+          nameplateWidthClass,
+          position === 'top' ? 'md:shrink-0' : '',
+        ].join(' ')}
+      >
         <ChatBubble playerId={oppId} />
         <span
           data-testid="opponent-name"
           className={[
-            'flex items-center justify-center gap-1 rounded-full border px-2.5 py-1 text-center font-display text-xs sm:text-sm font-semibold transition-all duration-150',
+            'flex items-center justify-center gap-1 rounded-full border px-2.5 py-1 text-center font-sans text-xs sm:text-sm font-semibold transition-colors duration-150',
             nameplateWidthClass,
             connected ? nameplateStateClass : nameplateStateClass.replace(/border-\S+\s*/g, ''),
             disconnectedClass,

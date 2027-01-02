@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { MessageCircleIcon } from '@party-games/ui-kit';
 import { ReportProblem } from './ReportProblem.js';
 import type { Socket } from 'socket.io-client';
 import type { LobbyInfo } from '@party-games/platform';
@@ -296,9 +297,9 @@ export function ChatButton() {
       }
       ref={chat.buttonRef}
       onClick={chat.openChat}
-      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-(--pg-text) hover:bg-(--pg-overlay)/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)"
     >
-      <span aria-hidden="true">💬</span>
+      <MessageCircleIcon size={18} />
       {chat.preview && (
         <span
           data-testid="chat-preview"

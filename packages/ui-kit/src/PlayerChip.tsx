@@ -30,11 +30,11 @@ export function PlayerChip({
   return (
     <div
       className={[
-        'inline-flex items-center gap-2 rounded-[14px] border px-3 py-2 text-sm',
+        'inline-flex items-center gap-2 rounded-[12px] border px-3 py-2 text-sm',
         'transition-colors duration-150',
         isSelf
-          ? 'bg-(--pg-chip-selected) border-(--pg-primary)/55 text-(--pg-text)'
-          : 'bg-(--pg-surface-1) border-(--pg-overlay)/12 text-(--pg-text)',
+          ? 'bg-(--pg-chip-selected) border-(--pg-primary)/45 text-(--pg-text)'
+          : 'bg-(--pg-surface-1) border-(--pg-border) text-(--pg-text)',
         !connected ? 'opacity-70' : '',
         className,
       ]
@@ -48,9 +48,7 @@ export function PlayerChip({
         title={connected ? 'Connected' : 'Disconnected'}
         className={[
           'h-2.5 w-2.5 shrink-0 rounded-full',
-          connected
-            ? 'bg-(--pg-success) shadow-(--pg-shadow-success-glow)'
-            : 'bg-(--pg-text-muted)/50',
+          connected ? 'bg-(--pg-success)' : 'bg-(--pg-text-muted)/50',
         ].join(' ')}
       />
 
@@ -81,8 +79,8 @@ export function PlayerChip({
       {score !== undefined ? (
         <span
           className={[
-            'ml-auto inline-flex min-w-[26px] items-center justify-center rounded-full px-2 py-0.5',
-            'bg-(--pg-bg) font-display text-sm font-semibold text-(--pg-accent-text) tabular-nums',
+            'ml-auto inline-flex min-w-[24px] items-center justify-end',
+            'text-sm font-semibold text-(--pg-text) tabular-nums',
             scoreBump ? 'pg-animate-score-bump' : '',
           ]
             .filter(Boolean)

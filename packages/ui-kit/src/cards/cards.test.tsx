@@ -641,6 +641,7 @@ describe('StagingTray', () => {
 
     const tray = screen.getByTestId('staging-tray');
     expect(tray).toHaveAttribute('data-stale', 'false');
+    expect(tray.textContent).not.toMatch(/\bv\d+\b/i);
 
     const submitBtn = screen.getByRole('button', { name: 'Submit pre-move' });
     expect(submitBtn).toBeEnabled();
@@ -660,7 +661,8 @@ describe('StagingTray', () => {
     );
 
     expect(screen.getByTestId('staging-tray')).toHaveAttribute('data-stale', 'true');
-    expect(screen.getByRole('status')).toHaveTextContent('v4 to v5');
+    expect(screen.getByRole('status')).toHaveTextContent(/table changed/i);
+    expect(screen.getByTestId('staging-tray').textContent).not.toMatch(/\bv\d+\b/i);
 
     const blockedSubmit = screen.getByRole('button', { name: 'Submit pre-move' });
     expect(blockedSubmit).toBeDisabled();

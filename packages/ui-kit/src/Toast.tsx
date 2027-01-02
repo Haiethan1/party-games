@@ -71,9 +71,9 @@ export function useToasts() {
 }
 
 const VARIANT_CLASSES: Record<ToastVariant, string> = {
-  info: 'bg-(--pg-surface-2) border-(--pg-primary)/50 text-(--pg-text)',
-  success: 'bg-(--pg-success-surface) border-(--pg-success)/55 text-(--pg-text)',
-  danger: 'bg-(--pg-danger-surface) border-(--pg-danger)/55 text-(--pg-text)',
+  info: 'bg-(--pg-surface-2) border-(--pg-border-strong) text-(--pg-text)',
+  success: 'bg-(--pg-success-surface) border-(--pg-success)/45 text-(--pg-text)',
+  danger: 'bg-(--pg-danger-surface) border-(--pg-danger)/45 text-(--pg-text)',
 };
 
 export interface ToastViewportProps {
