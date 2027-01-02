@@ -150,5 +150,130 @@ describe('game24 expression builder reducer', () => {
     expect(state.hand).toEqual([9, 8, 7, 6]);
     expect(state.tokens).toEqual([]);
     expect(state.usedTileIndices).toEqual([]);
+    expect(state.pending).toBe('');
+  });
+
+  it('typeDigit maps duplicate values to distinct unused tiles and ignores a third', () => {
+    const state = dispatchAll(
+      [6, 6, 4, 2],
+      [
+        { type: 'typeDigit', digit: '6' },
+        { type: 'typeDigit', digit: '6' },
+      ],
+    );
+    expect(state.usedTileIndices).toEqual([0, 1]);
+    expect(buildServerExpression(state.tokens)).toBe('6 6');
+
+    const ignored = builderReducer(state, { type: 'typeDigit', digit: '6' });
+    expect(ignored).toBe(state);
+  });
+
+  it('typeDigit swaps [1, 10] from tile 1 to tile 10 and frees tile 1', () => {
+    let state = dispatchAll(
+      [1, 10, 2, 3],
+      [
+        { type: 'typeDigit', digit: '1' },
+        { type: 'typeDigit', digit: '0' },
+      ],
+    );
+    expect(state.usedTileIndices).toEqual([1]);
+    expect(isTileUsed(state, 0)).toBe(false);
+    expect(isTileUsed(state, 1)).toBe(true);
+    expect(buildServerExpression(state.tokens)).toBe('10');
+
+    // Undo frees tile 10
+    state = builderReducer(state, { type: 'backspace' });
+    expect(state.tokens).toEqual([]);
+    expect(state.usedTileIndices).toEqual([]);
+  });
+
+  it('typeDigit handles [1, 1, 11] by swapping to 11 then placing remaining 1s', () => {
+    let state = dispatchAll(
+      [1, 1, 11, 2],
+      [
+        { type: 'typeDigit', digit: '1' },
+        { type: 'typeDigit', digit: '1' },
+      ],
+    );
+    expect(state.usedTileIndices).toEqual([2]);
+    expect(buildServerExpression(state.tokens)).toBe('11');
+
+    state = builderReducer(state, { type: 'typeDigit', digit: '1' });
+    expect(state.usedTileIndices).toEqual([2, 0]);
+    expect(buildServerExpression(state.tokens)).toBe('11 1');
+
+    state = builderReducer(state, { type: 'typeDigit', digit: '1' });
+    expect(state.usedTileIndices).toEqual([2, 0, 1]);
+    expect(buildServerExpression(state.tokens)).toBe('11 1 1');
+
+    // Undo frees the most recent tile (index 1)
+    state = builderReducer(state, { type: 'backspace' });
+    expect(state.usedTileIndices).toEqual([2, 0]);
+    expect(isTileUsed(state, 1)).toBe(false);
+  });
+
+  it('typeDigit stores a pending prefix for [10] and completes on next digit', () => {
+    let state = builderReducer(createBuilderState([10, 2, 3, 4]), {
+      type: 'typeDigit',
+      digit: '1',
+    });
+    expect(state.pending).toBe('1');
+    expect(state.tokens).toEqual([]);
+    expect(state.usedTileIndices).toEqual([]);
+
+    // Non-matching digit is ignored while pending
+    expect(builderReducer(state, { type: 'typeDigit', digit: '9' })).toBe(state);
+
+    // Completing digit places tile 10 and clears pending
+    state = builderReducer(state, { type: 'typeDigit', digit: '0' });
+    expect(state.pending).toBe('');
+    expect(state.usedTileIndices).toEqual([0]);
+    expect(buildServerExpression(state.tokens)).toBe('10');
+  });
+
+  it('backspace only clears pending prefix when set, and other actions clear it', () => {
+    let state = dispatchAll(
+      [10, 2, 3, 4],
+      [
+        { type: 'typeDigit', digit: '2' },
+        { type: 'tapOperator', op: '+' },
+        { type: 'typeDigit', digit: '1' },
+      ],
+    );
+    expect(state.pending).toBe('1');
+    expect(buildServerExpression(state.tokens)).toBe('2 +');
+
+    // Backspace only clears pending
+    state = builderReducer(state, { type: 'backspace' });
+    expect(state.pending).toBe('');
+    expect(buildServerExpression(state.tokens)).toBe('2 +');
+
+    // Operator clears pending
+    state = builderReducer(state, { type: 'typeDigit', digit: '1' });
+    expect(state.pending).toBe('1');
+    state = builderReducer(state, { type: 'tapOperator', op: '(' });
+    expect(state.pending).toBe('');
+
+    // tapTile clears pending
+    state = builderReducer(state, { type: 'typeDigit', digit: '1' });
+    expect(state.pending).toBe('1');
+    state = builderReducer(state, { type: 'tapTile', tileIndex: 2 });
+    expect(state.pending).toBe('');
+
+    // clear clears pending even if tokens are empty
+    let onlyPending = builderReducer(createBuilderState([10, 2, 3, 4]), {
+      type: 'typeDigit',
+      digit: '1',
+    });
+    onlyPending = builderReducer(onlyPending, { type: 'clear' });
+    expect(onlyPending.pending).toBe('');
+
+    // resetHand clears pending
+    let resetPending = builderReducer(createBuilderState([10, 2, 3, 4]), {
+      type: 'typeDigit',
+      digit: '1',
+    });
+    resetPending = builderReducer(resetPending, { type: 'resetHand', hand: [5, 5, 5, 5] });
+    expect(resetPending.pending).toBe('');
   });
 });

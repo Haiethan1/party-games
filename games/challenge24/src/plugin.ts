@@ -30,6 +30,8 @@ export interface Challenge24State {
   pool: number;
   /** Net points per player so far, with the pool on the table counted as already paid in. */
   balance: Record<PlayerId, number>;
+  /** Outcome of the most recently finished round; omitted before round 1 completes. */
+  lastRound?: { winner: PlayerId | null; expression: string | null };
   over: boolean;
 }
 
@@ -46,6 +48,8 @@ export interface Challenge24View {
   wins: Record<PlayerId, number>;
   /** Points in the pool for the current hand. */
   pool: number;
+  /** Outcome of the most recently finished round; omitted before round 1 completes. */
+  lastRound?: { winner: PlayerId | null; expression: string | null };
   over: boolean;
 }
 
@@ -194,6 +198,10 @@ export const challenge24: GamePlugin<
 
     // The first correct answer takes the pool; a timeout leaves it to carry over.
     const settled = actor === 'system' ? state : takePool(state, actor);
+    const lastRound =
+      actor === 'system'
+        ? { winner: null, expression: null }
+        : { winner: actor, expression: (action as Challenge24Action).expression };
     const nextRound = state.round + 1;
     const over = nextRound >= state.rounds;
     const nextHand = over ? [] : dealHand(rngFor(state.seed, nextRound), state.maxNumber);
@@ -209,6 +217,7 @@ export const challenge24: GamePlugin<
       wins: nextWins,
       pool: next.pool,
       balance: next.balance,
+      lastRound,
       over,
     };
   },
@@ -229,7 +238,7 @@ export const challenge24: GamePlugin<
   },
 
   viewFor(state) {
-    return {
+    const view: Challenge24View = {
       players: [...state.players],
       round: state.round,
       rounds: state.rounds,
@@ -238,6 +247,10 @@ export const challenge24: GamePlugin<
       pool: state.pool,
       over: state.over,
     };
+    if (state.lastRound !== undefined) {
+      view.lastRound = { ...state.lastRound };
+    }
+    return view;
   },
 
   settle(state) {

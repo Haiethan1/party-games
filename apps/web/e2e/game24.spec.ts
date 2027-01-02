@@ -86,6 +86,19 @@ async function readHandFromDom(page: Page): Promise<number[]> {
   return hand;
 }
 
+async function solveCurrentRoundViaKeyboard(page: Page): Promise<string> {
+  const hand = await readHandFromDom(page);
+  const expr = solve(hand);
+  expect(expr).not.toBeNull();
+
+  for (const ch of expr!) {
+    if (ch === ' ') continue;
+    await page.keyboard.press(ch);
+  }
+  await page.keyboard.press('Enter');
+  return expr!;
+}
+
 async function solveCurrentRoundViaKeypad(page: Page): Promise<void> {
   const hand = await readHandFromDom(page);
   const expr = solve(hand);
@@ -174,13 +187,27 @@ test('full Challenge 24 multiplayer flow with reconnect and mobile/desktop scree
     await expect(guestPage.getByTestId('scoreboard')).toContainText('Bob');
     await expect(guestPage.getByTestId('number-tile-0')).toBeVisible();
 
-    // 7. Play remaining rounds (2..10) to reach Game Over
+    // 7. Play remaining rounds (2..10) to reach Game Over (solve round 2 via keyboard only)
     for (let round = 2; round <= 10; round++) {
       await expect(hostPage.getByTestId('round-indicator')).toHaveText(`Round ${round} / 10`);
       const solverPage = round % 2 === 0 ? guestPage : hostPage;
-      await solveCurrentRoundViaKeypad(solverPage);
-      if (round < 10) {
-        await expect(hostPage.getByTestId('round-indicator')).toHaveText(`Round ${round + 1} / 10`);
+      if (round === 2) {
+        const expr = await solveCurrentRoundViaKeyboard(solverPage);
+        const formatted = expr.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+        await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 3 / 10');
+        await expect(hostPage.getByTestId('last-round-result')).toHaveText(
+          `Bob solved round 2: ${formatted}`,
+        );
+        await expect(guestPage.getByTestId('last-round-result')).toHaveText(
+          `You solved round 2: ${formatted}`,
+        );
+      } else {
+        await solveCurrentRoundViaKeypad(solverPage);
+        if (round < 10) {
+          await expect(hostPage.getByTestId('round-indicator')).toHaveText(
+            `Round ${round + 1} / 10`,
+          );
+        }
       }
     }
 

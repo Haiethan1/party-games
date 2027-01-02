@@ -168,4 +168,47 @@ describe('challenge24 scenarios', () => {
         .ok,
     ).toBe(false);
   });
+
+  it('records lastRound on solve, overwrites it on timeout, and keeps it on the final round', () => {
+    const seed = 'last-round-seed';
+    const s0 = challenge24.init(seed, { rounds: 3, maxNumber: 9 }, ['alice', 'bob']);
+    expect(s0.lastRound).toBeUndefined();
+    expect('lastRound' in challenge24.viewFor(s0, 'alice')).toBe(false);
+
+    const expr0 = solve(s0.hand) as string;
+    const s1 = challenge24.apply(
+      s0,
+      { type: 'answer', expression: expr0 },
+      'alice',
+      ctxAt(seed, 0),
+    );
+    expect(s1.lastRound).toEqual({ winner: 'alice', expression: expr0 });
+    expect(challenge24.viewFor(s1, 'bob').lastRound).toEqual({
+      winner: 'alice',
+      expression: expr0,
+    });
+
+    // Timeout overwrites the earlier solver
+    const s2 = challenge24.apply(s1, { type: 'system/timeout' }, 'system', ctxAt(seed, 1));
+    expect(s2.lastRound).toEqual({ winner: null, expression: null });
+    expect(challenge24.viewFor(s2, 'alice').lastRound).toEqual({
+      winner: null,
+      expression: null,
+    });
+
+    // Final round solve is kept when over is true
+    const expr2 = solve(s2.hand) as string;
+    const s3 = challenge24.apply(s2, { type: 'answer', expression: expr2 }, 'bob', ctxAt(seed, 2));
+    expect(s3.over).toBe(true);
+    expect(s3.lastRound).toEqual({ winner: 'bob', expression: expr2 });
+    expect(challenge24.viewFor(s3, 'alice').lastRound).toEqual({
+      winner: 'bob',
+      expression: expr2,
+    });
+
+    // Old states without lastRound still work with viewFor
+    const legacy = { ...s1 };
+    delete legacy.lastRound;
+    expect('lastRound' in challenge24.viewFor(legacy, 'alice')).toBe(false);
+  });
 });

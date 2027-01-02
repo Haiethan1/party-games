@@ -2,6 +2,7 @@ import { ChatBubble } from './Chat.js';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import { Badge, Panel, PlayerChip, Scoreboard, TrophyIcon } from '@party-games/ui-kit';
+import { LastRoundResult } from './Challenge24Screen.js';
 import { GameOverActions } from './GameOverActions.js';
 
 export interface GameOverScreenProps {
@@ -56,6 +57,7 @@ export function GameOverScreen({
           <p className="text-sm text-(--pg-text-muted) tabular-nums">
             Completed {view.rounds} rounds in room {room.code}
           </p>
+          <LastRoundResult view={view} players={room.players} playerId={playerId} />
         </Panel>
       </div>
 
