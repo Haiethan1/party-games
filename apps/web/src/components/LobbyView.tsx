@@ -128,8 +128,8 @@ export function LobbyView({
   };
 
   return (
-    <div className="flex flex-col gap-4 pg-animate-fade-in lg:grid lg:grid-cols-2 lg:items-start">
-      <div className="flex flex-col gap-4">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start pg-animate-fade-in">
+      <div className="flex min-w-0 flex-col gap-4">
         <Panel variant="elevated" className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -148,14 +148,12 @@ export function LobbyView({
             </Button>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[16px] border border-(--pg-overlay)/12 bg-(--pg-inset)/85 p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-(--pg-border) pt-4">
             <div>
-              <span className="text-xs font-medium uppercase tracking-wider text-(--pg-text-muted)">
-                Room code
-              </span>
+              <span className="text-xs font-medium text-(--pg-text-muted)">Room code</span>
               <p
                 data-testid="lobby-room-code"
-                className="mt-0.5 font-display text-3xl sm:text-4xl font-bold tracking-[0.22em] text-(--pg-accent-text)"
+                className="mt-0.5 font-display text-3xl sm:text-4xl font-bold tracking-[0.22em] text-(--pg-text) tabular-nums"
               >
                 {room.code}
               </p>
@@ -231,12 +229,9 @@ export function LobbyView({
             Points carry over when you play again in this lobby. They reset in a new lobby, or if
             you leave and rejoin.
           </p>
-          <ol className="flex flex-col gap-2" data-testid="lobby-players">
+          <ol className="flex flex-col divide-y divide-(--pg-border)" data-testid="lobby-players">
             {room.players.map((player, index) => (
-              <li
-                key={player.id}
-                className="flex items-center justify-between gap-2 rounded-[14px] border border-(--pg-overlay)/10 bg-(--pg-inset)/80 px-2.5 py-1.5"
-              >
+              <li key={player.id} className="flex items-center justify-between gap-2 py-2">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <div className="relative min-w-0">
                     <ChatBubble playerId={player.id} />
@@ -254,7 +249,7 @@ export function LobbyView({
                     <Badge variant="default">{formatBotDifficulty(player.difficulty)}</Badge>
                   ) : null}
                   {player.score !== undefined ? (
-                    <span className="shrink-0 text-xs font-semibold tabular-nums text-(--pg-accent-text)">
+                    <span className="shrink-0 text-xs font-semibold tabular-nums text-(--pg-text-secondary)">
                       {formatPoints(player.score)}
                     </span>
                   ) : null}
@@ -333,7 +328,8 @@ export function LobbyView({
           ) : null}
         </Panel>
       </div>
-      <div className="flex flex-col gap-4 lg:sticky lg:top-4">
+
+      <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
         <Panel className="flex flex-col gap-3">
           <h2 className="font-display text-lg font-semibold text-(--pg-text)">Settings</h2>
           {isHost && onUpdateSettings ? (
@@ -397,9 +393,9 @@ export function LobbyView({
             Start game
           </Button>
         ) : (
-          <Panel variant="inset" className="text-center text-sm text-(--pg-text-muted)">
+          <p className="py-2 text-center text-sm text-(--pg-text-muted)">
             Waiting for the host to start the game...
-          </Panel>
+          </p>
         )}
       </div>
     </div>

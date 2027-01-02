@@ -8,16 +8,16 @@ describe('theme settings', () => {
     vi.restoreAllMocks();
     localStorage.clear();
   });
-  it('defaults to dark for missing, invalid, malformed or inaccessible settings', () => {
-    expect(loadTheme()).toBe('dark');
+  it('defaults to warm-dark for missing, invalid, malformed or inaccessible settings', () => {
+    expect(loadTheme()).toBe('warm-dark');
     for (const value of ['{}', '{', '{"theme":"system"}', 'null']) {
       localStorage.setItem('party-games:settings', value);
-      expect(loadTheme()).toBe('dark');
+      expect(loadTheme()).toBe('warm-dark');
     }
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    expect(loadTheme()).toBe('dark');
+    expect(loadTheme()).toBe('warm-dark');
   });
   it('preserves other settings and tolerates failed writes', () => {
     localStorage.setItem('party-games:settings', '{"other":true}');
@@ -43,8 +43,12 @@ it('applies only known saved themes before the bundle runs', () => {
     document.documentElement.removeAttribute('data-theme');
     localStorage.setItem('party-games:settings', JSON.stringify({ theme }));
     Function(script!)();
-    expect(document.documentElement.dataset.theme).toBe(theme === 'system' ? undefined : theme);
+    expect(document.documentElement.dataset.theme).toBe(theme === 'system' ? 'warm-dark' : theme);
   }
+  document.documentElement.removeAttribute('data-theme');
+  localStorage.removeItem('party-games:settings');
+  Function(script!)();
+  expect(document.documentElement.dataset.theme).toBe('warm-dark');
   localStorage.setItem('party-games:settings', '{');
   expect(() => Function(script!)()).not.toThrow();
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {

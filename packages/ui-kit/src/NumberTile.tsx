@@ -10,17 +10,17 @@ export interface NumberTileProps extends ButtonHTMLAttributes<HTMLButtonElement>
 const TILE_STATE_CLASSES: Record<NumberTileState, string> = {
   idle: [
     'bg-gradient-to-b from-(--pg-tile-top) to-(--pg-tile-bottom) text-(--pg-text)',
-    'border-(--pg-overlay)/20 shadow-(--pg-shadow-number-tile)',
-    'hover:from-(--pg-tile-hover-top) hover:to-(--pg-tile-hover-bottom) hover:border-(--pg-primary)/65',
+    'border-(--pg-border-strong) shadow-(--pg-shadow-number-tile)',
+    'hover:from-(--pg-tile-hover-top) hover:to-(--pg-tile-hover-bottom) hover:border-(--pg-primary)/60',
     'active:translate-y-[3px] active:shadow-(--pg-shadow-tile-pressed)',
   ].join(' '),
   pressed: [
-    'bg-gradient-to-b from-(--pg-primary) to-(--pg-primary-gradient-bottom) text-(--pg-on-primary)',
-    'border-(--pg-accent)/70 translate-y-[3px]',
+    'bg-(--pg-primary) text-(--pg-on-primary)',
+    'border-(--pg-accent) translate-y-[3px]',
     'shadow-(--pg-shadow-tile-selected)',
   ].join(' '),
   used: [
-    'bg-(--pg-tile-disabled) text-(--pg-text-muted)/45 border-(--pg-overlay)/8',
+    'bg-(--pg-tile-disabled) text-(--pg-text-muted)/45 border-(--pg-border)',
     'translate-y-[3px] shadow-none cursor-not-allowed',
   ].join(' '),
 };
@@ -42,7 +42,7 @@ export const NumberTile = forwardRef<HTMLButtonElement, NumberTileProps>(functio
       data-tile-state={tileState}
       className={[
         'relative flex min-h-[68px] min-w-[64px] w-full aspect-square items-center justify-center',
-        'rounded-[16px] border-2 font-display text-3xl sm:text-4xl font-bold tabular-nums select-none',
+        'rounded-[14px] border font-sans text-3xl sm:text-4xl font-bold tabular-nums select-none',
         'transition-all duration-150 ease-out cursor-pointer',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring)',
         TILE_STATE_CLASSES[tileState],

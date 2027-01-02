@@ -24,6 +24,7 @@ export {
   type JoinRoomResult,
   type LobbyInfo,
   type LobbyPlayerInfo,
+  type NextSeat,
   type PluginRegistry,
   type ReconnectResult,
   type RoomErrorCode,

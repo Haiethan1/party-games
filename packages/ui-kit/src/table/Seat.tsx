@@ -52,13 +52,13 @@ export function Seat({
       data-active-turn={isActiveTurn ? 'true' : 'false'}
       aria-current={isActiveTurn ? 'step' : undefined}
       className={[
-        'flex min-w-0 flex-col rounded-[16px] border transition-all duration-150',
+        'flex min-w-0 flex-col rounded-[14px] border transition-all duration-150',
         compact ? 'gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5' : 'gap-2 px-3.5 py-2.5',
         isActiveTurn
-          ? 'border-(--pg-accent) bg-gradient-to-b from-(--pg-seat-top) to-(--pg-seat-bottom) shadow-(--pg-shadow-seat-selected)'
+          ? 'border-(--pg-accent) bg-(--pg-seat-surface) shadow-(--pg-shadow-seat-selected)'
           : isSelf
-            ? 'border-(--pg-primary)/55 bg-(--pg-score-surface)'
-            : 'border-(--pg-overlay)/12 bg-(--pg-surface-1)',
+            ? 'border-(--pg-primary)/45 bg-(--pg-score-surface)'
+            : 'border-(--pg-border) bg-(--pg-surface-1)',
         !connected ? 'opacity-65' : '',
         className,
       ]
@@ -74,9 +74,7 @@ export function Seat({
             title={connected ? 'Connected' : 'Disconnected'}
             className={[
               'h-2.5 w-2.5 shrink-0 rounded-full',
-              connected
-                ? 'bg-(--pg-success) shadow-(--pg-shadow-success-glow)'
-                : 'bg-(--pg-text-muted)/50',
+              connected ? 'bg-(--pg-success)' : 'bg-(--pg-text-muted)/50',
             ].join(' ')}
           />
           {avatar ? (
@@ -86,7 +84,7 @@ export function Seat({
           ) : null}
           <FullName
             name={name}
-            className="font-display text-sm sm:text-base font-semibold text-(--pg-text)"
+            className="font-sans text-sm sm:text-base font-semibold text-(--pg-text)"
           />
           {isSelf ? (
             <span className="shrink-0 text-[11px] font-medium text-(--pg-primary-text)">(you)</span>
@@ -98,7 +96,7 @@ export function Seat({
             role="img"
             aria-label="Dealer"
             title="Dealer"
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-(--pg-accent)/70 bg-(--pg-accent) font-display text-xs font-bold text-(--pg-on-accent) shadow-sm"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-(--pg-surface-3) font-sans text-xs font-bold text-(--pg-text)"
           >
             D
           </span>
@@ -108,9 +106,9 @@ export function Seat({
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span
           aria-label={cardLabel}
-          className="inline-flex items-center gap-1 rounded-full bg-(--pg-bg)/80 px-2 py-0.5 text-xs font-semibold text-(--pg-text) tabular-nums"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-(--pg-text-muted) tabular-nums"
         >
-          <CardsStackIcon size={13} className="text-(--pg-primary-text)" />
+          <CardsStackIcon size={13} className="text-(--pg-text-muted)" />
           <span>{cardCount}</span>
         </span>
 

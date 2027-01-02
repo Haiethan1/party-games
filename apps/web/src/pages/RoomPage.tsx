@@ -931,7 +931,9 @@ export function RoomPage() {
   );
   useWakeLock(Boolean(!isWaiting && roomState?.started && gameView && !gameView.view.over));
 
+  const isGameOver = Boolean(!isWaiting && roomState?.started && gameView?.view.over);
   const inRoom = roomState !== null && (playerId !== null || spectating);
+  const isLobby = inRoom && !spectating && !isWaiting && !roomState.started;
   const isThirteenActive = inRoom && isWideActive && roomState.gameId === 'thirteen';
 
   return (
@@ -947,7 +949,13 @@ export function RoomPage() {
           isThirteenActive
             ? 'gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2'
             : 'gap-3.5 px-3 py-4 sm:px-6 sm:py-6',
-          isWideActive || (inRoom && !spectating && !roomState.started) ? 'max-w-5xl' : 'max-w-xl',
+          isWideActive
+            ? isThirteenActive
+              ? 'max-w-5xl xl:max-w-[96rem]'
+              : 'max-w-5xl'
+            : isLobby || isGameOver
+              ? 'max-w-xl lg:max-w-5xl'
+              : 'max-w-xl',
         ].join(' ')}
       >
         <ToastViewport toasts={toasts} onDismiss={dismissToast} />
@@ -993,11 +1001,11 @@ export function RoomPage() {
         />
         {isThirteenActive && !spectating ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <AppHeader compact />
+            <AppHeader compact gameUtilitiesMenu="left" />
             {renderCancelBar(roomState, true)}
           </div>
         ) : (
-          <AppHeader compact />
+          <AppHeader compact gameUtilitiesMenu={isThirteenActive ? 'right' : undefined} />
         )}
         {inRoom && !(isThirteenActive && !spectating) ? (
           <SpectatorRoster names={roomState.spectators} />
@@ -1069,14 +1077,16 @@ export function RoomPage() {
         ) : needsJoinPrompt && !inRoom ? (
           <Panel variant="elevated" className="flex flex-col gap-4 pg-animate-fade-in">
             <div className="flex items-center justify-between gap-2">
-              <Badge variant="primary">Room {roomCode}</Badge>
+              <span className="font-display font-semibold text-(--pg-text) tabular-nums">
+                Room {roomCode}
+              </span>
               <Button variant="ghost" size="sm" onClick={() => void navigate('/')}>
                 Back to Hub
               </Button>
             </div>
             <div>
               {peek?.code === roomCode && getGame(peek.gameId) ? (
-                <Badge variant="primary">{getGame(peek.gameId)?.label}</Badge>
+                <Badge variant="default">{getGame(peek.gameId)?.label}</Badge>
               ) : null}
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-(--pg-text)">
                 Join Room
@@ -1092,7 +1102,11 @@ export function RoomPage() {
                 For watching, a name is optional and visible to players.
               </p>
             </div>
-            {peekError ? <p role="alert">{peekError}</p> : null}
+            {peekError ? (
+              <p role="alert" className="text-sm font-medium text-(--pg-danger-text)">
+                {peekError}
+              </p>
+            ) : null}
             <form onSubmit={(e) => void handleJoinSubmit(e)} className="flex flex-col gap-3">
               <TextField
                 label="Your name"
@@ -1132,17 +1146,19 @@ export function RoomPage() {
           spectating ? (
             <>
               <div className="flex items-center justify-between gap-2">
-                <Badge variant="primary">Spectating</Badge>
-                <Button variant="ghost" onClick={handleLeave}>
+                <Badge variant="default">Spectating</Badge>
+                <Button variant="ghost" size="sm" onClick={handleLeave}>
                   Leave
                 </Button>
               </div>
               {!roomState.started ? (
                 <Panel className="flex flex-col gap-3">
-                  <h1 className="font-display text-xl font-bold">Waiting for the next game</h1>
-                  <ul aria-label="Players">
+                  <h1 className="font-display text-xl font-bold text-(--pg-text)">
+                    Waiting for the next game
+                  </h1>
+                  <ul aria-label="Players" className="divide-y divide-(--pg-border) text-sm">
                     {roomState.players.map((p) => (
-                      <li key={p.id} className="[overflow-wrap:anywhere]">
+                      <li key={p.id} className="py-1.5 font-sans [overflow-wrap:anywhere]">
                         {p.avatar ? <span aria-hidden="true">{p.avatar} </span> : null}
                         {p.name}
                       </li>
@@ -1152,7 +1168,12 @@ export function RoomPage() {
               ) : gameView ? (
                 renderStartedGame(roomState, '', gameView)
               ) : (
-                <Panel>Loading match...</Panel>
+                <Panel className="flex items-center justify-center gap-3 py-10">
+                  <SpinnerIcon size={22} className="text-(--pg-primary-icon)" />
+                  <span className="text-sm font-medium text-(--pg-text-muted)">
+                    Loading match...
+                  </span>
+                </Panel>
               )}
             </>
           ) : !roomState.started ? (
@@ -1179,12 +1200,21 @@ export function RoomPage() {
             />
           ) : isWaiting ? (
             <Panel variant="elevated" className="flex flex-col gap-4">
-              <Badge variant="primary">Room {roomCode}</Badge>
-              <h1 className="font-display text-2xl font-bold text-(--pg-text)">
-                Waiting for the next game
-              </h1>
-              <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
-              <p className="text-sm text-(--pg-text) [overflow-wrap:anywhere]">
+              <div className="flex items-center justify-between gap-2">
+                <Badge variant="default" className="tabular-nums">
+                  Room {roomCode}
+                </Badge>
+                <Button variant="ghost" size="sm" onClick={handleLeave}>
+                  Leave
+                </Button>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h1 className="font-display text-2xl font-bold text-(--pg-text)">
+                  Waiting for the next game
+                </h1>
+                <p className="text-sm text-(--pg-text-muted)">You have a seat in the next game.</p>
+              </div>
+              <p className="border-t border-(--pg-border) pt-3 font-sans text-sm text-(--pg-text) [overflow-wrap:anywhere]">
                 Waiting:{' '}
                 {roomState.waiting?.map((p, i) => (
                   <Fragment key={p.id}>
@@ -1194,9 +1224,6 @@ export function RoomPage() {
                   </Fragment>
                 ))}
               </p>
-              <Button variant="ghost" onClick={handleLeave}>
-                Leave
-              </Button>
             </Panel>
           ) : gameView ? (
             renderStartedGame(roomState, playerId!, gameView)

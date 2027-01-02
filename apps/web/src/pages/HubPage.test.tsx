@@ -21,11 +21,12 @@ const renderHubPage = () =>
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
-it('shows the name, create and join controls straight away', () => {
+it('shows the name, create and join controls straight away without Playable filler pills', () => {
   renderHubPage();
   expect(screen.getByLabelText('Your name')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Create room' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Join room' })).toBeInTheDocument();
+  expect(screen.queryByText('Playable')).not.toBeInTheDocument();
 });
 
 it('shows why you were sent home', () => {

@@ -15,7 +15,7 @@ function readSettings(): Record<string, unknown> {
 
 export function loadTheme(): Theme {
   const theme = readSettings().theme;
-  return themes.find((item) => item === theme) ?? 'dark';
+  return themes.find((item) => item === theme) ?? 'warm-dark';
 }
 
 export function saveTheme(theme: Theme): void {

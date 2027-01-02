@@ -1153,6 +1153,51 @@ describe('RoomManager leaving a lobby', () => {
 });
 
 describe('RoomManager play again', () => {
+  it.each([
+    { name: 'nobody moves', leave: [], drop: [], down: [], queue: [] },
+    { name: 'a leaver frees a seat for the queue', leave: [1], drop: [], down: [], queue: ['Eve'] },
+    { name: 'a dropped player keeps the seat', leave: [], drop: [2], down: [], queue: ['Eve'] },
+    {
+      name: 'a step-down seats the queue in order',
+      leave: [],
+      drop: [],
+      down: [1],
+      queue: ['Eve', 'Fay'],
+    },
+    { name: 'everyone stepping down is ignored', leave: [], drop: [], down: [0, 1, 2], queue: [] },
+  ])('announces the next seats before the lobby reopens: $name', ({ leave, drop, down, queue }) => {
+    const manager = new RoomManager({
+      spy: {
+        ...challenge24,
+        minPlayers: 3,
+        maxPlayers: 3,
+        isTerminal: () => true,
+        settle: () => ({}),
+        winnerOf: () => undefined,
+      },
+    });
+    const host = manager.createRoom('spy', 'Ann', { rounds: 1 });
+    const seats = [
+      host.playerId,
+      ...['Bob', 'Cat'].map((n) => manager.join(host.code, n).playerId),
+    ];
+    manager.start(host.code, host.playerId);
+    expect(manager.lobbyInfo(host.code).nextSeats).toBeUndefined();
+    for (const name of queue) manager.enqueue(manager.watch(host.code), name);
+    for (const i of down) manager.setSteppingDown(host.code, seats[i]!, true);
+    for (const i of leave) manager.leave(host.code, seats[i]!);
+    for (const i of drop) manager.setConnected(host.code, seats[i]!, false);
+    expect(manager.settleIfTerminal(host.code)).not.toBeNull();
+
+    const next = manager.lobbyInfo(host.code).nextSeats!;
+    manager.playAgain(host.code, host.playerId);
+    const after = manager.lobbyInfo(host.code);
+    expect(after.nextSeats).toBeUndefined();
+    expect(next.map((p) => [p.name, p.connected])).toEqual(
+      after.players.map((p) => [p.name, p.connected]),
+    );
+  });
+
   it('reopens for a queued spectator when the disconnected flagged player leaves a vacancy', () => {
     const manager = new RoomManager({ challenge24: { ...challenge24, maxPlayers: 2 } });
     const host = manager.createRoom('challenge24', 'Ann', { rounds: 1 });
