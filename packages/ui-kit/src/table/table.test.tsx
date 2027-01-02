@@ -130,6 +130,30 @@ describe('Scoreboard', () => {
     // Ensure no interactive warning when clicking scoreboard rows
     fireEvent.click(board);
   });
+
+  it('supports optional deltaLabel and scoreLabel for headers and screen readers', () => {
+    render(
+      <Scoreboard
+        title="Rankings"
+        deltaLabel="This hand"
+        scoreLabel="Room total"
+        sortByScore={false}
+        entries={[
+          { id: 'p1', name: 'Alice', score: 5, delta: 2, isSelf: true },
+          { id: 'p2', name: 'Bob', score: -2, delta: -2 },
+        ]}
+      />,
+    );
+
+    const board = screen.getByTestId('scoreboard');
+    expect(board).toHaveTextContent('Rankings');
+    expect(board).toHaveTextContent('This hand');
+    expect(board).toHaveTextContent('Room total');
+    expect(board).not.toHaveTextContent('Points');
+    const items = board.querySelectorAll('li');
+    expect(items[0]).toHaveTextContent('This hand: +2');
+    expect(items[0]).toHaveTextContent('Room total: 5');
+  });
 });
 
 describe('CardTable', () => {

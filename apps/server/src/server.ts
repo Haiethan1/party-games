@@ -784,6 +784,29 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    socket.on('room:peek', (payload: unknown, ack?: unknown) => {
+      try {
+        if (!roomBucket.consume() || !consumeIp(socket)) {
+          throw new RoomError('rate-limited', 'Rate limit exceeded');
+        }
+        const body = assertPlainObject(payload);
+        if (typeof body['code'] !== 'string') {
+          throw new RoomError('invalid-payload', 'code must be a string');
+        }
+        const seen = manager.peek(
+          body['code'].trim().toUpperCase(),
+          typeof body['password'] === 'string' ? body['password'] : undefined,
+          clientIp(socket.handshake.headers, socket.handshake.address),
+          parseClientId(body['clientId']),
+        );
+        sendAck(ack, { ok: true, ...seen });
+      } catch (err) {
+        const errorAck = toErrorAck(err);
+        logger.warn('room.error', { event: 'room:peek', reason: errorAck.error.code });
+        sendAck(ack, errorAck);
+      }
+    });
+
     socket.on('room:watch', (payload: unknown, ack?: unknown) => {
       try {
         if (!roomBucket.consume() || !consumeIp(socket)) {

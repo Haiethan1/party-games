@@ -74,6 +74,7 @@ async function assertLayoutBoundsAndNoOverlap(
       playerId: seat.getAttribute('data-player-id') ?? '',
       position: seat.getAttribute('data-seat-position') ?? '',
       passed: seat.getAttribute('data-passed') === 'true',
+      activeTurn: seat.getAttribute('data-active-turn') === 'true',
       nameText: seat.querySelector('[data-testid="opponent-name"]')?.textContent?.trim() ?? '',
       fullText: seat.textContent?.trim() ?? '',
       cardBackCount: seat.querySelectorAll('[data-testid="opponent-card-back"]').length,
@@ -127,7 +128,7 @@ async function assertLayoutBoundsAndNoOverlap(
     // Nameplate and visible count/pass status
     expect(seat.nameText).toMatch(/^Bot [123]$/);
     expect(seat.fullText).toBe(
-      `${seat.nameText}${seat.cardBackCount} ${seat.cardBackCount === 1 ? 'card' : 'cards'}${seat.passed ? 'Passed' : ''}`,
+      `${seat.nameText}${seat.cardBackCount} ${seat.cardBackCount === 1 ? 'card' : 'cards'}${seat.activeTurn ? 'Turn' : seat.passed ? 'Passed' : ''}`,
     );
     // Zero hidden-info leaks in DOM
     expect(seat.leakedCardAttrs).toBe(0);

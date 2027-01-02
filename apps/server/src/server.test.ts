@@ -1571,6 +1571,16 @@ describe('private rooms', () => {
         name: 'Ben',
       });
       expect(denied.error.code).toBe('wrong-password');
+      const hidden = await ask<object>(ben, 'room:peek', { code: made.code });
+      expect(hidden).toEqual({
+        ok: false,
+        error: expect.objectContaining({ code: 'wrong-password' }),
+      });
+      const seen = await ask<object>(ben, 'room:peek', {
+        code: ` ${made.code.toLowerCase()} `,
+        password: made.password,
+      });
+      expect(seen).toEqual({ ok: true, gameId: 'challenge24', started: false, full: false });
       const joined = await ask<{ ok: boolean }>(ben, 'room:join', {
         code: made.code,
         name: 'Ben',
