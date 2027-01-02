@@ -173,7 +173,7 @@ for (const viewport of [
 }
 
 for (const screenshot of [
-  ...(['light', 'warm', 'warm-dark'] as const).flatMap((theme) =>
+  ...(['light', 'warm', 'dark'] as const).flatMap((theme) =>
     screens.map((screen) => ({ screen, theme, viewport: 'desktop' as const, hints: false })),
   ),
   ...(['phone', 'desktop'] as const).map((viewport) => ({

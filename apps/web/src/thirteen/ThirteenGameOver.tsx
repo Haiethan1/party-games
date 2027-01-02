@@ -27,7 +27,7 @@ export interface ThirteenGameOverProps {
 }
 
 const SUMMARY_CLASSES =
-  'flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-display text-base font-semibold text-(--pg-text) select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden';
+  'flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md font-sans text-base font-semibold text-(--pg-text) select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--pg-focus-ring) [&::-webkit-details-marker]:hidden';
 
 const PAYMENT_REASON_LABELS: Record<Payment['reason'], string> = {
   place: 'finishing places',
@@ -39,12 +39,12 @@ const PAYMENT_REASON_LABELS: Record<Payment['reason'], string> = {
 
 function nextSeatStatus(seat: NextSeat): {
   label: string;
-  variant: 'success' | 'danger' | 'default' | 'primary';
+  variant: 'success' | 'danger' | 'default';
   ready: boolean;
   note?: string;
 } {
   if (!seat.id) {
-    return { label: 'Joining from queue', variant: 'primary', ready: true };
+    return { label: 'Joining from queue', variant: 'default', ready: true };
   }
   if (seat.isBot) {
     return { label: 'Bot', variant: 'default', ready: true };
@@ -69,7 +69,9 @@ function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: strin
   return (
     <li className="min-w-0 pl-1">
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="break-words text-(--pg-text)">{nameOf(entry.player)} played</span>
+        <span className="min-w-0 tabular-nums text-(--pg-text) [overflow-wrap:anywhere]">
+          {nameOf(entry.player)} played
+        </span>
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
           {cards.map((card) => (
             <span
@@ -78,7 +80,7 @@ function HistoryRow({ entry, nameOf }: { entry: HistoryEntry; nameOf: (id: strin
               aria-label={formatCardLabel(card)}
               data-card-id={card.id}
               className={[
-                'inline-flex items-center gap-0.5 rounded-[5px] border border-(--pg-card-border) bg-(--pg-card-face) px-1.5 py-0.5 font-display text-xs font-bold leading-none shadow-xs',
+                'inline-flex items-center gap-0.5 rounded-[5px] border border-(--pg-card-border) bg-(--pg-card-face) px-1.5 py-0.5 font-sans text-xs font-bold leading-none tabular-nums shadow-xs',
                 isRedSuit(card.suit) ? 'text-(--pg-card-red)' : 'text-(--pg-card-ink)',
               ].join(' ')}
             >
@@ -140,152 +142,163 @@ export function ThirteenGameOver({
   });
 
   return (
-    <div data-testid="thirteen-game-over" className="flex flex-col gap-4 pg-animate-fade-in">
-      <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-(--pg-accent)/40 bg-(--pg-accent)/15 text-(--pg-accent-text)">
-          <TrophyIcon size={28} />
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Badge variant="accent">Game Over</Badge>
-          {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
-          {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
-        </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
-          {isInstantWin
-            ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
-            : `${winnerName} wins!`}
-        </h1>
-        {isInstantWin ? (
-          <p
-            data-testid="thirteen-instant-win-summary"
-            className="text-sm text-(--pg-success-text-bright)"
-          >
-            Dealt {instantWins.map(([, reason]) => formatInstantWinReason(reason)).join(' and ')} in
-            room {room.code}
+    <div
+      data-testid="thirteen-game-over"
+      className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 pg-animate-fade-in"
+    >
+      <div className="lg:col-start-1 lg:row-start-1">
+        <Panel variant="elevated" className="flex flex-col items-center gap-3 py-6 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-(--pg-border) bg-(--pg-surface-2) text-(--pg-text)">
+            <TrophyIcon size={24} />
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Badge variant="default">Game Over</Badge>
+            {isInstantWin ? <Badge variant="success">Instant Win</Badge> : null}
+            {view.knockedOut.length > 0 ? <Badge variant="danger">Knock-out</Badge> : null}
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-(--pg-text) max-w-full [overflow-wrap:anywhere]">
+            {isInstantWin
+              ? `${winnerName} ${instantWins.length > 1 ? 'win' : 'wins'} immediately!`
+              : `${winnerName} wins!`}
+          </h1>
+          {isInstantWin ? (
+            <p
+              data-testid="thirteen-instant-win-summary"
+              className="text-sm text-(--pg-success-text-bright)"
+            >
+              Dealt {instantWins.map(([, reason]) => formatInstantWinReason(reason)).join(' and ')}{' '}
+              in room {room.code}
+            </p>
+          ) : (
+            <p className="text-sm text-(--pg-text-muted) tabular-nums">
+              Hand complete in room {room.code}
+            </p>
+          )}
+          {koNames.length > 0 ? (
+            <p
+              data-testid="thirteen-ko-summary"
+              className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text) [overflow-wrap:anywhere]"
+            >
+              Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus
+              held 2s)
+            </p>
+          ) : null}
+        </Panel>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+        <Scoreboard
+          title="Rankings"
+          deltaLabel="This hand"
+          scoreLabel="Room total"
+          entries={entries}
+          sortByScore={false}
+        />
+
+        {view.payments.length > 0 ? (
+          <Panel data-testid="thirteen-payment-breakdown" className="min-w-0">
+            <details className="group min-w-0">
+              <summary className={SUMMARY_CLASSES}>
+                <span className="flex items-center gap-2 min-w-0">
+                  <ChevronRightIcon
+                    size={16}
+                    className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 motion-reduce:transition-none group-open:rotate-90"
+                  />
+                  <span>How the points were counted</span>
+                </span>
+                <span className="shrink-0 text-xs font-normal text-(--pg-text-muted)">
+                  {view.payments.length} {view.payments.length === 1 ? 'entry' : 'entries'}
+                </span>
+              </summary>
+              <div className="mt-3 flex flex-col gap-3 text-xs sm:text-sm text-(--pg-text-muted)">
+                <ul className="space-y-2 pl-2">
+                  {view.payments.map((payment, idx) => (
+                    <li
+                      key={idx}
+                      className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pl-1"
+                    >
+                      <span className="min-w-0 tabular-nums text-(--pg-text) [overflow-wrap:anywhere]">
+                        {nameOf(payment.from)} gave {payment.amount}{' '}
+                        {payment.amount === 1 ? 'pt' : 'pts'} to {nameOf(payment.to)}
+                      </span>
+                      <span className="shrink-0 text-xs text-(--pg-text-muted)">
+                        {PAYMENT_REASON_LABELS[payment.reason]}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {view.payments.some((p) => p.reason === 'knockout') ? (
+                  <p className="pl-3">
+                    A player who had not played a card when 1st place went out is knocked out and
+                    gives 1st place the knock-out points, plus points for any 2s held.
+                  </p>
+                ) : null}
+                {view.payments.some((p) => p.reason === 'chop') ? (
+                  <p className="pl-3">
+                    Beating 2s with a chop moves points from the chopped player to the chopper
+                    (unless the chopped player went out on that play); a later chop on top can
+                    replace that transfer.
+                  </p>
+                ) : null}
+              </div>
+            </details>
+          </Panel>
+        ) : null}
+
+        {view.history.length > 0 ? (
+          <Panel data-testid="thirteen-round-history" className="min-w-0">
+            <details className="group min-w-0">
+              <summary className={SUMMARY_CLASSES}>
+                <span className="flex items-center gap-2 min-w-0">
+                  <ChevronRightIcon
+                    size={16}
+                    className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 motion-reduce:transition-none group-open:rotate-90"
+                  />
+                  <span>Round History</span>
+                </span>
+                <span className="shrink-0 text-xs font-normal text-(--pg-text-muted) tabular-nums">
+                  {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
+                </span>
+              </summary>
+              <ol
+                tabIndex={0}
+                aria-label="Moves in order"
+                className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-(--pg-text-muted) marker:font-mono marker:text-xs marker:text-(--pg-text-muted)"
+              >
+                {view.history.map((entry, idx) => (
+                  <HistoryRow key={idx} entry={entry} nameOf={nameOf} />
+                ))}
+              </ol>
+            </details>
+          </Panel>
+        ) : null}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-2">
+        {room.nextSeats !== undefined ? (
+          <NextDealPanel
+            room={room}
+            nextSeats={room.nextSeats}
+            playerId={playerId}
+            spectating={spectating}
+          />
+        ) : null}
+
+        {spectating ? (
+          <p className="py-2 text-center text-sm text-(--pg-text-muted)">
+            Waiting for the next deal...
           </p>
         ) : (
-          <p className="text-sm text-(--pg-text-muted)">Hand complete in room {room.code}</p>
+          <GameOverActions
+            room={room}
+            playerId={playerId}
+            onPlayAgain={onPlayAgain}
+            playingAgain={playingAgain}
+            playAgainError={playAgainError}
+            onBackToHub={onBackToHub}
+          />
         )}
-        {koNames.length > 0 ? (
-          <p
-            data-testid="thirteen-ko-summary"
-            className="rounded-[12px] border border-(--pg-danger)/45 bg-(--pg-danger)/15 px-3.5 py-2 text-xs sm:text-sm font-medium text-(--pg-danger-text) [overflow-wrap:anywhere]"
-          >
-            Knock-out: {koNames.join(', ')} did not play a card (pays the knock-out amount plus held
-            2s)
-          </p>
-        ) : null}
-      </Panel>
-
-      <Scoreboard
-        title="Rankings"
-        deltaLabel="This hand"
-        scoreLabel="Room total"
-        entries={entries}
-        sortByScore={false}
-      />
-
-      {view.payments.length > 0 ? (
-        <Panel data-testid="thirteen-payment-breakdown" className="min-w-0">
-          <details className="group min-w-0">
-            <summary className={SUMMARY_CLASSES}>
-              <span className="flex items-center gap-2 min-w-0">
-                <ChevronRightIcon
-                  size={16}
-                  className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 group-open:rotate-90"
-                />
-                <span>How the points were counted</span>
-              </span>
-              <span className="shrink-0 text-xs font-normal text-(--pg-text-muted)">
-                {view.payments.length} {view.payments.length === 1 ? 'entry' : 'entries'}
-              </span>
-            </summary>
-            <div className="mt-3 flex flex-col gap-3 text-xs sm:text-sm text-(--pg-text-muted)">
-              <ul className="space-y-2 pl-2">
-                {view.payments.map((payment, idx) => (
-                  <li
-                    key={idx}
-                    className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pl-1"
-                  >
-                    <span className="break-words text-(--pg-text)">
-                      {nameOf(payment.from)} gave {payment.amount}{' '}
-                      {payment.amount === 1 ? 'pt' : 'pts'} to {nameOf(payment.to)}
-                    </span>
-                    <span className="shrink-0 text-xs text-(--pg-text-muted)">
-                      {PAYMENT_REASON_LABELS[payment.reason]}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {view.payments.some((p) => p.reason === 'knockout') ? (
-                <p className="pl-3">
-                  A player who had not played a card when 1st place went out is knocked out and
-                  gives 1st place the knock-out points, plus points for any 2s held.
-                </p>
-              ) : null}
-              {view.payments.some((p) => p.reason === 'chop') ? (
-                <p className="pl-3">
-                  Beating 2s with a chop moves points from the chopped player to the chopper (unless
-                  the chopped player went out on that play); a later chop on top can replace that
-                  transfer.
-                </p>
-              ) : null}
-            </div>
-          </details>
-        </Panel>
-      ) : null}
-
-      {view.history.length > 0 ? (
-        <Panel data-testid="thirteen-round-history" className="min-w-0">
-          <details className="group min-w-0">
-            <summary className={SUMMARY_CLASSES}>
-              <span className="flex items-center gap-2 min-w-0">
-                <ChevronRightIcon
-                  size={16}
-                  className="shrink-0 text-(--pg-text-muted) transition-transform duration-150 group-open:rotate-90"
-                />
-                <span>Round History</span>
-              </span>
-              <span className="shrink-0 text-xs font-normal text-(--pg-text-muted)">
-                {view.history.length} {view.history.length === 1 ? 'move' : 'moves'}
-              </span>
-            </summary>
-            <ol
-              tabIndex={0}
-              aria-label="Moves in order"
-              className="mt-3 max-h-72 list-decimal space-y-2 overflow-y-auto overflow-x-hidden pl-10 pr-1 text-xs sm:text-sm text-(--pg-text-muted) marker:font-mono marker:text-xs marker:text-(--pg-text-muted)"
-            >
-              {view.history.map((entry, idx) => (
-                <HistoryRow key={idx} entry={entry} nameOf={nameOf} />
-              ))}
-            </ol>
-          </details>
-        </Panel>
-      ) : null}
-
-      {room.nextSeats !== undefined ? (
-        <NextDealPanel
-          room={room}
-          nextSeats={room.nextSeats}
-          playerId={playerId}
-          spectating={spectating}
-        />
-      ) : null}
-
-      {spectating ? (
-        <Panel variant="inset" className="text-center text-sm text-(--pg-text-muted)">
-          Waiting for the next deal...
-        </Panel>
-      ) : (
-        <GameOverActions
-          room={room}
-          playerId={playerId}
-          onPlayAgain={onPlayAgain}
-          playingAgain={playingAgain}
-          playAgainError={playAgainError}
-          onBackToHub={onBackToHub}
-        />
-      )}
+      </div>
     </div>
   );
 }
@@ -327,16 +340,16 @@ function NextDealPanel({
         </span>
       </div>
 
-      <ol aria-label="Next deal seats" className="flex flex-col gap-2">
+      <ol aria-label="Next deal seats" className="flex flex-col divide-y divide-(--pg-border)">
         {seats.map((seat, index) => {
           if (!seat) {
             return (
               <li
                 key={`open-${index}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-dashed border-(--pg-overlay)/18 bg-(--pg-inset)/50 px-3 py-2.5 text-sm text-(--pg-text-muted)"
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm text-(--pg-text-muted)"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-(--pg-surface-2) font-display text-xs font-bold text-(--pg-text-muted)">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center font-sans text-xs font-semibold tabular-nums text-(--pg-text-muted)">
                     {index + 1}
                   </span>
                   <span>Open seat</span>
@@ -350,15 +363,10 @@ function NextDealPanel({
           return (
             <li
               key={seat.id ?? `queue-${index}`}
-              className={[
-                'flex flex-wrap items-center justify-between gap-2 rounded-[14px] border px-3 py-2.5',
-                isSelf
-                  ? 'border-(--pg-primary)/55 bg-(--pg-score-panel)/90'
-                  : 'border-(--pg-overlay)/10 bg-(--pg-inset)/80',
-              ].join(' ')}
+              className="flex flex-wrap items-center justify-between gap-2 py-2.5"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-(--pg-surface-2) font-display text-xs font-bold text-(--pg-text)">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center font-sans text-xs font-semibold tabular-nums text-(--pg-text)">
                   {index + 1}
                 </span>
                 <span className="flex min-w-0 items-center gap-1">
@@ -372,7 +380,7 @@ function NextDealPanel({
                   </span>
                 </span>
                 {isSelf ? (
-                  <span className="shrink-0 text-[11px] font-medium text-(--pg-primary-text)">
+                  <span className="shrink-0 text-[11px] font-medium text-(--pg-text-secondary)">
                     (you)
                   </span>
                 ) : null}

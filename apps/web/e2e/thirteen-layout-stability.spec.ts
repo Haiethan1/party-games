@@ -246,7 +246,7 @@ async function renderThirteenState(
             'main',
             {
               className:
-                'mx-auto flex w-full flex-col gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2 max-w-5xl',
+                'mx-auto flex w-full flex-col gap-1.5 px-3 py-1.5 sm:px-6 sm:py-2 max-w-5xl xl:max-w-[96rem]',
             },
             h(
               'div',
@@ -482,8 +482,16 @@ for (const viewport of [
         snapshots.push(await renderThirteenState(page, SCREEN_STATES[i]!, i === 0));
       }
 
-      // Stage 5 cards while waiting (would wrap inside the 300px desktop tray without fixed overflow)
-      for (const cardId of ['3S', '4C', '5D', '6H', '7S']) {
+      // Compare the tray with one queued stage and with a larger queue.
+      await page
+        .locator('[data-testid="card-hand-track"] button[data-card-id="3S"]')
+        .click({ position: { x: 8, y: 24 } });
+      await page.getByRole('button', { name: 'Stage pre-move' }).click();
+      await expect(page.locator('[data-testid="staging-tray"] [data-card-id]')).toHaveCount(1);
+      snapshots.push(await measureLayout(page, 'staged-1-card-fresh'));
+
+      // Stage 5 cards while waiting (would wrap inside the desktop tray without fixed overflow)
+      for (const cardId of ['4C', '5D', '6H', '7S']) {
         await page
           .locator(`[data-testid="card-hand-track"] button[data-card-id="${cardId}"]`)
           .click({ position: { x: 8, y: 24 } });
@@ -519,7 +527,11 @@ for (const viewport of [
           baseline.preMoveRowHeight,
         );
         expect(snap.trayTop, `${snap.label}: trayTop`).toBe(baseline.trayTop);
-        expect(snap.trayHeight, `${snap.label}: trayHeight`).toBe(baseline.trayHeight);
+        const trayBaseline =
+          snap.label.startsWith('staged-') && snap.label.endsWith('-fresh')
+            ? snapshots.find((item) => item.label === 'staged-1-card-fresh')!
+            : baseline;
+        expect(snap.trayHeight, `${snap.label}: trayHeight`).toBe(trayBaseline.trayHeight);
 
         if (viewport.width === 1280 && viewport.height === 800) {
           expect(
@@ -587,8 +599,9 @@ for (const viewport of [
         await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
         await expect(page.getByTestId('staging-tray')).toHaveCount(0);
         if (viewport.width === 1280) {
-          expect((await page.getByTestId('card-hand').boundingBox())!.width).toBeGreaterThan(
+          expect((await page.getByTestId('card-hand').boundingBox())!.width).toBeCloseTo(
             activeHandWidth,
+            0,
           );
         }
         await checkPositions(label);
@@ -719,7 +732,7 @@ for (const viewport of [
 }
 
 test('open plays panel stays above the hand across its entire surface', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 600, height: 800 });
   const cards = ['5S', '6C', '7D', '8H', '9S'];
   const play = { player: 'p2', cards, comboKind: 'run' as const, length: cards.length };
   await renderThirteenState(

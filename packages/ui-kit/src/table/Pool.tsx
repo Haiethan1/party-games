@@ -19,9 +19,8 @@ export function Pool({ points, label = 'Pool', unitLabel, className = '', ...pro
       aria-label={`${label}: ${safePoints} ${unit}`}
       data-testid="pool-display"
       className={[
-        'inline-flex items-center gap-3 rounded-[16px] border border-(--pg-accent)/35',
-        'bg-gradient-to-b from-(--pg-score-panel) to-(--pg-surface-1) px-4 py-2.5',
-        'shadow-(--pg-shadow-score-panel)',
+        'inline-flex items-center gap-2.5 rounded-[12px] border border-(--pg-border)',
+        'bg-(--pg-surface-1) px-3.5 py-2',
         className,
       ]
         .filter(Boolean)
@@ -30,18 +29,18 @@ export function Pool({ points, label = 'Pool', unitLabel, className = '', ...pro
     >
       <span
         aria-hidden="true"
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--pg-accent)/15 text-(--pg-accent-text)"
+        className="flex h-7 w-7 shrink-0 items-center justify-center text-(--pg-text-muted)"
       >
-        <PoolTokensIcon size={20} />
+        <PoolTokensIcon size={18} />
       </span>
 
       <div className="flex flex-col leading-tight">
         <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-(--pg-text-muted)">
           {label}
         </span>
-        <span className="font-display text-xl font-bold text-(--pg-accent-text) tabular-nums">
+        <span className="font-sans text-xl font-bold text-(--pg-text) tabular-nums">
           {safePoints}{' '}
-          <span className="text-xs font-semibold uppercase tracking-wide text-(--pg-accent-text)/80">
+          <span className="text-xs font-semibold uppercase tracking-wide text-(--pg-text-muted)">
             {unit}
           </span>
         </span>

@@ -82,6 +82,21 @@ function makeView(overrides: Partial<ThirteenView> = {}): ThirteenView {
 }
 
 describe('ThirteenScreen', () => {
+  it('does not reserve a side panel for a spectator without scores', () => {
+    setDesktopMatchMedia(true);
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId=""
+        spectating
+        version={1}
+        onAction={vi.fn()}
+        view={makeView()}
+      />,
+    );
+    expect(screen.queryByRole('complementary', { name: 'Side panel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /side panel/i })).not.toBeInTheDocument();
+  });
   it('shows the full opening lead instruction in both prompts', () => {
     render(
       <ThirteenScreen
@@ -749,6 +764,21 @@ describe('ThirteenScreen', () => {
     expect(screen.getByTestId('thirteen-turn-indicator')).toHaveClass('pg-animate-score-bump');
     rerender(<ThirteenScreen {...props} view={makeView({ currentTurn: 'p2' })} />);
     expect(screen.getByTestId('thirteen-turn-indicator')).not.toHaveClass('pg-animate-score-bump');
+  });
+
+  it('renders no player-facing version label', () => {
+    const { container } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        version={42}
+        onAction={vi.fn()}
+        view={makeView({ currentTurn: 'p1' })}
+      />,
+    );
+    expect(container.textContent).not.toContain('v42');
+    expect(screen.queryByText(/^v\d+$/i)).toBeNull();
+    expect(screen.getByTestId('thirteen-turn-indicator')).toHaveTextContent('Your turn');
   });
   it('shows all four public seats without spectator actions', () => {
     render(
