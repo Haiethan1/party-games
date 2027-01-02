@@ -329,6 +329,29 @@ export function ThirteenScreen({
     void submitAction({ type: 'pass' }, false);
   };
 
+  const handleStagePass = () => {
+    if (isMyTurn || selfInactive || submitting) {
+      return;
+    }
+    if (stagingRef.current.stages.some((stage) => stage.when === 'pass')) {
+      setNotice('Already queued');
+      return;
+    }
+    setNotice(null);
+    const next = stageSelection(
+      [],
+      view.hand,
+      version,
+      view.lastPlay !== null,
+      stagingRef.current,
+      'pass',
+      playerId,
+      view.players,
+    );
+    stagingRef.current = next;
+    setStaging(next);
+  };
+
   const handleStageSelected = (when: 'follow' | 'lead') => {
     if (selectedIds.length === 0 || selfInactive) {
       return;
@@ -394,7 +417,7 @@ export function ThirteenScreen({
         return;
       }
       const remaining = removeStage(stagingRef.current, 0);
-      // Our auto-submitted play will be on the pile at the next version.
+      // Keep hadLastPlay true: our auto-submitted play or pass can leave or clear the pile at the next version.
       const next = remaining.stages.length
         ? { ...remaining, seenVersion: version, hadLastPlay: true }
         : remaining;
@@ -558,6 +581,7 @@ export function ThirteenScreen({
               notice={notice}
               isMyTurn={isMyTurn}
               handleStageSelected={handleStageSelected}
+              handleStagePass={handleStagePass}
               stagedCards={stagedCards}
               version={version}
               staging={staging}
