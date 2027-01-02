@@ -31,11 +31,7 @@ const OP_LABEL: Record<string, string> = {
   ')': 'Close parenthesis',
 };
 
-function maybeExtendTimeout(): void {
-  if (SHOT_DIR) {
-    test.setTimeout(120_000);
-  }
-}
+test.setTimeout(120_000);
 
 function createShotRecorder(game: string, who: string) {
   let seq = 0;
@@ -55,7 +51,6 @@ function createShotRecorder(game: string, who: string) {
 
 interface WsControl {
   connectCount: () => number;
-  dropCount: () => number;
   actionCount: () => number;
   lastActionSentAt: () => number;
   heldCount: () => number;
@@ -75,7 +70,6 @@ async function attachWsControl(page: Page): Promise<WsControl> {
 
   const pairs = new Set<Pair>();
   let connects = 0;
-  let drops = 0;
   let actions = 0;
   let lastActionAt = 0;
   let holdFrames = false;
@@ -192,7 +186,6 @@ async function attachWsControl(page: Page): Promise<WsControl> {
 
   return {
     connectCount: () => connects,
-    dropCount: () => drops,
     actionCount: () => actions,
     lastActionSentAt: () => lastActionAt,
     heldCount: () => {
@@ -231,7 +224,6 @@ async function attachWsControl(page: Page): Promise<WsControl> {
     },
     dropActive: async () => {
       const current = [...pairs];
-      drops += 1;
       for (const pair of current) {
         pair.closed = true;
         pairs.delete(pair);
@@ -246,6 +238,11 @@ async function attachWsControl(page: Page): Promise<WsControl> {
       disposed = true;
       holdFrames = false;
       holdNextConnect = false;
+      const pending = heldConnectQueue;
+      heldConnectQueue = [];
+      for (const entry of pending) {
+        entry.frames.length = 0;
+      }
       for (const pair of pairs) {
         flushPair(pair);
       }
@@ -324,6 +321,155 @@ async function buildChallenge24Solution(
   if (submit) {
     await act(page.getByRole('button', { name: 'Submit' }));
   }
+}
+
+async function actByMode(
+  locator: Locator,
+  mode: 'click' | 'tap',
+  options?: { force?: boolean },
+): Promise<void> {
+  if (mode === 'tap') {
+    await locator.tap(options);
+  } else {
+    await locator.click(options);
+  }
+}
+
+async function assertChallenge24DelayedAck(
+  hostPage: Page,
+  guestPage: Page,
+  hostWs: WsControl,
+  mode: 'click' | 'tap',
+  hostShot: (page: Page, step: string) => Promise<void>,
+  guestShot?: (page: Page, step: string) => Promise<void>,
+): Promise<void> {
+  const actionsBefore = hostWs.actionCount();
+  hostWs.holdServerFrames(true);
+  await buildChallenge24Solution(hostPage, mode, true);
+
+  await expect.poll(() => hostWs.heldCount()).toBeGreaterThan(0);
+  const submitBtn = hostPage.getByRole('button', { name: 'Submit' });
+  await expect(submitBtn).toBeDisabled();
+  await expect(submitBtn).toHaveAttribute('aria-busy', 'true');
+  await hostShot(hostPage, 'action-pending');
+
+  await actByMode(submitBtn, mode, { force: true });
+  await expect.poll(() => Date.now() - hostWs.lastActionSentAt()).toBeGreaterThanOrEqual(600);
+  expect(hostWs.actionCount()).toBe(actionsBefore + 1);
+  await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
+  await expect(submitBtn).toHaveAttribute('aria-busy', 'true');
+
+  hostWs.holdServerFrames(false);
+  await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
+  await expect(guestPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
+  await expect(hostPage.getByText('Alice got it!')).toBeVisible();
+  await expect(guestPage.getByText('Alice got it!')).toBeVisible();
+  await hostShot(hostPage, 'after-action');
+  if (guestShot) {
+    await guestShot(guestPage, 'after-other-action');
+  }
+}
+
+async function assertSocketDropReconnect(
+  page: Page,
+  ws: WsControl,
+  shot: (page: Page, step: string) => Promise<void>,
+  verifyRecovered: () => Promise<void>,
+): Promise<void> {
+  const connectsBefore = ws.connectCount();
+  ws.holdNextConnection(true);
+  await ws.dropActive();
+  const reconnectBanner = page.getByRole('status').filter({ hasText: 'Reconnecting...' });
+  await expect(reconnectBanner).toBeVisible();
+  await shot(page, 'reconnecting');
+
+  ws.holdNextConnection(false);
+  await expect.poll(() => ws.connectCount()).toBeGreaterThan(connectsBefore);
+  await expect(reconnectBanner).toHaveCount(0);
+  await verifyRecovered();
+}
+
+async function assertThirteenDelayedAck(
+  activePage: Page,
+  otherPage: Page,
+  activeWs: WsControl,
+  snap: ThirteenSnapshot,
+  mode: 'click' | 'tap',
+  activeShot: (page: Page, step: string) => Promise<void>,
+  otherShot: (page: Page, step: string) => Promise<void>,
+): Promise<void> {
+  const prevVersion = snap.version;
+  await activeShot(activePage, 'my-turn');
+  const actionsBefore = activeWs.actionCount();
+  activeWs.holdServerFrames(true);
+  const { actionBtn } = await selectAndSubmitThirteenMove(activePage, snap, mode);
+
+  await expect.poll(() => activeWs.heldCount()).toBeGreaterThan(0);
+  await expect(actionBtn).toBeDisabled();
+  await expect(activePage.locator('[aria-busy="true"]')).toHaveCount(1);
+  await activeShot(activePage, 'action-pending');
+
+  await actByMode(actionBtn, mode, { force: true });
+  await expect.poll(() => Date.now() - activeWs.lastActionSentAt()).toBeGreaterThanOrEqual(600);
+  expect(activeWs.actionCount()).toBe(actionsBefore + 1);
+  const midSnap = await readThirteenSnapshot(activePage);
+  expect(midSnap.over || midSnap.version > prevVersion).toBe(false);
+
+  activeWs.holdServerFrames(false);
+  await expect
+    .poll(async () => {
+      const next = await readThirteenSnapshot(activePage);
+      return next.over || next.version > prevVersion;
+    })
+    .toBe(true);
+  await activeShot(activePage, 'after-action');
+  await otherShot(otherPage, 'after-other-action');
+}
+
+async function focusByLabel(page: Page, labelText: string): Promise<void> {
+  for (let dir = 0; dir < 2; dir++) {
+    const key = dir === 0 ? 'Tab' : 'Shift+Tab';
+    for (let step = 0; step < 30; step++) {
+      const match = await page.evaluate((expected) => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+          return false;
+        }
+        const labels = el.labels ? Array.from(el.labels) : [];
+        return labels.some((l) => l.textContent?.trim() === expected);
+      }, labelText);
+      if (match) {
+        return;
+      }
+      await page.keyboard.press(key);
+    }
+  }
+  throw new Error(`Could not focus input labeled "${labelText}" via Tab`);
+}
+
+async function createRoomByKeyboard(
+  page: Page,
+  playerName: string,
+  gameCardTestId?: string,
+): Promise<void> {
+  if (gameCardTestId) {
+    await expect(page.getByTestId(gameCardTestId)).toBeVisible();
+    await focusByTestId(page, gameCardTestId);
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  await focusByLabel(page, 'Your name');
+  await page.keyboard.type(playerName);
+  await focusButtonByName(page, 'Create room');
+  await page.keyboard.press('Enter');
+}
+
+async function joinRoomByKeyboard(page: Page, playerName: string): Promise<void> {
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  await focusByLabel(page, 'Your name');
+  await page.keyboard.type(playerName);
+  await focusButtonByName(page, 'Join room');
+  await page.keyboard.press('Enter');
 }
 
 async function focusByTestId(page: Page, testId: string): Promise<void> {
@@ -613,7 +759,6 @@ async function assertNoHorizontalOverflow(page: Page, width: number): Promise<vo
 test('Challenge 24 desktop session: invite, returning seat, spectator, delayed ack, reconnect, rematch', async ({
   browser,
 }) => {
-  maybeExtendTimeout();
   const hostContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const guestContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const spectatorContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
@@ -679,45 +824,14 @@ test('Challenge 24 desktop session: invite, returning seat, spectator, delayed a
     await spectatorShot(spectatorPage, 'watching');
 
     // Delayed acknowledgement on Round 1: hold server->client frames, verify pending state & no double-send.
-    const actionsBefore = hostWs.actionCount();
-    hostWs.holdServerFrames(true);
-    await buildChallenge24Solution(hostPage, 'click', true);
-
-    await expect.poll(() => hostWs.heldCount()).toBeGreaterThan(0);
-    const submitBtn = hostPage.getByRole('button', { name: 'Submit' });
-    await expect(submitBtn).toBeDisabled();
-    await expect(submitBtn).toHaveAttribute('aria-busy', 'true');
-    await hostShot(hostPage, 'action-pending');
-
-    await submitBtn.click({ force: true });
-    await expect.poll(() => Date.now() - hostWs.lastActionSentAt()).toBeGreaterThanOrEqual(600);
-    expect(hostWs.actionCount()).toBe(actionsBefore + 1);
-    await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
-    await expect(submitBtn).toHaveAttribute('aria-busy', 'true');
-
-    hostWs.holdServerFrames(false);
-    await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
-    await expect(guestPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
-    await expect(hostPage.getByText('Alice got it!')).toBeVisible();
-    await expect(guestPage.getByText('Alice got it!')).toBeVisible();
-    await hostShot(hostPage, 'after-action');
-    await guestShot(guestPage, 'after-other-action');
+    await assertChallenge24DelayedAck(hostPage, guestPage, hostWs, 'click', hostShot, guestShot);
 
     // Mid-game real socket drop on host: prove drop and reconnect banner, then recovery.
-    const connectsBefore = hostWs.connectCount();
-    hostWs.holdNextConnection(true);
-    await hostWs.dropActive();
-    expect(hostWs.dropCount()).toBe(1);
-    const reconnectBanner = hostPage.getByRole('status').filter({ hasText: 'Reconnecting...' });
-    await expect(reconnectBanner).toBeVisible();
-    await hostShot(hostPage, 'reconnecting');
-
-    hostWs.holdNextConnection(false);
-    await expect.poll(() => hostWs.connectCount()).toBeGreaterThan(connectsBefore);
-    await expect(reconnectBanner).toHaveCount(0);
-    await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
-    await expect(hostPage.getByTestId('scoreboard')).toContainText('Alice');
-    await expect(hostPage.getByTestId('number-tile-0')).toBeVisible();
+    await assertSocketDropReconnect(hostPage, hostWs, hostShot, async () => {
+      await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
+      await expect(hostPage.getByTestId('scoreboard')).toContainText('Alice');
+      await expect(hostPage.getByTestId('number-tile-0')).toBeVisible();
+    });
 
     // Mid-game reload and invite reopen on guest: returning player keeps seat and state.
     await guestPage.reload();
@@ -770,7 +884,6 @@ test('Challenge 24 desktop session: invite, returning seat, spectator, delayed a
 });
 
 test('Challenge 24 keyboard-only pass: full game and rematch via keyboard', async ({ browser }) => {
-  maybeExtendTimeout();
   const hostContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const guestContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const hostPage = await hostContext.newPage();
@@ -779,17 +892,16 @@ test('Challenge 24 keyboard-only pass: full game and rematch via keyboard', asyn
 
   try {
     await hostPage.goto('/');
-    await hostPage.getByLabel('Your name').fill('Alice');
-    await hostPage.getByRole('button', { name: 'Create room' }).click();
+    await createRoomByKeyboard(hostPage, 'Alice');
     await hostPage.waitForURL(/\/r\/[A-Z]{4}$/);
     const roomUrl = hostPage.url();
 
     await guestPage.goto(roomUrl);
-    await guestPage.getByLabel('Your name').fill('Bob');
-    await guestPage.getByRole('button', { name: 'Join room' }).click();
+    await joinRoomByKeyboard(guestPage, 'Bob');
     await expect(hostPage.getByTestId('lobby-players')).toContainText('Bob');
 
-    await hostPage.getByRole('button', { name: 'Start game' }).click();
+    await focusButtonByName(hostPage, 'Start game');
+    await hostPage.keyboard.press('Enter');
     await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 1 / 10');
     await hostShot(hostPage, 'my-turn');
 
@@ -826,10 +938,9 @@ test('Challenge 24 keyboard-only pass: full game and rematch via keyboard', asyn
   }
 });
 
-test('Challenge 24 mobile touch session: 375x667 tap-only with delayed ack and second game', async ({
+test('Challenge 24 mobile touch session: 375x667 tap-only with delayed ack, reconnect, and second game', async ({
   browser,
 }) => {
-  maybeExtendTimeout();
   const hostContext = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
   const guestContext = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
   const hostPage = await hostContext.newPage();
@@ -862,23 +973,14 @@ test('Challenge 24 mobile touch session: 375x667 tap-only with delayed ack and s
     await hostShot(hostPage, 'my-turn');
 
     // Delayed acknowledgement with a second tap() during the wait.
-    const actionsBefore = hostWs.actionCount();
-    hostWs.holdServerFrames(true);
-    await buildChallenge24Solution(hostPage, 'tap', true);
-    await expect.poll(() => hostWs.heldCount()).toBeGreaterThan(0);
+    await assertChallenge24DelayedAck(hostPage, guestPage, hostWs, 'tap', hostShot);
 
-    const submitBtn = hostPage.getByRole('button', { name: 'Submit' });
-    await expect(submitBtn).toBeDisabled();
-    await expect(submitBtn).toHaveAttribute('aria-busy', 'true');
-    await hostShot(hostPage, 'action-pending');
-
-    await submitBtn.tap({ force: true });
-    await expect.poll(() => Date.now() - hostWs.lastActionSentAt()).toBeGreaterThanOrEqual(600);
-    expect(hostWs.actionCount()).toBe(actionsBefore + 1);
-
-    hostWs.holdServerFrames(false);
-    await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
-    await hostShot(hostPage, 'after-action');
+    // Mid-game real socket drop on host: prove drop and reconnect banner, then recovery.
+    await assertSocketDropReconnect(hostPage, hostWs, hostShot, async () => {
+      await expect(hostPage.getByTestId('round-indicator')).toHaveText('Round 2 / 10');
+      await expect(hostPage.getByTestId('scoreboard')).toContainText('Alice');
+      await expect(hostPage.getByTestId('number-tile-0')).toBeVisible();
+    });
 
     for (let round = 2; round <= 10; round++) {
       const solver = round % 2 === 0 ? guestPage : hostPage;
@@ -913,7 +1015,6 @@ test('Challenge 24 mobile touch session: 375x667 tap-only with delayed ack and s
 test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, reconnect, second game', async ({
   browser,
 }) => {
-  maybeExtendTimeout();
   const hostContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const guestContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const spectatorContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
@@ -991,16 +1092,18 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
     await spectatorShot(spectatorPage, 'watching');
 
     const humanPages = [hostPage, guestPage] as const;
+    const humanNames = ['Alice', 'Bob'] as const;
     const humanWs = [hostWs, guestWs] as const;
     const humanShots = [hostShot, guestShot] as const;
 
     let testedDelayedAck = false;
     let testedDrop = false;
     let testedReload = false;
-    let dropBeforeVersion: number | null = null;
-    let sawHostAdvanceAfterDrop = false;
+    let verifiedOtherFeedback = false;
+    let lastHumanMove: { name: string; isPass: boolean; version: number } | null = null;
 
-    for (let deal = 0; deal < 5; deal++) {
+    for (let deal = 0; deal < 10; deal++) {
+      lastHumanMove = null;
       for (let step = 0; step < 300; step++) {
         const turn = await waitForActiveThirteenPage(humanPages);
         if (turn.over) {
@@ -1011,83 +1114,110 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
         const otherIdx = activeIdx === 0 ? 1 : 0;
         const activePage = humanPages[activeIdx]!;
         const otherPage = humanPages[otherIdx]!;
+        const activeName = humanNames[activeIdx]!;
         const activeWs = humanWs[activeIdx]!;
         const activeShot = humanShots[activeIdx]!;
         const otherShot = humanShots[otherIdx]!;
         const prevVersion = turn.snapshot.version;
 
+        // Verify turn controls match whose turn it is, and check feedback when the previous move was the other human.
+        if (!verifiedOtherFeedback && lastHumanMove && lastHumanMove.name !== activeName) {
+          if (turn.snapshot.version === lastHumanMove.version + 1) {
+            if (turn.snapshot.lastPlayIds.length > 0) {
+              if (lastHumanMove.isPass) {
+                await expect(
+                  activePage
+                    .locator('[data-testid="player-seat"][data-passed="true"]')
+                    .filter({ hasText: lastHumanMove.name }),
+                ).toBeVisible();
+                await expect(activePage.locator('[data-table-info]').first()).toContainText(
+                  /passed/i,
+                );
+              } else {
+                await expect(activePage.getByTestId('thirteen-played-line')).toContainText(
+                  lastHumanMove.name,
+                );
+                await expect(activePage.getByTestId('thirteen-played-line')).toContainText(
+                  'played',
+                );
+              }
+              verifiedOtherFeedback = true;
+            }
+          }
+        }
+        await expect(otherPage.getByRole('button', { name: /^Play/ })).toBeDisabled();
+        await expect(otherPage.getByRole('button', { name: /^Pass/ })).toBeDisabled();
+        const otherInactive =
+          (await otherPage.getByTestId('thirteen-self-status').count()) > 0 ||
+          (await otherPage.getByTestId('thirteen-game-over').count()) > 0;
+        if (!otherInactive) {
+          await expect(otherPage.getByTestId('play-disabled-reason')).toContainText(
+            /Wait for your turn|You passed/,
+          );
+        }
+
         if (!testedDelayedAck) {
           testedDelayedAck = true;
-          await activeShot(activePage, 'my-turn');
-          const actionsBefore = activeWs.actionCount();
-          activeWs.holdServerFrames(true);
-          const { actionBtn } = await selectAndSubmitThirteenMove(
+          await assertThirteenDelayedAck(
             activePage,
+            otherPage,
+            activeWs,
             turn.snapshot,
             'click',
+            activeShot,
+            otherShot,
           );
-
-          await expect.poll(() => activeWs.heldCount()).toBeGreaterThan(0);
-          await expect(actionBtn).toBeDisabled();
-          await expect(activePage.locator('[aria-busy="true"]')).toHaveCount(1);
-          await activeShot(activePage, 'action-pending');
-
-          await actionBtn.click({ force: true });
-          await expect
-            .poll(() => Date.now() - activeWs.lastActionSentAt())
-            .toBeGreaterThanOrEqual(600);
-          expect(activeWs.actionCount()).toBe(actionsBefore + 1);
-          const midSnap = await readThirteenSnapshot(activePage);
-          expect(midSnap.over || midSnap.version > prevVersion).toBe(false);
-
-          activeWs.holdServerFrames(false);
-          await expect
-            .poll(async () => {
-              const next = await readThirteenSnapshot(activePage);
-              return next.over || next.version > prevVersion;
-            })
-            .toBe(true);
-          await activeShot(activePage, 'after-action');
-          await otherShot(otherPage, 'after-other-action');
+          lastHumanMove = null;
           continue;
         }
 
-        await selectAndSubmitThirteenMove(activePage, turn.snapshot, 'click');
+        // Drop the host's socket only when it is the HOST's turn and before the host moves.
+        if (!testedDrop && activeIdx === 0) {
+          const chosen = chooseFastLegalPlay(turn.snapshot);
+          const willNotEndGame = !chosen || chosen.cards.length < turn.snapshot.handIds.length;
+          if (willNotEndGame) {
+            testedDrop = true;
+            const beforeVersion: number = prevVersion;
+            const beforeHandIds = [...turn.snapshot.handIds];
+            await assertSocketDropReconnect(hostPage, hostWs, hostShot, async () => {
+              await expect(hostPage.getByRole('alert')).toHaveCount(0);
+              await expect(hostPage.getByRole('button', { name: 'Join room' })).toHaveCount(0);
+              await expect(table).toBeVisible();
+              const afterSnap = await readThirteenSnapshot(hostPage);
+              expect(afterSnap.over).toBe(false);
+              expect(afterSnap.isMyTurn).toBe(true);
+              expect(afterSnap.version).toBe(beforeVersion);
+              expect(afterSnap.handIds).toEqual(beforeHandIds);
+              await hostShot(hostPage, 'reconnected');
+            });
+
+            const afterReconnectSnap = await readThirteenSnapshot(hostPage);
+            const { isPass } = await selectAndSubmitThirteenMove(
+              hostPage,
+              afterReconnectSnap,
+              'click',
+            );
+            await expect
+              .poll(async () => {
+                const next = await readThirteenSnapshot(hostPage);
+                return next.version;
+              })
+              .toBeGreaterThan(beforeVersion);
+            lastHumanMove = { name: activeName, isPass, version: beforeVersion };
+            continue;
+          }
+        }
+
+        const { isPass } = await selectAndSubmitThirteenMove(activePage, turn.snapshot, 'click');
         await expect
           .poll(async () => {
             const next = await readThirteenSnapshot(activePage);
             return next.over || next.version > prevVersion;
           })
           .toBe(true);
+        lastHumanMove = { name: activeName, isPass, version: prevVersion };
 
-        if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
-          const hostAfter = await readThirteenSnapshot(hostPage);
-          if (hostAfter.over || hostAfter.version > dropBeforeVersion) {
-            sawHostAdvanceAfterDrop = true;
-          }
-        }
-
-        if (!testedDrop && !(await over.isVisible())) {
-          testedDrop = true;
-          const beforeSnap = await readThirteenSnapshot(hostPage);
-          dropBeforeVersion = beforeSnap.version;
-          const connectsBefore = hostWs.connectCount();
-          hostWs.holdNextConnection(true);
-          await hostWs.dropActive();
-          expect(hostWs.dropCount()).toBe(1);
-          const reconnectBanner = hostPage
-            .getByRole('status')
-            .filter({ hasText: 'Reconnecting...' });
-          await expect(reconnectBanner).toBeVisible();
-          await hostShot(hostPage, 'reconnecting');
-
-          hostWs.holdNextConnection(false);
-          await expect.poll(() => hostWs.connectCount()).toBeGreaterThan(connectsBefore);
-          await expect(reconnectBanner).toHaveCount(0);
-          await expect(hostPage.getByRole('alert')).toHaveCount(0);
-          await expect(table.or(over)).toBeVisible();
-          await hostShot(hostPage, 'reconnected');
-        } else if (!testedReload && !(await over.isVisible())) {
+        if (!testedReload && !(await over.isVisible())) {
           testedReload = true;
           const beforeSnap = await readThirteenSnapshot(guestPage);
           await guestPage.reload();
@@ -1113,17 +1243,7 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
         }
       }
 
-      if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
-        await expect
-          .poll(async () => {
-            const next = await readThirteenSnapshot(hostPage);
-            return next.over || next.version > dropBeforeVersion!;
-          })
-          .toBe(true);
-        sawHostAdvanceAfterDrop = true;
-      }
-
-      if (testedDelayedAck && testedDrop && testedReload) {
+      if (testedDelayedAck && testedDrop && testedReload && verifiedOtherFeedback) {
         break;
       }
       await expect(over).toBeVisible();
@@ -1136,7 +1256,7 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
     expect(testedDelayedAck).toBe(true);
     expect(testedDrop).toBe(true);
     expect(testedReload).toBe(true);
-    expect(sawHostAdvanceAfterDrop).toBe(true);
+    expect(verifiedOtherFeedback).toBe(true);
     await expect(hostPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(guestPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(spectatorPage.getByTestId('thirteen-game-over')).toBeVisible();
@@ -1194,23 +1314,31 @@ test('Thirteen desktop session: invite, returning seat, spectator, delayed ack, 
 test('Thirteen desktop keyboard-only session: play, pass, rematch, and second game via keyboard', async ({
   browser,
 }) => {
-  maybeExtendTimeout();
   const hostContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
+  const guestContext = await browser.newContext({ viewport: DESKTOP_VIEWPORT });
   const hostPage = await hostContext.newPage();
+  const guestPage = await guestContext.newPage();
   const hostShot = createShotRecorder('t13', 'kbd');
+  const guestShot = createShotRecorder('t13', 'kbd-guest');
 
   try {
     await hostPage.goto('/');
-    await hostPage.getByTestId('game-card-thirteen').click();
-    await hostPage.getByLabel('Your name').fill('Alice');
-    await hostPage.getByRole('button', { name: 'Create room' }).click();
+    await createRoomByKeyboard(hostPage, 'Alice', 'game-card-thirteen');
     await hostPage.waitForURL(/\/r\/[A-Z]{4}$/);
+    const roomUrl = hostPage.url();
 
-    for (let i = 1; i <= 3; i++) {
-      await hostPage.getByRole('button', { name: 'Add bot' }).click();
+    await guestPage.goto(roomUrl);
+    await joinRoomByKeyboard(guestPage, 'Bob');
+    await expect(hostPage.getByTestId('lobby-players')).toContainText('Bob');
+
+    for (let i = 1; i <= 2; i++) {
+      await focusButtonMatching(hostPage, /^Add bot$/);
+      await hostPage.keyboard.press('Enter');
       await expect(hostPage.getByTestId('lobby-players')).toContainText(`Bot ${i}`);
     }
 
+    const humanPages = [hostPage, guestPage] as const;
+    const humanShots = [hostShot, guestShot] as const;
     const table = hostPage.getByTestId('thirteen-screen');
     const over = hostPage.getByTestId('thirteen-game-over');
     await focusButtonMatching(hostPage, /^Start game$/);
@@ -1219,8 +1347,9 @@ test('Thirteen desktop keyboard-only session: play, pass, rematch, and second ga
 
     let testedPlay = false;
     let testedPass = false;
+    let guestPlayed = false;
 
-    for (let deal = 0; deal < 5; deal++) {
+    for (let deal = 0; deal < 10; deal++) {
       while (await over.isVisible()) {
         await focusButtonMatching(hostPage, /^Play again$/);
         await hostPage.keyboard.press('Enter');
@@ -1231,42 +1360,49 @@ test('Thirteen desktop keyboard-only session: play, pass, rematch, and second ga
       }
 
       for (let step = 0; step < 300; step++) {
-        const turn = await waitForActiveThirteenPage([hostPage]);
+        const turn = await waitForActiveThirteenPage(humanPages);
         if (turn.over) {
           break;
         }
+        const activeIdx = turn.activeIndex;
+        const activePage = humanPages[activeIdx]!;
+        const activeShot = humanShots[activeIdx]!;
         const prevVersion = turn.snapshot.version;
         if (!testedPlay) {
-          await hostShot(hostPage, 'my-turn');
+          await activeShot(activePage, 'my-turn');
         }
         const preferPass = testedPlay && !testedPass && turn.snapshot.lastPlayIds.length > 0;
         const { isPass } = await selectAndSubmitThirteenMoveKeyboard(
-          hostPage,
+          activePage,
           turn.snapshot,
           preferPass,
         );
         await expect
           .poll(async () => {
-            const next = await readThirteenSnapshot(hostPage);
+            const next = await readThirteenSnapshot(activePage);
             return next.over || next.version > prevVersion;
           })
           .toBe(true);
+        if (activeIdx === 1) {
+          guestPlayed = true;
+        }
         if (isPass && !testedPass) {
           testedPass = true;
-          await hostShot(hostPage, 'after-pass');
+          await activeShot(activePage, 'after-pass');
         } else if (!isPass && !testedPlay) {
           testedPlay = true;
-          await hostShot(hostPage, 'after-play');
+          await activeShot(activePage, 'after-play');
         }
       }
 
-      if (testedPlay && testedPass) {
+      if (testedPlay && testedPass && guestPlayed) {
         break;
       }
     }
 
     expect(testedPlay).toBe(true);
     expect(testedPass).toBe(true);
+    expect(guestPlayed).toBe(true);
     await expect(over).toBeVisible();
     await hostShot(hostPage, 'game-over');
 
@@ -1289,15 +1425,16 @@ test('Thirteen desktop keyboard-only session: play, pass, rematch, and second ga
       }
       await hostShot(hostPage, 'second-game-start');
 
-      const secondTurn = await waitForActiveThirteenPage([hostPage]);
+      const secondTurn = await waitForActiveThirteenPage(humanPages);
       if (secondTurn.over) {
         continue;
       }
+      const activePage = humanPages[secondTurn.activeIndex]!;
       const prevVersion = secondTurn.snapshot.version;
-      await selectAndSubmitThirteenMoveKeyboard(hostPage, secondTurn.snapshot);
+      await selectAndSubmitThirteenMoveKeyboard(activePage, secondTurn.snapshot);
       await expect
         .poll(async () => {
-          const next = await readThirteenSnapshot(hostPage);
+          const next = await readThirteenSnapshot(activePage);
           return next.over || next.version > prevVersion;
         })
         .toBe(true);
@@ -1307,13 +1444,13 @@ test('Thirteen desktop keyboard-only session: play, pass, rematch, and second ga
     expect(playedSecondGameMove).toBe(true);
   } finally {
     await hostContext.close();
+    await guestContext.close();
   }
 });
 
-test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect, and second game', async ({
+test('Thirteen mobile touch session: 375x667 tap-only with spectator, delayed ack, reconnect, and second game', async ({
   browser,
 }) => {
-  maybeExtendTimeout();
   const hostContext = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
   const guestContext = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
   const spectatorContext = await browser.newContext(MOBILE_CONTEXT_OPTIONS);
@@ -1321,6 +1458,7 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
   const guestPage = await guestContext.newPage();
   const spectatorPage = await spectatorContext.newPage();
   const hostWs = await attachWsControl(hostPage);
+  const guestWs = await attachWsControl(guestPage);
   const hostShot = createShotRecorder('t13-mobile', 'host');
   const guestShot = createShotRecorder('t13-mobile', 'guest');
   const spectatorShot = createShotRecorder('t13-mobile', 'spectator');
@@ -1380,26 +1518,73 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
     await spectatorShot(spectatorPage, 'watching');
 
     const humanPages = [hostPage, guestPage] as const;
+    const humanWs = [hostWs, guestWs] as const;
     const humanShots = [hostShot, guestShot] as const;
-    let capturedMyTurn = false;
+    let testedDelayedAck = false;
     let testedDrop = false;
     let testedReload = false;
-    let dropBeforeVersion: number | null = null;
-    let sawHostAdvanceAfterDrop = false;
 
-    for (let deal = 0; deal < 5; deal++) {
+    for (let deal = 0; deal < 10; deal++) {
       for (let step = 0; step < 300; step++) {
         const turn = await waitForActiveThirteenPage(humanPages);
         if (turn.over) {
           break;
         }
-        const activePage = humanPages[turn.activeIndex]!;
-        const activeShot = humanShots[turn.activeIndex]!;
+        const activeIdx = turn.activeIndex;
+        const otherIdx = activeIdx === 0 ? 1 : 0;
+        const activePage = humanPages[activeIdx]!;
+        const otherPage = humanPages[otherIdx]!;
+        const activeWs = humanWs[activeIdx]!;
+        const activeShot = humanShots[activeIdx]!;
+        const otherShot = humanShots[otherIdx]!;
         const prevVersion = turn.snapshot.version;
-        if (!capturedMyTurn) {
-          capturedMyTurn = true;
-          await activeShot(activePage, 'my-turn');
+
+        if (!testedDelayedAck) {
+          testedDelayedAck = true;
+          await assertThirteenDelayedAck(
+            activePage,
+            otherPage,
+            activeWs,
+            turn.snapshot,
+            'tap',
+            activeShot,
+            otherShot,
+          );
+          continue;
         }
+
+        // Drop the host's socket only when it is the HOST's turn and before the host moves.
+        if (!testedDrop && activeIdx === 0) {
+          const chosen = chooseFastLegalPlay(turn.snapshot);
+          const willNotEndGame = !chosen || chosen.cards.length < turn.snapshot.handIds.length;
+          if (willNotEndGame) {
+            testedDrop = true;
+            const beforeVersion: number = prevVersion;
+            const beforeHandIds = [...turn.snapshot.handIds];
+            await assertSocketDropReconnect(hostPage, hostWs, hostShot, async () => {
+              await expect(hostPage.getByRole('alert')).toHaveCount(0);
+              await expect(hostPage.getByRole('button', { name: 'Join room' })).toHaveCount(0);
+              await expect(table).toBeVisible();
+              const afterSnap = await readThirteenSnapshot(hostPage);
+              expect(afterSnap.over).toBe(false);
+              expect(afterSnap.isMyTurn).toBe(true);
+              expect(afterSnap.version).toBe(beforeVersion);
+              expect(afterSnap.handIds).toEqual(beforeHandIds);
+              await hostShot(hostPage, 'reconnected');
+            });
+
+            const afterReconnectSnap = await readThirteenSnapshot(hostPage);
+            await selectAndSubmitThirteenMove(hostPage, afterReconnectSnap, 'tap');
+            await expect
+              .poll(async () => {
+                const next = await readThirteenSnapshot(hostPage);
+                return next.version;
+              })
+              .toBeGreaterThan(beforeVersion);
+            continue;
+          }
+        }
+
         await selectAndSubmitThirteenMove(activePage, turn.snapshot, 'tap');
         await expect
           .poll(async () => {
@@ -1407,38 +1592,8 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
             return next.over || next.version > prevVersion;
           })
           .toBe(true);
-        if (deal === 0 && step === 0) {
-          await activeShot(activePage, 'after-action');
-        }
 
-        if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
-          const hostAfter = await readThirteenSnapshot(hostPage);
-          if (hostAfter.over || hostAfter.version > dropBeforeVersion) {
-            sawHostAdvanceAfterDrop = true;
-          }
-        }
-
-        if (!testedDrop && !(await over.isVisible())) {
-          testedDrop = true;
-          const beforeSnap = await readThirteenSnapshot(hostPage);
-          dropBeforeVersion = beforeSnap.version;
-          const connectsBefore = hostWs.connectCount();
-          hostWs.holdNextConnection(true);
-          await hostWs.dropActive();
-          expect(hostWs.dropCount()).toBe(1);
-          const reconnectBanner = hostPage
-            .getByRole('status')
-            .filter({ hasText: 'Reconnecting...' });
-          await expect(reconnectBanner).toBeVisible();
-          await hostShot(hostPage, 'reconnecting');
-
-          hostWs.holdNextConnection(false);
-          await expect.poll(() => hostWs.connectCount()).toBeGreaterThan(connectsBefore);
-          await expect(reconnectBanner).toHaveCount(0);
-          await expect(hostPage.getByRole('alert')).toHaveCount(0);
-          await expect(table.or(over)).toBeVisible();
-          await hostShot(hostPage, 'reconnected');
-        } else if (!testedReload && !(await over.isVisible())) {
+        if (!testedReload && !(await over.isVisible())) {
           testedReload = true;
           const beforeSnap = await readThirteenSnapshot(guestPage);
           await guestPage.reload();
@@ -1458,17 +1613,7 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
         }
       }
 
-      if (dropBeforeVersion !== null && !sawHostAdvanceAfterDrop) {
-        await expect
-          .poll(async () => {
-            const next = await readThirteenSnapshot(hostPage);
-            return next.over || next.version > dropBeforeVersion!;
-          })
-          .toBe(true);
-        sawHostAdvanceAfterDrop = true;
-      }
-
-      if (testedDrop && testedReload) {
+      if (testedDelayedAck && testedDrop && testedReload) {
         break;
       }
       await expect(over).toBeVisible();
@@ -1478,9 +1623,9 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
       await expect(table.or(over)).toBeVisible();
     }
 
+    expect(testedDelayedAck).toBe(true);
     expect(testedDrop).toBe(true);
     expect(testedReload).toBe(true);
-    expect(sawHostAdvanceAfterDrop).toBe(true);
     await expect(hostPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(guestPage.getByTestId('thirteen-game-over')).toBeVisible();
     await expect(spectatorPage.getByTestId('thirteen-game-over')).toBeVisible();
@@ -1521,6 +1666,7 @@ test('Thirteen mobile touch session: 375x667 tap-only with spectator, reconnect,
     expect(playedSecondGameMove).toBe(true);
   } finally {
     hostWs.dispose();
+    guestWs.dispose();
     await hostContext.close();
     await guestContext.close();
     await spectatorContext.close();
