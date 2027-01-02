@@ -92,7 +92,7 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
       { width: 1366, height: 650 },
     ]) {
       await spectator.setViewportSize(viewport);
-      await spectator.getByText('Menu', { exact: true }).click();
+      await spectator.getByRole('button', { name: 'Preferences' }).click();
       for (const control of [
         spectator.getByLabel('Theme'),
         spectator.getByRole('button', { name: 'Mute sound' }),
@@ -104,7 +104,7 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
         expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
         expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       }
-      await spectator.getByText('Menu', { exact: true }).click();
+      await spectator.getByRole('button', { name: 'Close' }).click();
     }
     await spectator.setViewportSize(originalViewport);
     const stepDown = page.getByRole('button', { name: 'Step down after this game' });

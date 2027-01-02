@@ -3,10 +3,13 @@ import { expect, test } from '@playwright/test';
 for (const theme of ['dark', 'light', 'warm', 'warm-dark']) {
   test(`${theme} persists and cards remain opaque`, async ({ page }) => {
     await page.goto('/');
+    await page.getByRole('button', { name: 'Preferences' }).click();
     await page.getByLabel('Theme').selectOption(theme);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.getByRole('button', { name: 'Preferences' }).click();
     await expect(page.getByLabel('Theme')).toHaveValue(theme);
+    await page.getByRole('button', { name: 'Close' }).click();
     expect(await page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme)).toBe(
       theme === 'light' || theme === 'warm' ? 'light only' : 'dark',
     );

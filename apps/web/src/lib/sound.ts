@@ -1,4 +1,5 @@
 import type { Cue } from '../games/types.js';
+import { loadSoundEffects, loadTurnAlerts } from './settings.js';
 
 const KEY = 'party-games-muted';
 let context: AudioContext | null = null;
@@ -40,9 +41,13 @@ const notes: Record<Cue, number[]> = {
 };
 export function playCues(cues: Cue[]): void {
   if (getMuted() || !context || context.state !== 'running') return;
+  const turnAlerts = loadTurnAlerts();
+  const soundEffects = loadSoundEffects();
+  const audible = cues.filter((cue) => (cue === 'turn' ? turnAlerts : soundEffects));
+  if (!audible.length) return;
   const audio = context;
   try {
-    cues.forEach((cue, cueIndex) => {
+    audible.forEach((cue, cueIndex) => {
       const start = audio.currentTime + cueIndex * 0.35;
       notes[cue].forEach((frequency, index) => {
         const oscillator = audio.createOscillator();

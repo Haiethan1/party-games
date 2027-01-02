@@ -107,7 +107,7 @@ for (const viewport of [
   test(`menu controls fit at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await prepare(page, 'thirteen');
-    await page.getByText('Menu', { exact: true }).click();
+    await page.getByRole('button', { name: 'Preferences' }).click();
     for (const control of [
       page.getByLabel('Theme'),
       page.getByRole('button', { name: 'Mute sound' }),

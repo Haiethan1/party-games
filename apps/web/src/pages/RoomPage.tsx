@@ -999,14 +999,17 @@ export function RoomPage() {
           retryLabel="Retry"
           retrying={reconnectingSeat}
         />
-        {isThirteenActive && !spectating ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <AppHeader compact gameUtilitiesMenu="left" />
-            {renderCancelBar(roomState, true)}
-          </div>
-        ) : (
-          <AppHeader compact gameUtilitiesMenu={isThirteenActive ? 'right' : undefined} />
-        )}
+        {/* One tree position, so an open Preferences dialog survives a game starting or ending. */}
+        <div
+          className={
+            isThirteenActive && !spectating
+              ? 'flex flex-wrap items-center justify-between gap-2'
+              : 'contents'
+          }
+        >
+          <AppHeader compact />
+          {isThirteenActive && !spectating ? renderCancelBar(roomState, true) : null}
+        </div>
         {inRoom && !(isThirteenActive && !spectating) ? (
           <SpectatorRoster names={roomState.spectators} />
         ) : null}
