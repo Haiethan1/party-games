@@ -86,6 +86,27 @@ test('watch a running Thirteen game across a refresh', async ({ browser }) => {
     await spectator.getByLabel('Your name').fill('Viewer');
     await spectator.getByRole('button', { name: 'Watch' }).click();
     await expect(page.getByText('1 spectator', { exact: true })).toBeVisible();
+    const originalViewport = spectator.viewportSize()!;
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1366, height: 650 },
+    ]) {
+      await spectator.setViewportSize(viewport);
+      await spectator.getByText('Menu', { exact: true }).click();
+      for (const control of [
+        spectator.getByLabel('Theme'),
+        spectator.getByRole('button', { name: 'Mute sound' }),
+      ]) {
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+      }
+      await spectator.getByText('Menu', { exact: true }).click();
+    }
+    await spectator.setViewportSize(originalViewport);
     const stepDown = page.getByRole('button', { name: 'Step down after this game' });
     const quit = page.getByRole('button', { name: 'Quit to lobby' });
     const stepBox = (await stepDown.boundingBox())!;

@@ -1,12 +1,15 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { MessageCircleIcon } from '@party-games/ui-kit';
 import { ReportProblem } from './ReportProblem.js';
 import type { Socket } from 'socket.io-client';
@@ -21,6 +24,7 @@ const ChatContext = createContext<{
   preview: { name: string; text: string } | null;
   buttonRef: RefObject<HTMLButtonElement | null>;
 } | null>(null);
+export const ChatDockContext = createContext<(node: HTMLDivElement | null) => void>(() => {});
 export const ChatAvailableContext = createContext(false);
 const muteKey = 'party-games-chat-muted';
 
@@ -46,6 +50,32 @@ export function ChatProvider({
     }
   });
   const [open, setOpen] = useState(false);
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [host] = useState(() => document.createElement('div'));
+  const inlineRef = useRef<HTMLDivElement>(null);
+  const moveHost = useCallback(
+    (target: HTMLDivElement | null) => {
+      if (!target || host.parentElement === target) return;
+      const focused = document.activeElement;
+      const restore = focused instanceof HTMLElement && host.contains(focused) ? focused : null;
+      const scroller = host.querySelector<HTMLOListElement>('ol');
+      const scrollTop = scroller?.scrollTop;
+      target.appendChild(host);
+      restore?.focus({ preventScroll: true });
+      if (scroller && scrollTop !== undefined) scroller.scrollTop = scrollTop;
+    },
+    [host],
+  );
+  const registerDock = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) moveHost(inlineRef.current);
+      setDock(node);
+    },
+    [moveHost],
+  );
+  useLayoutEffect(() => {
+    moveHost(open && dock ? dock : inlineRef.current);
+  }, [dock, open, moveHost]);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [unread, setUnread] = useState(0);
@@ -110,7 +140,7 @@ export function ChatProvider({
     };
   }, [socket, room?.code, enabled]);
   useEffect(() => {
-    if (open) panelRef.current?.focus();
+    if (open) panelRef.current?.focus({ preventScroll: true });
   }, [open]);
   useEffect(() => {
     const list = listRef.current;
@@ -150,137 +180,139 @@ export function ChatProvider({
   const names = [...(room?.players ?? []), ...(room?.waiting ?? [])];
   const previewMessage =
     !open && !muted && messages.find((message) => message.id === previewId && !message.expired);
-  return (
-    <ChatAvailableContext.Provider value={enabled}>
-      <ChatContext.Provider
-        value={
-          enabled
-            ? {
-                messages: muted ? [] : messages,
-                unread,
-                preview: previewMessage
-                  ? {
-                      name: names.find((p) => p.id === previewMessage.playerId)?.name ?? 'Player',
-                      text: previewMessage.text,
-                    }
-                  : null,
-                buttonRef,
-                openChat: () => {
-                  session.current++;
-                  setError('');
-                  setUnread(0);
-                  setPreviewId(null);
-                  setOpen(true);
-                },
+  const panel = open ? (
+    <section
+      aria-label="Room chat"
+      ref={panelRef}
+      tabIndex={-1}
+      className={
+        dock
+          ? 'flex max-h-[40vh] w-full overflow-y-auto flex-col gap-2 rounded-xl border border-(--pg-overlay)/20 bg-(--pg-surface-1) p-3 text-(--pg-text)'
+          : 'fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[60vh] overflow-y-auto flex-col gap-2 rounded-xl border border-(--pg-overlay)/20 bg-(--pg-surface-1) p-3 text-(--pg-text) shadow-xl'
+      }
+    >
+      <div className="flex items-center justify-between gap-2">
+        <strong>Room chat</strong>
+        <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-(--pg-focus-ring)">
+          <input
+            type="checkbox"
+            className="focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+            checked={muted}
+            onChange={(e) => {
+              setMuted(e.target.checked);
+              if (e.target.checked) {
+                setUnread(0);
+                setPreviewId(null);
+                setAnnouncement(null);
               }
-            : null
-        }
+              try {
+                localStorage.setItem(muteKey, String(e.target.checked));
+              } catch {
+                /* Storage may be unavailable. */
+              }
+            }}
+          />{' '}
+          Mute chat
+        </label>
+        <button
+          type="button"
+          aria-label="Close chat"
+          onClick={closeChat}
+          className="min-h-[44px] min-w-[44px] focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+        >
+          Close
+        </button>
+      </div>
+      <ol
+        ref={listRef}
+        aria-label="Recent messages"
+        className="min-h-0 max-h-32 overflow-y-auto break-words"
       >
-        {children}
-        <div className="sr-only" aria-live="polite" aria-atomic="true">
-          {!muted && announcement && (
-            <span
-              key={announcement.id}
-            >{`${names.find((p) => p.id === announcement.playerId)?.name ?? 'Player'}: ${announcement.text}`}</span>
-          )}
-        </div>
-        {enabled && (
-          <>
-            {open && (
-              <section
-                aria-label="Room chat"
-                ref={panelRef}
-                tabIndex={-1}
-                className="fixed top-14 right-2 z-50 flex w-[min(22rem,calc(100vw-1rem))] max-h-[60vh] overflow-y-auto flex-col gap-2 rounded-xl border border-(--pg-overlay)/20 bg-(--pg-surface-1) p-3 text-(--pg-text) shadow-xl"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <strong>Room chat</strong>
-                  <label className="flex min-h-[44px] items-center gap-1 focus-within:outline-2 focus-within:outline-(--pg-focus-ring)">
-                    <input
-                      type="checkbox"
-                      className="focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                      checked={muted}
-                      onChange={(e) => {
-                        setMuted(e.target.checked);
-                        if (e.target.checked) {
-                          setUnread(0);
-                          setPreviewId(null);
-                          setAnnouncement(null);
-                        }
-                        try {
-                          localStorage.setItem(muteKey, String(e.target.checked));
-                        } catch {
-                          /* Storage may be unavailable. */
-                        }
-                      }}
-                    />{' '}
-                    Mute chat
-                  </label>
-                  <button
-                    type="button"
-                    aria-label="Close chat"
-                    onClick={closeChat}
-                    className="min-h-[44px] min-w-[44px] focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                  >
-                    Close
-                  </button>
-                </div>
-                <ol
-                  ref={listRef}
-                  aria-label="Recent messages"
-                  className="min-h-0 max-h-32 overflow-y-auto break-words"
-                >
-                  {!muted &&
-                    messages.map((message) => (
-                      <li key={message.id}>
-                        <strong>
-                          {names.find((p) => p.id === message.playerId)?.name ?? 'Player'}:{' '}
-                        </strong>
-                        {message.text}
-                      </li>
-                    ))}
-                </ol>
-                <div className="flex flex-wrap gap-2">
-                  {['👍', '🎉', '😂', 'Nice!', 'Good game!'].map((preset) => (
-                    <button
-                      type="button"
-                      key={preset}
-                      aria-label={`Send ${preset}`}
-                      onClick={() => void send(preset, true)}
-                      className="min-h-[44px] min-w-[44px] rounded bg-(--pg-overlay)/10 px-2 py-1 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                  <ReportProblem />
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void send(text);
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    aria-label="Chat message"
-                    value={text}
-                    onChange={(e) => setText([...e.target.value].slice(0, 100).join(''))}
-                    className="min-h-[44px] min-w-0 flex-1 rounded bg-(--pg-overlay)/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[44px] min-w-[44px] px-3 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
-                  >
-                    Send
-                  </button>
-                </form>
-                {error && <p role="alert">{error}</p>}
-              </section>
+        {!muted &&
+          messages.map((message) => (
+            <li key={message.id}>
+              <strong>{names.find((p) => p.id === message.playerId)?.name ?? 'Player'}: </strong>
+              {message.text}
+            </li>
+          ))}
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        {['👍', '🎉', '😂', 'Nice!', 'Good game!'].map((preset) => (
+          <button
+            type="button"
+            key={preset}
+            aria-label={`Send ${preset}`}
+            onClick={() => void send(preset, true)}
+            className="min-h-[44px] min-w-[44px] rounded bg-(--pg-overlay)/10 px-2 py-1 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+          >
+            {preset}
+          </button>
+        ))}
+        <ReportProblem />
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(text);
+        }}
+        className="flex gap-2"
+      >
+        <input
+          aria-label="Chat message"
+          value={text}
+          onChange={(e) => setText([...e.target.value].slice(0, 100).join(''))}
+          className="min-h-[44px] min-w-0 flex-1 rounded bg-(--pg-overlay)/10 px-2 text-base focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+        />
+        <button
+          type="submit"
+          className="min-h-[44px] min-w-[44px] px-3 focus-visible:outline-2 focus-visible:outline-(--pg-focus-ring)"
+        >
+          Send
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  ) : null;
+  return (
+    <ChatDockContext.Provider value={registerDock}>
+      <ChatAvailableContext.Provider value={enabled}>
+        <ChatContext.Provider
+          value={
+            enabled
+              ? {
+                  messages: muted ? [] : messages,
+                  unread,
+                  preview: previewMessage
+                    ? {
+                        name: names.find((p) => p.id === previewMessage.playerId)?.name ?? 'Player',
+                        text: previewMessage.text,
+                      }
+                    : null,
+                  buttonRef,
+                  openChat: () => {
+                    session.current++;
+                    setError('');
+                    setUnread(0);
+                    setPreviewId(null);
+                    setOpen(true);
+                  },
+                }
+              : null
+          }
+        >
+          {children}
+          <div className="sr-only" aria-live="polite" aria-atomic="true">
+            {!muted && announcement && (
+              <span
+                key={announcement.id}
+              >{`${names.find((p) => p.id === announcement.playerId)?.name ?? 'Player'}: ${announcement.text}`}</span>
             )}
-          </>
-        )}
-      </ChatContext.Provider>
-    </ChatAvailableContext.Provider>
+          </div>
+          <div ref={inlineRef} />
+          {enabled && createPortal(panel, host)}
+        </ChatContext.Provider>
+      </ChatAvailableContext.Provider>
+    </ChatDockContext.Provider>
   );
 }
 
@@ -313,7 +345,8 @@ export function ChatButton() {
                 'a, button, select, summary, input, [data-testid="card-table"], [data-testid="thirteen-turn-timer"], [data-testid="thirteen-turn-indicator"], [data-testid="game24-turn-timer"], [data-testid="round-indicator"]',
               ),
             ).some((target) => {
-              if (chat.buttonRef.current?.contains(target)) return false;
+              if (chat.buttonRef.current?.contains(target) || target.checkVisibility?.() === false)
+                return false;
               const other = target.getBoundingClientRect();
               return (
                 rect.width > 0 &&
