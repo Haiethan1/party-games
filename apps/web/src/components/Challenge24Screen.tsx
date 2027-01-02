@@ -212,12 +212,14 @@ export function Challenge24Screen({
       }
       if (e.key === 'Backspace') {
         e.preventDefault();
+        restoreFocusRef.current = true;
         setErrorReason(null);
         dispatch({ type: 'backspace' });
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
+        restoreFocusRef.current = true;
         setErrorReason(null);
         dispatch({ type: 'clear' });
         return;
@@ -236,6 +238,7 @@ export function Challenge24Screen({
       }
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
+        restoreFocusRef.current = true;
         setErrorReason(null);
         dispatch({ type: 'typeDigit', digit: e.key });
         return;

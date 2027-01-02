@@ -650,6 +650,41 @@ describe('Challenge24Screen keyboard-first interactions', () => {
     expect(board).toHaveFocus();
   });
 
+  it('restores focus to the board when a digit shortcut disables the focused tile', () => {
+    render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 0,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+
+    const board = screen.getByRole('group', { name: 'Puzzle' });
+    const tile0 = screen.getByTestId('number-tile-0');
+    tile0.focus();
+    expect(tile0).toHaveFocus();
+
+    fireEvent.keyDown(tile0, { key: '6' });
+    expect(tile0).toBeDisabled();
+    expect(board).toHaveFocus();
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6');
+
+    fireEvent.keyDown(document.activeElement!, { key: 'x' });
+    fireEvent.keyDown(document.activeElement!, { key: '4' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6 × 4');
+  });
+
   it('does not focus the board for spectators', () => {
     render(
       <Challenge24Screen
