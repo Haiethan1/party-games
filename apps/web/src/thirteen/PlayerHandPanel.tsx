@@ -216,7 +216,9 @@ export function PlayerHandPanel({
                 'min-w-0 bg-transparent! shadow-none! font-medium! leading-tight text-(--pg-text)! hover:bg-(--pg-overlay)/10! max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs',
                 recommendPass
                   ? 'border-[3px]! border-solid! border-(--pg-accent)! py-1! text-sm! leading-[1.1]! max-sm:px-1! max-sm:text-xs!'
-                  : 'border-2! border-dashed! border-(--pg-overlay)/55!',
+                  : canStagePass
+                    ? 'whitespace-nowrap border-2! border-dashed! border-(--pg-overlay)/55!'
+                    : 'border-2! border-dashed! border-(--pg-overlay)/55!',
               ].join(' ')}
             >
               {recommendPass && submitting ? null : (
@@ -230,7 +232,7 @@ export function PlayerHandPanel({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   aria-hidden="true"
-                  className={recommendPass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
+                  className={recommendPass || canStagePass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
                 >
                   <path d="M3 3l5 5-5 5" />
                   <path d="M12 3v10" />
