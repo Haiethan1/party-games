@@ -8,7 +8,7 @@ import { isStagingStale, type PlayingCard } from './model.js';
 export interface StagingTrayProps extends HTMLAttributes<HTMLDivElement> {
   compactEmpty?: boolean;
   cards: readonly PlayingCard[];
-  stages?: readonly { cards: readonly PlayingCard[]; when: 'follow' | 'lead' }[];
+  stages?: readonly { cards: readonly PlayingCard[]; when: 'follow' | 'lead' | 'pass' }[];
   onRemoveStage?: (index: number) => void;
   stateVersion: number;
   stagedAtVersion: number | null | undefined;
@@ -45,8 +45,8 @@ export function StagingTray({
   className = '',
   ...props
 }: StagingTrayProps) {
-  const hasCards = cards.length > 0;
-  const stale = isStagingStale(stateVersion, stagedAtVersion, cards.length);
+  const hasCards = cards.length > 0 || (stages !== undefined && stages.length > 0);
+  const stale = isStagingStale(stateVersion, stagedAtVersion, hasCards ? 1 : 0);
   const canSubmit = hasCards && !stale && !disabled && !submitDisabled;
 
   const handleSubmit = () => {
@@ -133,7 +133,9 @@ export function StagingTray({
           {stages
             ? stages.map((stage, index) => (
                 <div
-                  key={stage.cards.map((card) => card.id).join(',')}
+                  key={
+                    stage.when === 'pass' ? 'pass' : stage.cards.map((card) => card.id).join(',')
+                  }
                   className="flex shrink-0 items-center gap-1"
                 >
                   <span className="text-xs text-(--pg-text)">

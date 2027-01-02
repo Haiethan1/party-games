@@ -234,6 +234,245 @@ describe('thirteen staging', () => {
     expect(clearStaging().cardIds).toEqual([]);
   });
 
+  it('stages a single pass ignoring selected cards and rejects a second pass', () => {
+    const view = makeView({ hand: ['4S', 'KS', '3S'], lastPlay: null });
+    const first = stageSelection(
+      ['4S'],
+      view.hand,
+      2,
+      false,
+      clearStaging(),
+      'pass',
+      'p1',
+      view.players,
+    );
+    expect(first.stages).toEqual([{ cardIds: [], when: 'pass' }]);
+    expect(first.cardIds).toEqual([]);
+    expect(stageSelection(['KS'], view.hand, 3, true, first, 'pass', 'p1', view.players)).toBe(
+      first,
+    );
+    const withFollow = stageSelection(
+      ['4S'],
+      view.hand,
+      2,
+      false,
+      first,
+      'follow',
+      'p1',
+      view.players,
+    );
+    expect(withFollow.stages).toEqual([
+      { cardIds: [], when: 'pass' },
+      { cardIds: ['4S'], when: 'follow' },
+    ]);
+  });
+
+  it('refuses a pass queued after a lead while keeping [pass, lead] and [follow, pass]', () => {
+    const view = makeView({ hand: ['4S', 'KS', '3S'], lastPlay: null });
+    const lead = stageSelection(
+      ['4S'],
+      view.hand,
+      2,
+      false,
+      clearStaging(),
+      'lead',
+      'p1',
+      view.players,
+    );
+    expect(stageSelection([], view.hand, 3, true, lead, 'pass', 'p1', view.players)).toBe(lead);
+
+    const passThenLead = stageSelection(
+      ['KS'],
+      view.hand,
+      2,
+      false,
+      stageSelection([], view.hand, 2, false, clearStaging(), 'pass', 'p1', view.players),
+      'lead',
+      'p1',
+      view.players,
+    );
+    expect(passThenLead.stages).toEqual([
+      { cardIds: [], when: 'pass' },
+      { cardIds: ['KS'], when: 'lead' },
+    ]);
+
+    const followThenPass = stageSelection(
+      [],
+      view.hand,
+      2,
+      false,
+      stageSelection(['4S'], view.hand, 2, false, clearStaging(), 'follow', 'p1', view.players),
+      'pass',
+      'p1',
+      view.players,
+    );
+    expect(followThenPass.stages).toEqual([
+      { cardIds: ['4S'], when: 'follow' },
+      { cardIds: [], when: 'pass' },
+    ]);
+
+    // Removing the middle stage from [follow, lead, follow] never produces [lead, pass],
+    // and removing the lead from [follow, lead] leaves only [follow].
+    const followLead = stageSelection(
+      ['KS'],
+      view.hand,
+      2,
+      false,
+      stageSelection(['4S'], view.hand, 2, false, clearStaging(), 'follow', 'p1', view.players),
+      'lead',
+      'p1',
+      view.players,
+    );
+    expect(removeStage(followLead, 1).stages.map((stage) => stage.when)).toEqual(['follow']);
+  });
+
+  it('handles pass advance rules across active, reset, lead, reconnect and invalid states', () => {
+    const active = makeView({ currentTurn: 'p2' });
+    const passOnActive = stageSelection(
+      [],
+      active.hand,
+      4,
+      true,
+      clearStaging(),
+      'pass',
+      'p1',
+      active.players,
+    );
+    expect(advance(passOnActive, active, 'p1', 4)).toEqual({ type: 'keep', state: passOnActive });
+    expect(
+      advance(
+        passOnActive,
+        makeView({
+          currentTurn: 'p1',
+          lastPlay: { player: 'p3', cards: ['QS', 'QC'], comboKind: 'pair', length: 2 },
+        }),
+        'p1',
+        5,
+      ),
+    ).toEqual({ type: 'submit', action: { type: 'pass' } });
+    expect(advance(passOnActive, makeView({ currentTurn: 'p1', lastPlay: null }), 'p1', 5)).toEqual(
+      {
+        type: 'cancel',
+        reason: 'the trick reset',
+      },
+    );
+    expect(advance(passOnActive, active, 'p1', 6)).toEqual({
+      type: 'cancel',
+      reason: 'missed a table update',
+    });
+    expect(
+      advance(passOnActive, { ...active, players: ['p2', 'p1', 'p3', 'p4'] }, 'p1', 4),
+    ).toEqual({
+      type: 'cancel',
+      reason: 'your seat changed',
+    });
+    expect(advance(passOnActive, { ...active, knockedOut: ['p1'] }, 'p1', 4)).toEqual({
+      type: 'cancel',
+      reason: 'you were knocked out',
+    });
+    expect(advance(passOnActive, { ...active, over: true }, 'p1', 4)).toEqual({
+      type: 'cancel',
+      reason: 'the game is over',
+    });
+
+    const empty = makeView({ currentTurn: 'p2', lastPlay: null });
+    const passOnEmpty = stageSelection(
+      [],
+      empty.hand,
+      1,
+      false,
+      clearStaging(),
+      'pass',
+      'p1',
+      empty.players,
+    );
+    expect(advance(passOnEmpty, makeView({ currentTurn: 'p1' }), 'p1', 2)).toEqual({
+      type: 'submit',
+      action: { type: 'pass' },
+    });
+    expect(advance(passOnEmpty, makeView({ currentTurn: 'p1', lastPlay: null }), 'p1', 2)).toEqual({
+      type: 'cancel',
+      reason: 'Trick leader cannot pass',
+    });
+  });
+
+  it('handles [follow, pass] and [pass, follow] queues when pass clears the pile', () => {
+    const view = makeView({
+      hand: ['7S', '7H', '9D'],
+      lastPlay: { player: 'p2', cards: ['5S', '5C'], comboKind: 'pair', length: 2 },
+    });
+    let followThenPass = stageSelection(
+      ['7S', '7H'],
+      view.hand,
+      0,
+      true,
+      clearStaging(),
+      'follow',
+      'p1',
+      view.players,
+    );
+    followThenPass = stageSelection(
+      [],
+      view.hand,
+      0,
+      true,
+      followThenPass,
+      'pass',
+      'p1',
+      view.players,
+    );
+    expect(advance(followThenPass, { ...view, currentTurn: 'p1' }, 'p1', 1)).toEqual({
+      type: 'submit',
+      action: { type: 'play', cards: ['7S', '7H'] },
+    });
+    followThenPass = { ...removeStage(followThenPass, 0), seenVersion: 1, hadLastPlay: true };
+    expect(
+      advance(
+        followThenPass,
+        {
+          ...view,
+          hand: ['9D'],
+          currentTurn: 'p1',
+          lastPlay: { player: 'p3', cards: ['JS', 'JC'], comboKind: 'pair', length: 2 },
+        },
+        'p1',
+        2,
+      ),
+    ).toEqual({ type: 'submit', action: { type: 'pass' } });
+
+    let passThenFollow = stageSelection(
+      [],
+      view.hand,
+      0,
+      true,
+      clearStaging(),
+      'pass',
+      'p1',
+      view.players,
+    );
+    passThenFollow = stageSelection(
+      ['9D'],
+      view.hand,
+      0,
+      true,
+      passThenFollow,
+      'follow',
+      'p1',
+      view.players,
+    );
+    expect(advance(passThenFollow, { ...view, currentTurn: 'p1' }, 'p1', 1)).toEqual({
+      type: 'submit',
+      action: { type: 'pass' },
+    });
+    passThenFollow = { ...removeStage(passThenFollow, 0), seenVersion: 1, hadLastPlay: true };
+    expect(
+      advance(passThenFollow, { ...view, currentTurn: 'p1', lastPlay: null }, 'p1', 2),
+    ).toEqual({
+      type: 'cancel',
+      reason: 'the trick reset',
+    });
+  });
+
   it('validates queued follow and lead submissions in seeded games', () => {
     let random = 67891;
     const pick = (n: number) => {
@@ -243,6 +482,7 @@ describe('thirteen staging', () => {
     const players = ['p1', 'p2', 'p3', 'p4'];
     let secondSubmits = 0;
     let leadSubmits = 0;
+    let passSubmits = 0;
     for (let game = 0; game < 400; game++) {
       const seed = `queue-${game}`;
       let state = thirteen.init(seed, undefined, players);
@@ -261,6 +501,7 @@ describe('thirteen staging', () => {
             expect(thirteen.validate(state, result.action, owner, ctx)).toEqual({ ok: true });
             if (submitted > 0) secondSubmits++;
             if (head.when === 'lead') leadSubmits++;
+            if (head.when === 'pass') passSubmits++;
             submitted++;
             action = result.action;
             queue = removeStage(queue, 0);
@@ -280,23 +521,25 @@ describe('thirteen staging', () => {
             if (view.hand.length >= 2) {
               const first = view.hand[pick(view.hand.length)]!;
               const others = view.hand.filter((card) => card !== first);
+              const firstWhen = (['follow', 'lead', 'pass'] as const)[pick(3)]!;
               queue = stageSelection(
-                [first],
+                firstWhen === 'pass' ? [] : [first],
                 view.hand,
                 version,
                 !!view.lastPlay,
                 clearStaging(),
-                pick(2) ? 'follow' : 'lead',
+                firstWhen,
                 owner,
                 players,
               );
+              const secondWhen = (['follow', 'lead', 'pass'] as const)[pick(3)]!;
               queue = stageSelection(
-                [others[pick(others.length)]!],
+                secondWhen === 'pass' ? [] : [others[pick(others.length)]!],
                 view.hand,
                 version,
                 !!view.lastPlay,
                 queue,
-                pick(2) ? 'follow' : 'lead',
+                secondWhen,
                 owner,
                 players,
               );
@@ -311,6 +554,7 @@ describe('thirteen staging', () => {
     }
     expect(secondSubmits).toBeGreaterThan(0);
     expect(leadSubmits).toBeGreaterThan(0);
+    expect(passSubmits).toBeGreaterThan(0);
   });
 
   it('only auto-submits plays accepted by the server in seeded games', () => {
@@ -320,6 +564,7 @@ describe('thirteen staging', () => {
       return random % n;
     };
     let submits = 0,
+      passSubmits = 0,
       illegal = 0,
       resets = 0;
     const players = ['p1', 'p2', 'p3', 'p4'];
@@ -330,13 +575,15 @@ describe('thirteen staging', () => {
       let owner = '';
       for (let version = 0; version < 600 && !thirteen.isTerminal(state); version++) {
         const ctx = { seed, step: version, at: version };
-        if (staged.cardIds.length) {
+        if (staged.stages.length) {
+          const head = staged.stages[0]!;
           const result = advance(staged, thirteen.viewFor(state, owner), owner, version);
           if (result.type === 'keep') staged = result.state;
           else {
             if (result.type === 'submit') {
               expect(thirteen.validate(state, result.action, owner, ctx)).toEqual({ ok: true });
               submits++;
+              if (head.when === 'pass') passSubmits++;
             } else if (result.reason === 'the trick reset') resets++;
             else if (
               state.currentTurn === owner &&
@@ -349,15 +596,21 @@ describe('thirteen staging', () => {
               ].includes(result.reason)
             ) {
               expect(
-                thirteen.validate(state, { type: 'play', cards: [...staged.cardIds] }, owner, ctx)
-                  .ok,
+                thirteen.validate(
+                  state,
+                  head.when === 'pass'
+                    ? { type: 'pass' }
+                    : { type: 'play', cards: [...staged.cardIds] },
+                  owner,
+                  ctx,
+                ).ok,
               ).toBe(false);
               illegal++;
             }
             staged = clearStaging();
           }
         }
-        if (!staged.cardIds.length) {
+        if (!staged.stages.length) {
           const candidates = players.filter(
             (p) =>
               p !== state.currentTurn &&
@@ -367,12 +620,25 @@ describe('thirteen staging', () => {
           if (candidates.length) {
             owner = candidates[pick(candidates.length)]!;
             const view = thirteen.viewFor(state, owner);
-            const combos = enumerateLegalPlays(view.hand, null, DEFAULT_THIRTEEN_CONFIG);
-            const cards =
-              pick(3) === 0
-                ? view.hand.slice(0, 2)
-                : (combos[pick(combos.length)]?.cards.map((c) => c.id) ?? []);
-            staged = stageSelection(cards, view.hand, version, view.lastPlay !== null);
+            if (pick(4) === 0) {
+              staged = stageSelection(
+                [],
+                view.hand,
+                version,
+                view.lastPlay !== null,
+                clearStaging(),
+                'pass',
+                owner,
+                players,
+              );
+            } else {
+              const combos = enumerateLegalPlays(view.hand, null, DEFAULT_THIRTEEN_CONFIG);
+              const cards =
+                pick(3) === 0
+                  ? view.hand.slice(0, 2)
+                  : (combos[pick(combos.length)]?.cards.map((c) => c.id) ?? []);
+              staged = stageSelection(cards, view.hand, version, view.lastPlay !== null);
+            }
           }
         }
         const actor = state.currentTurn!;
@@ -381,6 +647,7 @@ describe('thirteen staging', () => {
       }
     }
     expect(submits).toBeGreaterThan(0);
+    expect(passSubmits).toBeGreaterThan(0);
     expect(illegal).toBeGreaterThan(0);
     expect(resets).toBeGreaterThan(0);
   });

@@ -128,6 +128,7 @@ export function ThirteenScreen({
   const stagingRef = useRef(staging);
   stagingRef.current = staging;
   const autoSubmitting = useRef(false);
+  const lastPassAt = useRef<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
@@ -304,6 +305,9 @@ export function ThirteenScreen({
     if (submitting) {
       return;
     }
+    if (action.type === 'pass') {
+      lastPassAt.current = performance.now();
+    }
     autoSubmitting.current = auto;
     setSubmitting(true);
     setErrorReason(null);
@@ -342,6 +346,38 @@ export function ThirteenScreen({
       return;
     }
     void submitAction({ type: 'pass' }, false);
+  };
+
+  const handleStagePass = () => {
+    if (
+      isMyTurn ||
+      selfInactive ||
+      submitting ||
+      (lastPassAt.current !== null && performance.now() - lastPassAt.current < 500)
+    ) {
+      return;
+    }
+    if (stagingRef.current.stages.some((stage) => stage.when === 'pass')) {
+      setNotice('Already queued');
+      return;
+    }
+    if (stagingRef.current.stages.some((stage) => stage.when === 'lead')) {
+      setNotice('Cannot queue a pass after a lead');
+      return;
+    }
+    setNotice(null);
+    const next = stageSelection(
+      [],
+      view.hand,
+      version,
+      view.lastPlay !== null,
+      stagingRef.current,
+      'pass',
+      playerId,
+      view.players,
+    );
+    stagingRef.current = next;
+    setStaging(next);
   };
 
   const handleStageSelected = (when: 'follow' | 'lead') => {
@@ -409,7 +445,7 @@ export function ThirteenScreen({
         return;
       }
       const remaining = removeStage(stagingRef.current, 0);
-      // Our auto-submitted play will be on the pile at the next version.
+      // Keep hadLastPlay true: our auto-submitted play or pass can leave or clear the pile at the next version.
       const next = remaining.stages.length
         ? { ...remaining, seenVersion: version, hadLastPlay: true }
         : remaining;
@@ -496,11 +532,13 @@ export function ThirteenScreen({
         stagedAtVersion={null}
         statusMessage={
           notice ??
-          (staging.stages[0]?.when === 'lead'
-            ? 'Plays only if you lead the next pile; otherwise the queue stops'
-            : staging.stages[0]?.when === 'follow'
-              ? 'Waiting for your turn — plays automatically when your turn arrives'
-              : undefined)
+          (staging.stages[0]?.when === 'pass'
+            ? 'Passes on your turn; dropped if the pile clears or you must lead'
+            : staging.stages[0]?.when === 'lead'
+              ? 'Plays only if you lead the next pile; otherwise the queue stops'
+              : staging.stages[0]?.when === 'follow'
+                ? 'Waiting for your turn — plays automatically when your turn arrives'
+                : undefined)
         }
         onClear={() => cancelPreMove('cleared by player')}
       />
@@ -608,6 +646,8 @@ export function ThirteenScreen({
                 notice={notice}
                 isMyTurn={isMyTurn}
                 handleStageSelected={handleStageSelected}
+                handleStagePass={handleStagePass}
+                staging={staging}
               />
             )
           }

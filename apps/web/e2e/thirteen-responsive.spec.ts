@@ -86,7 +86,7 @@ test('staging in the side panel keeps the hand and actions in place', async ({ p
   await settle(page);
   const hand = page.getByTestId('card-hand');
   const play = page.getByRole('button', { name: /^Play/ });
-  const pass = page.getByRole('button', { name: /^Pass/ });
+  const pass = page.getByRole('button', { name: /^(Stage pass|Pass)/ });
   await expect(hand).toBeVisible();
   const positions = async () =>
     Promise.all([hand, play, pass].map(async (item) => (await item.boundingBox())!.y));

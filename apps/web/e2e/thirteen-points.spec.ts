@@ -122,7 +122,7 @@ for (const viewport of [
           for (const locator of [
             hand,
             page.getByRole('button', { name: /^Play/ }),
-            page.getByRole('button', { name: /^Pass/ }),
+            page.getByRole('button', { name: /^(Pass|Stage pass)/ }),
             page.getByRole('button', { name: 'Stage pre-move' }),
           ]) {
             const box = await locator.boundingBox();

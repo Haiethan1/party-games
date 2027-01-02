@@ -90,9 +90,10 @@ async function assertLayoutBoundsAndNoOverlap(
     const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       /^Play/.test(b.textContent?.trim() ?? ''),
     );
-    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.trim() === 'Pass',
-    );
+    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) => {
+      const text = b.textContent?.trim();
+      return text === 'Pass' || text === 'Stage pass';
+    });
 
     return {
       viewportWidth: window.innerWidth,

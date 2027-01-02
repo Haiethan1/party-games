@@ -483,6 +483,12 @@ test('queues and removes successive stages on a mobile table', async ({ browser 
     await expect(tray).toContainText('1. lead');
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
     await expect(tray).toContainText('Empty');
+    await page.getByRole('button', { name: 'Stage pass', exact: true }).click();
+    await expect(tray).toContainText('1. pass');
+    await expect(tray).not.toContainText('Empty');
+    await assertNoHorizontalOverflow(page);
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(tray).toContainText('Empty');
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

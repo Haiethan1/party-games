@@ -917,6 +917,228 @@ describe('ThirteenScreen', () => {
     }
   });
 
+  it('supports staging, removing and clearing a pass-only queue without sending actions or hand motion', () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn(async () => ({ ok: true }));
+      const onHandMotion = vi.fn();
+      const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay })}
+          version={4}
+          onAction={onAction}
+          onHandMotion={onHandMotion}
+        />,
+      );
+      onHandMotion.mockClear();
+      const stagePassBtn = screen.getByRole('button', { name: 'Stage pass' });
+      expect(stagePassBtn).toBeEnabled();
+      fireEvent.click(stagePassBtn);
+      const tray = screen.getByTestId('staging-tray');
+      expect(tray).not.toHaveTextContent('Empty');
+      expect(tray).toHaveTextContent('1. pass');
+      expect(stagePassBtn).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove stage 1' }));
+      expect(tray).toHaveTextContent('Empty');
+      expect(stagePassBtn).toBeEnabled();
+      fireEvent.click(stagePassBtn);
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      act(() => vi.advanceTimersByTime(250));
+      expect(tray).toHaveTextContent('Empty');
+      expect(onAction).not.toHaveBeenCalled();
+      expect(onHandMotion).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a stage-pass double tap within 500ms of a manual pass', async () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn(async () => ({ ok: true }));
+      const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const { rerender } = render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p1', lastPlay })}
+          version={4}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 4);
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay: null })}
+          version={5}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+
+      vi.advanceTimersByTime(500);
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. pass');
+      expect(onAction).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a stage-pass tap within 500ms of an auto-pass', async () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn(async () => ({ ok: true }));
+      const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+      const { rerender } = render(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay })}
+          version={4}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. pass');
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p1', lastPlay })}
+          version={5}
+          onAction={onAction}
+        />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5);
+
+      rerender(
+        <ThirteenScreen
+          room={ROOM}
+          playerId="p1"
+          view={makeView({ currentTurn: 'p2', lastPlay: null })}
+          version={6}
+          onAction={onAction}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('Empty');
+
+      vi.advanceTimersByTime(500);
+      fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+      expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. pass');
+      expect(onAction).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a notice and refuses to queue a pass after a lead', () => {
+    const onAction = vi.fn();
+    render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2' })}
+        version={1}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '3 of spades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage lead' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+    expect(screen.getByTestId('pre-move-notice')).toHaveTextContent(
+      'Cannot queue a pass after a lead',
+    );
+    expect(screen.getByTestId('staging-tray')).toHaveTextContent('1. lead');
+    expect(screen.getByTestId('staging-tray')).not.toHaveTextContent('2. pass');
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('auto-submits a staged pass once, handles rejection, and does not replay after remount', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const onAction = vi.fn(async () => ({ ok: true }));
+    const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
+    const { rerender, unmount } = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={4}
+        onAction={onAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+    rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={5}
+        onAction={onAction}
+      />,
+    );
+    await waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+    expect(onAction).toHaveBeenCalledWith({ type: 'pass' }, 5);
+
+    unmount();
+    const remounted = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={6}
+        onAction={onAction}
+      />,
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    remounted.unmount();
+
+    const rejectAction = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, errorMessage: 'Pile changed' })
+      .mockResolvedValue({ ok: true });
+    const second = render(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p2', lastPlay })}
+        version={10}
+        onAction={rejectAction}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stage pass' }));
+    second.rerender(
+      <ThirteenScreen
+        room={ROOM}
+        playerId="p1"
+        view={makeView({ currentTurn: 'p1', lastPlay })}
+        version={11}
+        onAction={rejectAction}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('pre-move-notice')).toHaveTextContent('Pile changed'),
+    );
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+    log.mockRestore();
+  });
+
   it('automatically plays a staged pre-move when the turn arrives', async () => {
     const onAction = vi.fn(async () => ({ ok: true }));
     const lastPlay = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };

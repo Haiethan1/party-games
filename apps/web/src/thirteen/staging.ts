@@ -1,10 +1,12 @@
 import type { CardId, ThirteenAction, ThirteenView } from '@party-games/thirteen';
-import { evaluatePlaySelection } from './logic.js';
+import { evaluatePass, evaluatePlaySelection } from './logic.js';
+
+export type StageWhen = 'follow' | 'lead' | 'pass';
 
 export interface StagingState {
   readonly stages: readonly {
     readonly cardIds: readonly CardId[];
-    readonly when: 'follow' | 'lead';
+    readonly when: StageWhen;
   }[];
   readonly cardIds: readonly CardId[];
   readonly seenVersion: number | null;
@@ -39,14 +41,20 @@ export function stageSelection(
   version: number,
   hadLastPlay: boolean,
   state: StagingState = EMPTY_STAGING_STATE,
-  when: 'follow' | 'lead' = 'follow',
+  when: StageWhen = 'follow',
   playerId: string | null = null,
   players: readonly string[] = [],
 ): StagingState {
-  const hand = new Set(handIds);
-  if (selectedIds.some((id) => state.cardIds.includes(id))) return state;
-  const cardIds = [...new Set(selectedIds.filter((id) => hand.has(id)))];
-  if (!cardIds.length) return state;
+  let cardIds: CardId[];
+  if (when === 'pass') {
+    if (state.stages.some((stage) => stage.when === 'pass' || stage.when === 'lead')) return state;
+    cardIds = [];
+  } else {
+    const hand = new Set(handIds);
+    if (selectedIds.some((id) => state.cardIds.includes(id))) return state;
+    cardIds = [...new Set(selectedIds.filter((id) => hand.has(id)))];
+    if (!cardIds.length) return state;
+  }
   const stages = [...state.stages, { cardIds, when }];
   return {
     stages,
@@ -58,7 +66,7 @@ export function stageSelection(
   };
 }
 
-/** Cancels on version gaps or changed context; follow stages cancel on trick resets, while lead stages wait for your next lead. */
+/** Cancels on version gaps or changed context; follow/pass stages cancel on trick resets, while lead stages wait for your next lead. */
 export function advance(
   staging: StagingState,
   view: ThirteenView,
@@ -86,7 +94,7 @@ export function advance(
   if (staging.seenVersion === null || version !== staging.seenVersion + 1)
     return { type: 'cancel', reason: 'missed a table update' };
   if (staging.hadLastPlay && !view.lastPlay) {
-    if (head.when === 'follow') return { type: 'cancel', reason: 'the trick reset' };
+    if (head.when !== 'lead') return { type: 'cancel', reason: 'the trick reset' };
     if (view.currentTurn !== playerId) return { type: 'cancel', reason: 'another player leads' };
   }
   if (view.currentTurn !== playerId)
@@ -94,6 +102,12 @@ export function advance(
       type: 'keep',
       state: { ...staging, seenVersion: version, hadLastPlay: view.lastPlay !== null },
     };
+  if (head.when === 'pass') {
+    const result = evaluatePass(view, playerId);
+    return result.canPass
+      ? { type: 'submit', action: { type: 'pass' } }
+      : { type: 'cancel', reason: result.disabledReason ?? 'cannot pass' };
+  }
   if (head.when === 'lead' && view.lastPlay)
     return { type: 'cancel', reason: 'the pile is still active' };
   const result = evaluatePlaySelection(view, playerId, head.cardIds);

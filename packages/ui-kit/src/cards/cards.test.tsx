@@ -604,6 +604,32 @@ describe('Hand', () => {
 });
 
 describe('StagingTray', () => {
+  it('renders a pass-only stage as non-empty with remove and clear enabled', () => {
+    const onRemoveStage = vi.fn();
+    const onClear = vi.fn();
+    render(
+      <StagingTray
+        cards={[]}
+        stages={[{ cards: [], when: 'pass' }]}
+        stateVersion={2}
+        stagedAtVersion={null}
+        onRemoveStage={onRemoveStage}
+        onClear={onClear}
+      />,
+    );
+    const tray = screen.getByTestId('staging-tray');
+    expect(tray).not.toHaveTextContent('Empty');
+    expect(tray).toHaveTextContent('1. pass');
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    expect(clear).toBeEnabled();
+    fireEvent.click(clear);
+    expect(onClear).toHaveBeenCalledTimes(1);
+    const remove = screen.getByRole('button', { name: 'Remove stage 1' });
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
+    expect(onRemoveStage).toHaveBeenCalledWith(0);
+  });
+
   it('shows a hint in the compact empty tray', () => {
     render(<StagingTray compactEmpty cards={[]} stateVersion={1} stagedAtVersion={null} />);
     expect(screen.getByTestId('staging-tray')).toHaveTextContent('Stage a pre-move from your hand');
