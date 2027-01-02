@@ -183,6 +183,102 @@ describe('chooseBotAction', () => {
     expect(callsNormal).toEqual(callsDefault);
   });
 
+  it('normal difficulty matches golden actions and rng draws from origin/develop', () => {
+    const cases: {
+      name: string;
+      view: ThirteenBotView;
+      legal: ThirteenAction[];
+      rngVal: number;
+      expected: ThirteenAction;
+      expectedDraws: number[];
+    }[] = [
+      {
+        name: 'lead-run-vs-single',
+        view: makeView({ hand: ['3S', '4C', '5D', '6H', 'KD', '2S'] }),
+        legal: [
+          { type: 'play', cards: ['3S'] },
+          { type: 'play', cards: ['3S', '4C', '5D'] },
+          { type: 'play', cards: ['3S', '4C', '5D', '6H'] },
+          { type: 'play', cards: ['KD'] },
+          { type: 'play', cards: ['2S'] },
+        ],
+        rngVal: 0,
+        expected: { type: 'play', cards: ['3S', '4C', '5D', '6H'] },
+        expectedDraws: [],
+      },
+      {
+        name: 'follow-tie-rng',
+        view: makeView({
+          hand: ['4S', '5C', '4H', '5S', '6D', 'KS'],
+          lastPlay: { player: 'p2', cards: ['3S', '4C', '5D'], comboKind: 'run', length: 3 },
+        }),
+        legal: [
+          { type: 'play', cards: ['4S', '5C', '6D'] },
+          { type: 'play', cards: ['4H', '5S', '6D'] },
+        ],
+        rngVal: 1,
+        expected: { type: 'play', cards: ['4H', '5S', '6D'] },
+        expectedDraws: [2],
+      },
+      {
+        name: 'follow-lowest-non-expensive',
+        view: makeView({
+          hand: ['4S', '7D', 'JC', 'QH', '2H'],
+          handCounts: { p1: 5, p2: 7, p3: 6, p4: 8 },
+          lastPlay: { player: 'p2', cards: ['6S'], comboKind: 'single', length: 1 },
+        }),
+        legal: [
+          { type: 'play', cards: ['7D'] },
+          { type: 'play', cards: ['JC'] },
+          { type: 'play', cards: ['QH'] },
+          { type: 'play', cards: ['2H'] },
+          { type: 'pass' },
+        ],
+        rngVal: 0,
+        expected: { type: 'play', cards: ['7D'] },
+        expectedDraws: [],
+      },
+      {
+        name: 'follow-pass-save-two',
+        view: makeView({
+          hand: ['3S', '4C', '5D', '8H', '2H'],
+          handCounts: { p1: 5, p2: 7, p3: 6, p4: 8 },
+          lastPlay: { player: 'p2', cards: ['AS'], comboKind: 'single', length: 1 },
+        }),
+        legal: [{ type: 'play', cards: ['2H'] }, { type: 'pass' }],
+        rngVal: 0,
+        expected: { type: 'pass' },
+        expectedDraws: [],
+      },
+      {
+        name: 'follow-spend-two-urgent',
+        view: makeView({
+          hand: ['3S', '4C', '5D', '8H', '2H'],
+          handCounts: { p1: 5, p2: 3, p3: 6, p4: 8 },
+          lastPlay: { player: 'p2', cards: ['AS'], comboKind: 'single', length: 1 },
+        }),
+        legal: [{ type: 'play', cards: ['2H'] }, { type: 'pass' }],
+        rngVal: 0,
+        expected: { type: 'play', cards: ['2H'] },
+        expectedDraws: [],
+      },
+    ];
+    for (const c of cases) {
+      const draws: number[] = [];
+      const chosen = chooseBotAction(
+        c.view,
+        c.legal,
+        (n) => {
+          draws.push(n);
+          return c.rngVal % n;
+        },
+        'normal',
+      );
+      expect(chosen, c.name).toEqual(c.expected);
+      expect(draws, c.name).toEqual(c.expectedDraws);
+    }
+  });
+
   it('easy takes an immediate winning play even when rng would pick randomly', () => {
     const view = makeView({
       hand: ['8D'],

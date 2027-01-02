@@ -36,9 +36,6 @@ export async function replayCli(
   const plugin = defaultRegistry[record.gameId] as
     GamePlugin<unknown, { type: string }, unknown, unknown> | undefined;
   if (!plugin) throw new Error('Unknown game');
-  if (record.bots && Object.keys(record.bots).length > 0) {
-    print(`Bots: ${JSON.stringify(record.bots)}`);
-  }
   for (const move of record.log) print(JSON.stringify(move));
   const state = replay(plugin, record);
   if (!plugin.isTerminal(state)) throw new Error('Game is not terminal');

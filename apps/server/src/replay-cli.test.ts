@@ -41,7 +41,7 @@ it('lists and replays a finished game and rejects unknown ids', async () => {
   }
 });
 
-it('shows recorded bot difficulties when listing and replaying a game', async () => {
+it('shows recorded bot difficulties when listing a game and replays only moves plus points', async () => {
   const db = createPgliteExecutor();
   try {
     await migrate(db);
@@ -50,13 +50,14 @@ it('shows recorded bot difficulties when listing and replaying a game', async ()
     const config = { rounds: 1 };
     const state = challenge24.init(seed, config, players);
     const action = { type: 'answer' as const, expression: solve(state.hand) };
+    const log = [{ actor: 'p1', action, at: 0 }];
     const record = {
       gameId: 'challenge24',
       seed,
       config,
       players,
       bots: { p2: 'hard' },
-      log: [{ actor: 'p1', action, at: 0 }],
+      log,
     };
     const { rows } = await db.query<{ id: string }>(
       'INSERT INTO finished_games (seed, record) VALUES ($1, $2::jsonb) RETURNING id',
@@ -68,8 +69,9 @@ it('shows recorded bot difficulties when listing and replaying a game', async ()
     expect(lines[0]).toContain('p2=hard');
     lines.length = 0;
     await replayCli(db, String(rows[0]!.id), (line) => lines.push(line));
-    expect(lines[0]).toContain('p2');
-    expect(lines[0]).toContain('hard');
+    expect(JSON.parse(lines[0]!)).toEqual(log[0]);
+    expect(lines).toHaveLength(log.length + 1);
+    expect(lines[log.length]!.startsWith('Points: ')).toBe(true);
   } finally {
     await db.close?.();
   }
@@ -80,7 +82,22 @@ it('reproduces every logged bot move from an archived thirteen record using reco
   try {
     await migrate(db);
     const log = new SqlGameLog(db);
-    const manager = new RoomManager({ thirteen });
+    let rngState = 0x9e3779b9;
+    const seededRandomBytes = (n: number): Uint8Array => {
+      const out = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        rngState = (rngState + 0x6d2b79f5) | 0;
+        let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        out[i] = ((t ^ (t >>> 14)) >>> 24) & 0xff;
+      }
+      return out;
+    };
+    let clock = 1_700_000_000_000;
+    const manager = new RoomManager(
+      { thirteen },
+      { randomBytes: seededRandomBytes, now: () => clock++ },
+    );
     const host = manager.createRoom('thirteen', 'Alice');
     manager.addBot(host.code, host.playerId, 'easy');
     manager.addBot(host.code, host.playerId, 'normal');
