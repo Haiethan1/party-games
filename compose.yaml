@@ -30,7 +30,7 @@ services:
       OPS_PASSWORD: ${OPS_PASSWORD:-}
       OPS_HOST: 0.0.0.0
     ports:
-      - '127.0.0.1:3002:3002'
+      - '127.0.0.1:${OPS_HOST_PORT:-3002}:3002'
     depends_on:
       postgres:
         condition: service_healthy

@@ -34,7 +34,8 @@ services:
       # Operator view: off while empty, needs 16+ characters. See docs/NAS.md.
       OPS_PASSWORD: ${OPS_PASSWORD:-}
       OPS_HOST: 0.0.0.0
-    # Reachable from the NAS itself only; the tunnel goes to web, which never proxies it.
+    # Published on the NAS loopback (Docker older than 28 also lets the local network reach it);
+    # the tunnel goes to web, which never proxies it.
     ports:
       - '127.0.0.1:3002:3002'
     depends_on:

@@ -94,6 +94,12 @@ describe('operator view', () => {
     expect(second).toBeUndefined();
   });
 
+  it('survives errors on its listener after it has started', async () => {
+    const { ops } = await setup();
+    // An unhandled `error` event would end the game server with it.
+    for (let i = 0; i < 2; i++) expect(() => ops.emit('error', new Error('x'))).not.toThrow();
+  });
+
   it('denies everyone without the password, including a seated player', async () => {
     const { game, opsUrl } = await setup();
     const host = await connect(game);
@@ -132,20 +138,21 @@ describe('operator view', () => {
 
   it('counts rooms by game, connected players and spectators once each', async () => {
     const { game, opsUrl } = await setup();
+    // Challenge 24 in progress: a random Game 13 deal can be an instant win, already over.
     const host = await connect(game);
-    const playing = await send(host, 'room:create', { gameId: 'thirteen', name: 'Alice' });
-    for (let bot = 0; bot < 3; bot++) await send(host, 'room:addBot', {});
+    const playing = await send(host, 'room:create', { gameId: 'challenge24', name: 'Alice' });
+    await send(await connect(game), 'room:join', { code: playing['code'], name: 'Carol' });
     await send(host, 'room:start', {});
     const lobbyHost = await connect(game);
-    await send(lobbyHost, 'room:create', { gameId: 'challenge24', name: 'Bob' });
+    await send(lobbyHost, 'room:create', { gameId: 'thirteen', name: 'Bob' });
     for (let tab = 0; tab < 2; tab++) {
       await send(await connect(game), 'room:watch', { code: playing['code'], clientId: 'viewer' });
     }
     const html = await page(opsUrl);
     // in progress, waiting
-    expect(row(html, 'thirteen')).toEqual(['1', '0']);
-    expect(row(html, 'challenge24')).toEqual(['0', '1']);
-    expect(row(html, 'Connected players')).toEqual(['2']);
+    expect(row(html, 'challenge24')).toEqual(['1', '0']);
+    expect(row(html, 'thirteen')).toEqual(['0', '1']);
+    expect(row(html, 'Connected players')).toEqual(['3']);
     expect(row(html, 'Spectators')).toEqual(['1']);
     expect(row(html, 'Storage')).toEqual(['memory']);
   });
@@ -212,9 +219,13 @@ describe('operator view', () => {
     const root = resolve(import.meta.dirname, '../../..');
     const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
     expect(read('deploy/nginx.conf')).not.toContain('3002');
-    for (const file of ['compose.yaml', 'deploy/nas-compose.yaml']) {
-      const published = read(file).match(/^.*3002:3002.*$/gm);
-      expect(published, file).toEqual(["      - '127.0.0.1:3002:3002'"]);
+    for (const [file, hostPort] of [
+      // A second project from this file (docs/LOAD.md) needs its own host port.
+      ['compose.yaml', '${OPS_HOST_PORT:-3002}'],
+      ['deploy/nas-compose.yaml', '3002'],
+    ] as const) {
+      const published = read(file).match(/^.*:3002'$/gm);
+      expect(published, file).toEqual([`      - '127.0.0.1:${hostPort}:3002'`]);
     }
   });
 });

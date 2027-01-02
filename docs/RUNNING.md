@@ -62,7 +62,7 @@ docker buildx build --platform linux/amd64,linux/arm64 --target web -t party-gam
 
 A read-only page with server uptime and memory, rooms in progress and waiting for each game, connected players, spectators and the latest server errors. It shows no names, room codes, cards, chat, reports or error text. History and graphs stay in Grafana (below); this is the live snapshot.
 
-It is off until `OPS_PASSWORD` (16 characters or more, for example `openssl rand -hex 16`) is set in `.env`. After `docker compose up -d`, open `http://127.0.0.1:3002` and log in with any username and that password. It has its own port, which nginx and the tunnel never proxy; keep it that way.
+It is off until `OPS_PASSWORD` (16 or more letters and digits, for example `openssl rand -hex 16`; Compose rewrites `$`) is set in `.env`. After `docker compose up -d`, open `http://127.0.0.1:3002` and log in with any username and that password. It has its own port, which nginx and the tunnel never proxy; keep it that way.
 
 Outside Docker, set `OPS_PASSWORD` for `pnpm dev:server`. The error list holds 50 entries and empties on restart; the full detail is in the server log.
 

@@ -159,7 +159,11 @@ export async function startOps(env: NodeJS.ProcessEnv, deps: OpsDeps): Promise<S
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       // Loopback unless told otherwise; in Docker the compose file limits who can reach it.
-      server.listen(port, env['OPS_HOST']?.trim() || '127.0.0.1', resolve);
+      server.listen(port, env['OPS_HOST']?.trim() || '127.0.0.1', () => {
+        server.off('error', reject);
+        server.on('error', (err) => deps.logger.error('ops.server_error', { error: String(err) }));
+        resolve();
+      });
     });
   } catch (err) {
     deps.logger.error('ops.disabled', { reason: 'listen-failed', error: String(err) });
