@@ -786,6 +786,10 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
       }
     });
 
+    const spectatorsFull = (watched: SpectatedRoom, socketId: string): boolean =>
+      [...spectators].filter(([id, w]) => w.room === watched && id !== socketId).length >=
+      MAX_SPECTATORS_PER_ROOM;
+
     socket.on('room:peek', (payload: unknown, ack?: unknown) => {
       try {
         if (!roomBucket.consume() || !consumeIp(socket)) {
@@ -795,13 +799,17 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (typeof body['code'] !== 'string') {
           throw new RoomError('invalid-payload', 'code must be a string');
         }
-        const seen = manager.peek(
-          body['code'].trim().toUpperCase(),
-          typeof body['password'] === 'string' ? body['password'] : undefined,
-          clientIp(socket.handshake.headers, socket.handshake.address),
-          parseClientId(body['clientId']),
+        const code = body['code'].trim().toUpperCase();
+        const password = typeof body['password'] === 'string' ? body['password'] : undefined;
+        const source = clientIp(socket.handshake.headers, socket.handshake.address);
+        const clientId = parseClientId(body['clientId']);
+        // peek() runs the password and removal checks before anything is told.
+        const seen = manager.peek(code, password, source, clientId);
+        const watchable = !spectatorsFull(
+          manager.watch(code, password, source, clientId),
+          socket.id,
         );
-        sendAck(ack, { ok: true, ...seen });
+        sendAck(ack, { ok: true, ...seen, watchable });
       } catch (err) {
         const errorAck = toErrorAck(err);
         logger.warn('room.error', { event: 'room:peek', reason: errorAck.error.code });
@@ -825,8 +833,7 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
           clientIp(socket.handshake.headers, socket.handshake.address),
           clientId,
         );
-        const others = [...spectators].filter(([id, w]) => w.room === watched && id !== socket.id);
-        if (others.length >= MAX_SPECTATORS_PER_ROOM) {
+        if (spectatorsFull(watched, socket.id)) {
           throw new RoomError('room-full', `Room '${watched.code}' has too many spectators`);
         }
         detachSocket(socket, true);
@@ -897,7 +904,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         if (!leaveBucket.consume()) {
           throw new RoomError('rate-limited', 'Rate limit exceeded');
         }
-        if (stopWatching(socket)) {
+        // `watchOnly` undoes a pending watch; a refused one must not cost a seat held elsewhere.
+        const watchOnly = (payload as { watchOnly?: unknown } | null)?.watchOnly === true;
+        if (stopWatching(socket) || watchOnly) {
           sendAck(ack, { ok: true });
           return;
         }
