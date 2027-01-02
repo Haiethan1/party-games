@@ -366,4 +366,262 @@ describe('Challenge24Screen while spectating', () => {
     fireEvent.keyDown(window, { key: 'Enter' });
     expect(onSubmitAnswer).not.toHaveBeenCalled();
   });
+
+  it('shows lastRound result line for spectators too without using "got it!"', () => {
+    render(
+      <Challenge24Screen
+        room={{
+          code: 'ABCD',
+          gameId: 'challenge24',
+          host: 'p1',
+          started: true,
+          version: 3,
+          players: [{ id: 'p1', name: 'Alice', connected: true, isBot: false }],
+        }}
+        playerId=""
+        spectating
+        view={{
+          players: ['p1'],
+          round: 2,
+          rounds: 10,
+          hand: [6, 4, 1, 1],
+          wins: { p1: 1 },
+          pool: 2,
+          over: false,
+          lastRound: { winner: 'p1', expression: '8 * 3 / (2 - 1)' },
+        }}
+        version={3}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+
+    const result = screen.getByTestId('last-round-result');
+    expect(result).toHaveTextContent('Alice solved round 2: 8 × 3 ÷ (2 − 1)');
+    expect(result.textContent).not.toMatch(/got it!/i);
+    expect(result).not.toHaveAttribute('aria-live');
+    expect(result).not.toHaveAttribute('role', 'status');
+  });
+});
+
+describe('Challenge24Screen keyboard-first interactions', () => {
+  const baseRoom = {
+    code: 'ABCD',
+    gameId: 'challenge24',
+    host: 'p1',
+    started: true,
+    version: 2,
+    players: [
+      { id: 'p1', name: 'Alice', connected: true, isBot: false },
+      { id: 'p2', name: 'Bob', connected: true, isBot: false },
+    ],
+  };
+
+  it('supports digit keys, x/X as multiply, pending prefix display, and key hints/aria-keyshortcuts', async () => {
+    const onSubmitAnswer = vi.fn(async () => ({ ok: true }));
+    render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          players: ['p1', 'p2'],
+          round: 1,
+          rounds: 10,
+          hand: [10, 6, 4, 2],
+          wins: { p1: 0, p2: 0 },
+          pool: 2,
+          over: false,
+        }}
+        version={2}
+        bumpedPlayerId={null}
+        onSubmitAnswer={onSubmitAnswer}
+      />,
+    );
+
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent(/type/i);
+    expect(screen.getByTestId('number-tile-0')).not.toHaveAttribute('aria-keyshortcuts');
+    expect(screen.getByTestId('number-tile-1')).toHaveAttribute('aria-keyshortcuts', '6');
+    expect(screen.getByRole('button', { name: 'Multiply' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      '* x X',
+    );
+    expect(screen.getByRole('button', { name: 'Submit' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Enter',
+    );
+
+    // Number tile textContent remains strictly the number
+    expect(screen.getByTestId('number-tile-0').textContent?.trim()).toBe('10');
+
+    // Pending prefix visible in expression bar
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('1…');
+    fireEvent.keyDown(window, { key: '0' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('10');
+
+    fireEvent.keyDown(window, { key: 'x' });
+    fireEvent.keyDown(window, { key: '6' });
+    fireEvent.keyDown(window, { key: 'X' });
+    fireEvent.keyDown(window, { key: '4' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('10 × 6 × 4');
+
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await waitFor(() => {
+      expect(onSubmitAnswer).toHaveBeenCalledWith('10 * 6 * 4', 2);
+    });
+  });
+
+  it('blurs on mousedown on tiles/keypad so Enter submits after clicking, while Tab-focused buttons/links/summaries still work', async () => {
+    const onSubmitAnswer = vi.fn(async () => ({ ok: true }));
+    render(
+      <>
+        <a href="#help">Help link</a>
+        <details>
+          <summary>Spectators</summary>
+        </details>
+        <Challenge24Screen
+          room={baseRoom}
+          playerId="p1"
+          view={{
+            players: ['p1', 'p2'],
+            round: 0,
+            rounds: 10,
+            hand: [6, 4, 1, 1],
+            wins: { p1: 0, p2: 0 },
+            pool: 2,
+            over: false,
+          }}
+          version={2}
+          bumpedPlayerId={null}
+          onSubmitAnswer={onSubmitAnswer}
+        />
+      </>,
+    );
+
+    // Focus a tile first, then click via mouseDown + click: mouseDown must preventDefault and blur
+    const tile0 = screen.getByTestId('number-tile-0');
+    tile0.focus();
+    const md0 = fireEvent.mouseDown(tile0);
+    expect(md0).toBe(false);
+    expect(document.activeElement).not.toBe(tile0);
+    fireEvent.click(tile0);
+
+    const mulBtn = screen.getByRole('button', { name: 'Multiply' });
+    mulBtn.focus();
+    const mdMul = fireEvent.mouseDown(mulBtn);
+    expect(mdMul).toBe(false);
+    expect(document.activeElement).not.toBe(mulBtn);
+    fireEvent.click(mulBtn);
+
+    const tile1 = screen.getByTestId('number-tile-1');
+    fireEvent.mouseDown(tile1);
+    fireEvent.click(tile1);
+
+    // Enter on a focused link or summary must not submit
+    fireEvent.keyDown(screen.getByRole('link', { name: 'Help link' }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByText('Spectators'), { key: 'Enter' });
+    expect(onSubmitAnswer).not.toHaveBeenCalled();
+
+    // Enter after mouse clicks submits the built expression
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter' });
+    await waitFor(() => {
+      expect(onSubmitAnswer).toHaveBeenCalledWith('6 * 4', 2);
+    });
+  });
+
+  it('ignores keys inside role="dialog" and role="menu"', () => {
+    render(
+      <>
+        <div role="dialog">
+          <button>Dialog button</button>
+        </div>
+        <div role="menu">
+          <button>Menu item</button>
+        </div>
+        <Challenge24Screen
+          room={baseRoom}
+          playerId="p1"
+          view={{
+            players: ['p1', 'p2'],
+            round: 0,
+            rounds: 10,
+            hand: [6, 4, 1, 1],
+            wins: { p1: 0, p2: 0 },
+            pool: 2,
+            over: false,
+          }}
+          version={2}
+          bumpedPlayerId={null}
+          onSubmitAnswer={vi.fn()}
+        />
+      </>,
+    );
+
+    fireEvent.keyDown(window, { key: '6' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6');
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Dialog button' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Menu item' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Dialog button' }), { key: '4' });
+    expect(screen.getByTestId('expression-bar')).toHaveTextContent('6');
+  });
+
+  it('shows "You solved round N" for self, "Nobody solved round N" for timeout, and reserves space when absent', () => {
+    const baseView = {
+      players: ['p1', 'p2'],
+      round: 0,
+      rounds: 10,
+      hand: [6, 4, 1, 1],
+      wins: { p1: 0, p2: 0 },
+      pool: 2,
+      over: false,
+    };
+
+    const { rerender } = render(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={baseView}
+        version={1}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('last-round-result')).toBeInTheDocument();
+    expect(screen.getByTestId('last-round-result').textContent?.trim()).toBe('');
+
+    rerender(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          ...baseView,
+          round: 1,
+          lastRound: { winner: 'p1', expression: '6 * 4 * (1 / 1)' },
+        }}
+        version={2}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('last-round-result')).toHaveTextContent(
+      'You solved round 1: 6 × 4 × (1 ÷ 1)',
+    );
+
+    rerender(
+      <Challenge24Screen
+        room={baseRoom}
+        playerId="p1"
+        view={{
+          ...baseView,
+          round: 2,
+          lastRound: { winner: null, expression: null },
+        }}
+        version={3}
+        bumpedPlayerId={null}
+        onSubmitAnswer={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('last-round-result')).toHaveTextContent('Nobody solved round 2');
+  });
 });

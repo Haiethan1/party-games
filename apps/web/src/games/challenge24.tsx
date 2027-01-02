@@ -2,6 +2,7 @@ import type { Challenge24View } from '@party-games/challenge24';
 import { TextField } from '@party-games/ui-kit';
 import { Challenge24Screen } from '../components/Challenge24Screen.js';
 import { GameOverScreen } from '../components/GameOverScreen.js';
+import { formatDisplayExpression } from '../game24/builder.js';
 import type { Game, Values, ValuesProps, ScreenProps } from './types.js';
 import { parseSetting, SETTINGS_INPUT_ERROR } from './settings.js';
 const C24_DEFAULT_ROUNDS = 10;
@@ -85,8 +86,13 @@ export function announceChallenge24(
   const messages: string[] = [];
   if (prev) {
     for (const [id, wins] of Object.entries(next.wins)) {
-      if (wins > (prev.wins[id] ?? 0))
-        messages.push(`${id === selfId ? 'You' : (names.get(id) ?? id)} won the hand.`);
+      if (wins > (prev.wins[id] ?? 0)) {
+        const expr =
+          next.lastRound?.winner === id && next.lastRound.expression
+            ? ` with ${formatDisplayExpression(next.lastRound.expression)}`
+            : '';
+        messages.push(`${id === selfId ? 'You' : (names.get(id) ?? id)} won the hand${expr}.`);
+      }
     }
   }
   if (!next.over && (!prev || next.round !== prev.round)) {
@@ -152,7 +158,7 @@ export const challenge24: Game<Challenge24View> = {
     isView: (view): view is Challenge24View => !('transfers' in view),
     Screen,
     GameOver: GameOverScreen,
-    wide: false,
+    wide: true,
     update: (prev, next, names, selfId) => {
       const announcement = announceChallenge24(prev, next, names, selfId);
       const cues: ('deal' | 'win')[] = [];

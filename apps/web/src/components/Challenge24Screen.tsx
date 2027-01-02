@@ -1,5 +1,5 @@
 import { ChatBubble } from './Chat.js';
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react';
 import type { Challenge24View } from '@party-games/challenge24';
 import type { LobbyInfo } from '@party-games/platform';
 import {
@@ -17,9 +17,60 @@ import {
   buildServerExpression,
   builderReducer,
   createBuilderState,
+  formatDisplayExpression,
   isTileUsed,
   type BuilderOperator,
 } from '../game24/builder.js';
+
+export interface LastRoundResultProps {
+  view: Challenge24View;
+  players: LobbyInfo['players'];
+  playerId: string;
+  reserveSpace?: boolean;
+  className?: string;
+}
+
+/** Shows the previous round's solver and accepted expression (or nobody solved it). */
+export function LastRoundResult({
+  view,
+  players,
+  playerId,
+  reserveSpace = false,
+  className = '',
+}: LastRoundResultProps) {
+  const { lastRound } = view;
+  if (!lastRound) {
+    return reserveSpace ? (
+      <p
+        data-testid="last-round-result"
+        aria-hidden="true"
+        className={`min-h-5 text-xs sm:text-sm ${className}`}
+      >
+        &nbsp;
+      </p>
+    ) : null;
+  }
+
+  let text: string;
+  if (lastRound.winner === null || lastRound.expression === null) {
+    text = `Nobody solved round ${view.round}`;
+  } else {
+    const solverName =
+      lastRound.winner === playerId
+        ? 'You'
+        : (players.find((p) => p.id === lastRound.winner)?.name ?? lastRound.winner);
+    text = `${solverName} solved round ${view.round}: ${formatDisplayExpression(lastRound.expression)}`;
+  }
+
+  return (
+    <p
+      data-testid="last-round-result"
+      className={`min-h-5 text-xs sm:text-sm font-medium text-(--pg-text-muted) break-words ${className}`}
+    >
+      {text}
+    </p>
+  );
+}
 
 export interface Challenge24ScreenProps {
   room: LobbyInfo;
@@ -38,16 +89,25 @@ interface OperatorButtonSpec {
   op: BuilderOperator;
   label: string;
   ariaLabel: string;
+  shortcuts: string;
 }
 
 const OPERATORS: readonly OperatorButtonSpec[] = [
-  { op: '+', label: '+', ariaLabel: 'Plus' },
-  { op: '-', label: '−', ariaLabel: 'Minus' },
-  { op: '*', label: '×', ariaLabel: 'Multiply' },
-  { op: '/', label: '÷', ariaLabel: 'Divide' },
-  { op: '(', label: '(', ariaLabel: 'Open parenthesis' },
-  { op: ')', label: ')', ariaLabel: 'Close parenthesis' },
+  { op: '+', label: '+', ariaLabel: 'Plus', shortcuts: '+' },
+  { op: '-', label: '−', ariaLabel: 'Minus', shortcuts: '-' },
+  { op: '*', label: '×', ariaLabel: 'Multiply', shortcuts: '* x X' },
+  { op: '/', label: '÷', ariaLabel: 'Divide', shortcuts: '/' },
+  { op: '(', label: '(', ariaLabel: 'Open parenthesis', shortcuts: '(' },
+  { op: ')', label: ')', ariaLabel: 'Close parenthesis', shortcuts: ')' },
 ];
+
+// Keep mouse clicks from holding focus on tiles/keypad so Enter submits instead of re-pressing them.
+function blurOnMouseDown(e: MouseEvent) {
+  e.preventDefault();
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
 
 /** Active Challenge 24 gameplay screen with 4 number tiles, expression bar, and keypad. */
 export function Challenge24Screen({
@@ -79,6 +139,14 @@ export function Challenge24Screen({
 
   const serverExpression = buildServerExpression(builder.tokens);
   const displayExpression = buildDisplayExpression(builder.tokens);
+  const pendingDisplay = builder.pending ? `${builder.pending}…` : '';
+  const expressionText = pendingDisplay
+    ? displayExpression
+      ? displayExpression.endsWith('(')
+        ? `${displayExpression}${pendingDisplay}`
+        : `${displayExpression} ${pendingDisplay}`
+      : pendingDisplay
+    : displayExpression;
   const canSubmit = builder.tokens.length > 0 && !submitting;
 
   const triggerSubmit = async () => {
@@ -103,7 +171,8 @@ export function Challenge24Screen({
       }
       const target = e.target;
       if (
-        (target instanceof Element && target.closest('[aria-label="Room chat"]')) ||
+        (target instanceof Element &&
+          target.closest('[aria-label="Room chat"], [role="dialog"], [role="menu"]')) ||
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement
@@ -122,9 +191,24 @@ export function Challenge24Screen({
         dispatch({ type: 'clear' });
         return;
       }
-      if (e.key === 'Enter' && !(target instanceof HTMLButtonElement)) {
+      if (e.key === 'Enter') {
+        if (target instanceof Element && target.closest('button, a, summary')) {
+          return;
+        }
         e.preventDefault();
         void triggerSubmit();
+        return;
+      }
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        setErrorReason(null);
+        dispatch({ type: 'typeDigit', digit: e.key });
+        return;
+      }
+      if (e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        setErrorReason(null);
+        dispatch({ type: 'tapOperator', op: '*' });
         return;
       }
       if (
@@ -148,9 +232,9 @@ export function Challenge24Screen({
   const roundNumber = Math.min(view.round + 1, view.rounds);
 
   return (
-    <div className="flex flex-col gap-3.5 sm:gap-4 pg-animate-fade-in">
+    <div className="flex flex-col gap-3.5 sm:gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-5 lg:gap-y-4 pg-animate-fade-in">
       {/* Header & Round */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 lg:col-span-2">
         <div className="flex items-center gap-2">
           <Badge variant="primary">Challenge 24</Badge>
           <span className="text-xs font-medium tracking-wider text-(--pg-text-muted)">
@@ -172,16 +256,18 @@ export function Challenge24Screen({
         </div>
       </div>
 
-      <Pool points={view.pool} />
+      <div className="lg:col-start-2 lg:row-start-2">
+        <Pool points={view.pool} className="lg:w-full" />
+      </div>
 
       {/* Scoreboard */}
       <div
-        className="flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-2 lg:col-start-2 lg:row-start-3 lg:flex-col lg:flex-nowrap lg:items-stretch"
         aria-label="Scoreboard"
         data-testid="scoreboard"
       >
         {room.players.map((p) => (
-          <div key={p.id} className="relative flex flex-1 min-w-[140px]">
+          <div key={p.id} className="relative flex flex-1 min-w-[140px] lg:flex-none lg:min-w-0">
             <ChatBubble playerId={p.id} />
             <PlayerChip
               name={p.name}
@@ -191,19 +277,25 @@ export function Challenge24Screen({
               isSelf={p.id === playerId}
               score={view.wins[p.id] ?? 0}
               scoreBump={bumpedPlayerId === p.id}
-              className="flex-1 min-w-[140px]"
+              className="flex-1 min-w-[140px] lg:min-w-0"
             />
           </div>
         ))}
       </div>
 
       {/* Main Board */}
-      <Panel variant="elevated" className="flex flex-col gap-4 p-3.5 sm:p-5">
-        <div className="flex items-center justify-between">
-          <h1 className="font-display text-lg sm:text-xl font-bold text-(--pg-text)">
-            Make <span className="text-(--pg-accent-text)">24</span>
-          </h1>
-          <span className="text-xs text-(--pg-text-muted)">Use each number once</span>
+      <Panel
+        variant="elevated"
+        className="flex flex-col gap-4 p-3.5 sm:p-5 lg:col-start-1 lg:row-start-2 lg:row-span-2"
+      >
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <h1 className="font-display text-lg sm:text-xl font-bold text-(--pg-text)">
+              Make <span className="text-(--pg-accent-text)">24</span>
+            </h1>
+            <span className="text-xs text-(--pg-text-muted)">Use each number once</span>
+          </div>
+          <LastRoundResult view={view} players={room.players} playerId={playerId} reserveSpace />
         </div>
 
         {/* 4 Number Tiles */}
@@ -212,6 +304,7 @@ export function Challenge24Screen({
           className="grid grid-cols-4 gap-2 sm:gap-3.5"
           role="group"
           aria-label="Hand numbers"
+          onMouseDown={spectating ? undefined : blurOnMouseDown}
         >
           {view.hand.map((num, idx) => {
             const used = isTileUsed(builder, idx);
@@ -230,6 +323,7 @@ export function Challenge24Screen({
                 data-testid={`number-tile-${idx}`}
                 data-tile-value={num}
                 aria-label={`Number ${num}${used ? ', used' : ''}`}
+                aria-keyshortcuts={num < 10 ? String(num) : undefined}
                 style={{ animationDelay: `${idx * 45}ms` }}
                 className="pg-animate-pop-in"
                 onClick={() => {
@@ -254,16 +348,16 @@ export function Challenge24Screen({
                   'bg-(--pg-bg)/90 font-display text-2xl sm:text-3xl font-semibold tracking-wide break-all',
                   errorReason
                     ? 'border-(--pg-danger) text-(--pg-text) pg-animate-shake'
-                    : builder.tokens.length > 0
+                    : expressionText
                       ? 'border-(--pg-primary)/55 text-(--pg-text)'
                       : 'border-(--pg-overlay)/12 text-(--pg-text-muted)',
                 ].join(' ')}
               >
-                {displayExpression ? (
-                  <span>{displayExpression}</span>
+                {expressionText ? (
+                  <span>{expressionText}</span>
                 ) : (
-                  <span className="font-sans text-sm font-normal text-(--pg-text-muted)">
-                    Tap numbers and operators to make 24
+                  <span className="break-normal font-sans text-sm font-normal text-(--pg-text-muted)">
+                    Tap or type numbers and operators to make 24
                   </span>
                 )}
               </div>
@@ -280,13 +374,19 @@ export function Challenge24Screen({
             </div>
 
             {/* Keypad */}
-            <div className="flex flex-col gap-2.5" role="group" aria-label="Expression keypad">
+            <div
+              className="flex flex-col gap-2.5"
+              role="group"
+              aria-label="Expression keypad"
+              onMouseDown={blurOnMouseDown}
+            >
               <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
-                {OPERATORS.map(({ op, label, ariaLabel }) => (
+                {OPERATORS.map(({ op, label, ariaLabel, shortcuts }) => (
                   <button
                     key={op}
                     type="button"
                     aria-label={ariaLabel}
+                    aria-keyshortcuts={shortcuts}
                     onClick={() => {
                       setErrorReason(null);
                       dispatch({ type: 'tapOperator', op });
@@ -302,7 +402,8 @@ export function Challenge24Screen({
                 <Button
                   variant="secondary"
                   size="md"
-                  disabled={builder.tokens.length === 0}
+                  aria-keyshortcuts="Backspace"
+                  disabled={builder.tokens.length === 0 && !builder.pending}
                   onClick={() => {
                     setErrorReason(null);
                     dispatch({ type: 'backspace' });
@@ -315,7 +416,8 @@ export function Challenge24Screen({
                 <Button
                   variant="ghost"
                   size="md"
-                  disabled={builder.tokens.length === 0}
+                  aria-keyshortcuts="Escape"
+                  disabled={builder.tokens.length === 0 && !builder.pending}
                   onClick={() => {
                     setErrorReason(null);
                     dispatch({ type: 'clear' });
@@ -328,6 +430,7 @@ export function Challenge24Screen({
                 <Button
                   variant="primary"
                   size="lg"
+                  aria-keyshortcuts="Enter"
                   loading={submitting}
                   disabled={!canSubmit}
                   onClick={() => void triggerSubmit()}
@@ -337,6 +440,11 @@ export function Challenge24Screen({
                 </Button>
               </div>
             </div>
+
+            <p className="hidden lg:block text-center text-xs text-(--pg-text-muted)">
+              Keys: digits · + − × (x or *) ÷ (/) · ( ) · Backspace = undo · Esc = clear · Enter =
+              submit
+            </p>
           </>
         )}
       </Panel>

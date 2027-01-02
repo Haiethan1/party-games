@@ -45,4 +45,19 @@ describe('Challenge 24 announcements', () => {
       announceChallenge24(before, { ...before, wins: { p1: 1 }, over: true }, names, null),
     ).toBe('Alex won the hand.');
   });
+  it('includes the accepted expression when lastRound has a winner', () => {
+    const next = {
+      ...before,
+      wins: { p1: 1 },
+      round: 1,
+      hand: [2, 3, 4, 5],
+      lastRound: { winner: 'p1', expression: '6 * 4 / (2 - 1)' },
+    };
+    expect(announceChallenge24(before, next, names, 'p1')).toBe(
+      'You won the hand with 6 × 4 ÷ (2 − 1). Round 2 of 2. Numbers: 2, 3, 4, 5.',
+    );
+    expect(announceChallenge24(before, next, names, null)).toBe(
+      'Alex won the hand with 6 × 4 ÷ (2 − 1). Round 2 of 2. Numbers: 2, 3, 4, 5.',
+    );
+  });
 });

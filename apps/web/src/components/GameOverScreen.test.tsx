@@ -108,3 +108,31 @@ describe('GameOverScreen while spectating', () => {
     expect(screen.queryByRole('button', { name: 'Play again' })).not.toBeInTheDocument();
   });
 });
+
+describe('GameOverScreen final round result', () => {
+  it('shows the final round solver and accepted expression when lastRound is present', () => {
+    render(
+      <GameOverScreen
+        room={makeRoom()}
+        playerId="p2"
+        view={{ ...VIEW, lastRound: { winner: 'p1', expression: '8 * (6 - 3)' } }}
+        onBackToHub={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('last-round-result')).toHaveTextContent(
+      'Alice solved round 10: 8 × (6 − 3)',
+    );
+  });
+
+  it('shows Nobody solved round N when the final round timed out', () => {
+    render(
+      <GameOverScreen
+        room={makeRoom()}
+        playerId="p1"
+        view={{ ...VIEW, lastRound: { winner: null, expression: null } }}
+        onBackToHub={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('last-round-result')).toHaveTextContent('Nobody solved round 10');
+  });
+});

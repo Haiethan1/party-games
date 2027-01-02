@@ -40,6 +40,7 @@ const challenge24: Challenge24View = {
   hand: [6, 4, 1, 1],
   wins: { p1: 1, p2: 1, p3: 0, p4: 0 },
   pool: 4,
+  lastRound: { winner: 'p2', expression: '6 * (8 / 2)' },
   over: false,
 };
 
