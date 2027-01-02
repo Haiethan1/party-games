@@ -256,10 +256,12 @@ export function ThirteenScreen({
     [view, playerId, selectedIds],
   );
   const passEval = useMemo(() => evaluatePass(view, playerId), [view, playerId]);
-  const hints = useMemo(
-    () => (hintsEnabled && !spectating ? evaluateHints(view, playerId) : null),
-    [hintsEnabled, spectating, view, playerId],
+  const passHints = useMemo(
+    () => (!spectating ? evaluateHints(view, playerId) : null),
+    [spectating, view, playerId],
   );
+  const hints = hintsEnabled ? passHints : null;
+  const recommendPass = Boolean(passHints?.recommendPass);
 
   const lastPlayCards = useMemo(
     () => (view.lastPlay ? toPlayingCards(view.lastPlay.cards) : []),
@@ -599,6 +601,7 @@ export function ThirteenScreen({
                   setHandCards(cards);
                 }}
                 hints={hints}
+                recommendPass={recommendPass}
                 setNotice={setNotice}
                 submitting={submitting}
                 handlePass={handlePass}

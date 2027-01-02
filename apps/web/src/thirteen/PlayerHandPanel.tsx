@@ -43,6 +43,7 @@ export function PlayerHandPanel({
   handCards,
   onHandOrderChange,
   hints,
+  recommendPass,
   setNotice,
   submitting,
   handlePass,
@@ -70,6 +71,7 @@ export function PlayerHandPanel({
   handCards: PlayingCard[];
   onHandOrderChange: (cards: PlayingCard[], move: HandMove) => void;
   hints: { disabledIds: string[]; recommendPass: boolean } | null;
+  recommendPass: boolean;
   setNotice: Dispatch<SetStateAction<string | null>>;
   submitting: boolean;
   handlePass: () => void;
@@ -81,13 +83,7 @@ export function PlayerHandPanel({
   handleStageSelected: (when: 'follow' | 'lead') => void;
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const hint = beginnerHint(
-    view,
-    playerId,
-    selectedIds,
-    hintsEnabled,
-    Boolean(hints?.recommendPass),
-  );
+  const hint = beginnerHint(view, playerId, selectedIds, hintsEnabled, recommendPass);
   const basePrompt =
     isMyTurn && selfPassed
       ? 'Your turn — play only 4 consecutive pairs (top breaker), or pass'
@@ -102,7 +98,7 @@ export function PlayerHandPanel({
               : 'Wait for your turn';
   const prompt = selfInactive
     ? ''
-    : hints?.recommendPass
+    : recommendPass
       ? (hint ?? 'Nothing in your hand can play, so pass')
       : isMyTurn && selectedIds.length > 0 && !playEval.canPlay
         ? playEval.disabledReason
@@ -194,17 +190,17 @@ export function PlayerHandPanel({
             <Button
               variant="ghost"
               size="md"
-              disabled={(hints?.recommendPass ? false : !passEval.canPass) || submitting}
-              loading={Boolean(hints?.recommendPass && submitting)}
+              disabled={(recommendPass ? false : !passEval.canPass) || submitting}
+              loading={recommendPass && submitting}
               onClick={handlePass}
               className={[
                 'min-w-0 bg-transparent! shadow-none! font-medium! leading-tight text-(--pg-text)! hover:bg-(--pg-overlay)/10! max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs',
-                hints?.recommendPass
+                recommendPass
                   ? 'border-[3px]! border-solid! border-(--pg-accent)! py-1! text-sm! leading-[1.1]! max-sm:px-1! max-sm:text-xs!'
                   : 'border-2! border-dashed! border-(--pg-overlay)/55!',
               ].join(' ')}
             >
-              {hints?.recommendPass && submitting ? null : (
+              {recommendPass && submitting ? null : (
                 <svg
                   width="16"
                   height="16"
@@ -215,23 +211,23 @@ export function PlayerHandPanel({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   aria-hidden="true"
-                  className={hints?.recommendPass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
+                  className={recommendPass ? 'shrink-0 max-sm:hidden' : 'shrink-0'}
                 >
                   <path d="M3 3l5 5-5 5" />
                   <path d="M12 3v10" />
                 </svg>
               )}
-              {hints?.recommendPass ? 'Pass — no legal play' : 'Pass'}
+              {recommendPass ? 'Pass — no legal play' : 'Pass'}
             </Button>
             <Button
               variant="primary"
               size="md"
-              disabled={Boolean(hints?.recommendPass) || !playEval.canPlay || submitting}
-              loading={Boolean(!hints?.recommendPass && submitting)}
+              disabled={recommendPass || !playEval.canPlay || submitting}
+              loading={!recommendPass && submitting}
               onClick={handlePlay}
               className="col-span-2 min-w-0 border-2! border-solid! border-(--pg-overlay)/20! font-bold! leading-tight max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
             >
-              {!hints?.recommendPass && submitting ? null : (
+              {!recommendPass && submitting ? null : (
                 <svg
                   width="16"
                   height="16"

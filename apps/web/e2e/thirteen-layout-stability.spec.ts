@@ -101,6 +101,7 @@ type ScreenState = (typeof SCREEN_STATES)[number] & {
   knockedOut?: boolean;
   finished?: boolean;
   passed?: string[];
+  hand?: string[];
   pile?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
   earlierPlays?: NonNullable<(typeof SCREEN_STATES)[number]['lastPlay']>[];
   playerNames?: Record<string, string>;
@@ -198,7 +199,21 @@ async function renderThirteenState(
         players: ['p1', 'p2', 'p3', 'p4'],
         hand: s.finished
           ? []
-          : ['3S', '4C', '5D', '6H', '7S', '8C', '9D', '10H', 'JS', 'QC', 'KD', 'AH', '2S'],
+          : (s.hand ?? [
+              '3S',
+              '4C',
+              '5D',
+              '6H',
+              '7S',
+              '8C',
+              '9D',
+              '10H',
+              'JS',
+              'QC',
+              'KD',
+              'AH',
+              '2S',
+            ]),
         // The opening deal is 13 each, the tallest the side seats get.
         handCounts: s.isFirstPlayOfGame
           ? { p1: 13, p2: 13, p3: 13, p4: 13 }
@@ -287,8 +302,8 @@ async function renderThirteenState(
       const tableEl = document.querySelector<HTMLElement>('[data-testid="card-table"]');
       const handEl = document.querySelector<HTMLElement>('[data-testid="card-hand"]');
       const trayEl = document.querySelector<HTMLElement>('[data-testid="staging-tray"]');
-      const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-        (b) => b.textContent?.trim() === 'Pass',
+      const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        /^Pass( — no legal play)?$/.test(b.textContent?.trim() ?? ''),
       );
       const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
         /^Play/.test(b.textContent?.trim() ?? ''),
@@ -329,8 +344,8 @@ async function measureLayout(page: Page, label: string): Promise<LayoutSnapshot>
     const tableEl = document.querySelector<HTMLElement>('[data-testid="card-table"]');
     const handEl = document.querySelector<HTMLElement>('[data-testid="card-hand"]');
     const trayEl = document.querySelector<HTMLElement>('[data-testid="staging-tray"]');
-    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.trim() === 'Pass',
+    const passBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      /^Pass( — no legal play)?$/.test(b.textContent?.trim() ?? ''),
     );
     const playBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       /^Play/.test(b.textContent?.trim() ?? ''),
@@ -410,42 +425,63 @@ test('passed hand header remains stable and fits when all cards are selected', a
   expect((await clear.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+const PASSED_PROMPT_CASES = [
+  {
+    name: 'with a legal top breaker',
+    // A 2 on the pile lets the passed player's top breaker play.
+    play: { player: 'p2', cards: ['2H'], comboKind: 'single' as const, length: 1 },
+    hand: ['3S', '3C', '4S', '4C', '5S', '5C', '6S', '6C', 'JS', 'QC', 'KD', 'AH', '2S'],
+    prompt: 'Your turn — play only 4 consecutive pairs (top breaker), or pass',
+    passNoLegalPlay: false,
+  },
+  {
+    name: 'with no legal breaker',
+    play: { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 },
+    hand: undefined,
+    prompt: 'Nothing in your hand can play, so pass',
+    passNoLegalPlay: true,
+  },
+];
+
 for (const width of [320, 390]) {
-  test(`shows the passed-player prompt without shifting controls at ${width}px`, async ({
-    browser,
-  }) => {
-    const context = await browser.newContext({
-      viewport: { width, height: 844 },
-      reducedMotion: 'reduce',
+  for (const testCase of PASSED_PROMPT_CASES) {
+    test(`shows the passed-player prompt ${testCase.name} without shifting controls at ${width}px`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        viewport: { width, height: 844 },
+        reducedMotion: 'reduce',
+      });
+      const page = await context.newPage();
+      try {
+        const state: ScreenState = {
+          ...SCREEN_STATES[2]!,
+          currentTurn: 'p1',
+          ...(testCase.hand ? { hand: testCase.hand } : {}),
+          playerNames: { p2: 'AlexandertheVeryLongPlay' },
+          lastPlay: testCase.play,
+          pile: [testCase.play],
+        };
+        const before = await renderThirteenState(page, state, true);
+        const after = await renderThirteenState(page, { ...state, passed: ['p1'] }, false);
+        await expect(page.getByTestId('pre-move-notice')).toBeEmpty();
+        const reason = page.getByTestId('play-disabled-reason');
+        await expect(reason).toHaveText(testCase.prompt);
+        if (testCase.passNoLegalPlay) {
+          await expect(page.getByRole('button', { name: 'Pass — no legal play' })).toBeVisible();
+        }
+        const dimensions = await reason.evaluate((el) => ({
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        }));
+        expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
+        for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)
+          expect(after[key]).toBe(before[key]);
+      } finally {
+        await context.close();
+      }
     });
-    const page = await context.newPage();
-    try {
-      const play = { player: 'p2', cards: ['4S'], comboKind: 'single' as const, length: 1 };
-      const state = {
-        ...SCREEN_STATES[2]!,
-        currentTurn: 'p1',
-        playerNames: { p2: 'AlexandertheVeryLongPlay' },
-        lastPlay: play,
-        pile: [play],
-      };
-      const before = await renderThirteenState(page, state, true);
-      const after = await renderThirteenState(page, { ...state, passed: ['p1'] }, false);
-      await expect(page.getByTestId('pre-move-notice')).toBeEmpty();
-      const reason = page.getByTestId('play-disabled-reason');
-      await expect(reason).toHaveText(
-        'Your turn — play only 4 consecutive pairs (top breaker), or pass',
-      );
-      const dimensions = await reason.evaluate((el) => ({
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-      }));
-      expect(dimensions.scrollHeight).toBeLessThanOrEqual(dimensions.clientHeight);
-      for (const key of ['handTop', 'handBottom', 'passTop', 'playTop'] as const)
-        expect(after[key]).toBe(before[key]);
-    } finally {
-      await context.close();
-    }
-  });
+  }
 }
 
 for (const viewport of [
