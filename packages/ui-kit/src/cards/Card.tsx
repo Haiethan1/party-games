@@ -49,17 +49,19 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
   return (
     <span className={`relative flex h-full w-full flex-col justify-between ${colorClass}`}>
       {/* Top-left corner index identifies each card in the hand's rows. */}
-      <span className="flex w-[18px] flex-col items-center leading-none">
-        <span className={`font-sans font-bold tracking-tight tabular-nums ${spec.rank}`}>
+      <span className="pg-card-corner flex w-[18px] flex-col items-center leading-none">
+        <span
+          className={`pg-card-rank font-sans font-bold tracking-tight tabular-nums ${spec.rank}`}
+        >
           {card.rank}
         </span>
-        <SuitIcon suit={card.suit} size={spec.pipCorner} className="mt-0.5 shrink-0" />
+        <SuitIcon suit={card.suit} size={spec.pipCorner} className="pg-card-pip mt-0.5 shrink-0" />
       </span>
 
       {/* Center suit pip */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-90"
+        className="pg-card-center-pip pointer-events-none absolute inset-0 flex items-center justify-center opacity-90"
       >
         <SuitIcon suit={card.suit} size={spec.pipCenter} />
       </span>
@@ -68,7 +70,7 @@ function CardFace({ card, size }: { card: PlayingCard; size: CardSize }) {
       {size !== 'sm' ? (
         <span
           aria-hidden="true"
-          className="ml-auto flex w-[18px] rotate-180 flex-col items-center leading-none"
+          className="pg-card-mirror-corner ml-auto flex w-[18px] rotate-180 flex-col items-center leading-none"
         >
           <span
             data-mirror-rank={card.rank}
@@ -200,7 +202,7 @@ export const Card = forwardRef<HTMLButtonElement, CardProps>(function Card(
       {selected ? (
         <span
           aria-hidden="true"
-          className="absolute right-1 top-1 rounded-full bg-(--pg-card-ink) text-(--pg-card-face)"
+          className="pg-card-check absolute right-1 top-1 rounded-full bg-(--pg-card-ink) text-(--pg-card-face)"
         >
           <CheckIcon size={14} />
         </span>

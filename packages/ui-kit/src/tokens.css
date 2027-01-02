@@ -557,21 +557,45 @@
 .pg-opponent-shuffle {
   animation: pg-opponent-shuffle 350ms ease-in-out;
 }
-@media (prefers-reduced-motion: reduce) {
-  .pg-opponent-move,
-  .pg-opponent-shuffle {
-    animation: none;
-  }
-  .pg-opponent-shuffle {
-    outline: 2px solid #ffcf4a;
-    outline-offset: 1px;
-  }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
+html[data-reduce-motion='true'] .pg-opponent-move,
+html[data-reduce-motion='true'] .pg-opponent-shuffle {
+  animation: none;
+}
+html[data-reduce-motion='true'] .pg-opponent-shuffle {
+  outline: 2px solid #ffcf4a;
+  outline-offset: 1px;
+}
+html[data-reduce-motion='true'],
+html[data-reduce-motion='true'] *,
+html[data-reduce-motion='true'] *::before,
+html[data-reduce-motion='true'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Readable cards: enlarge rank and corner pip without changing card box dimensions. */
+html[data-readable-cards='true'] .pg-card-corner {
+  width: max-content;
+  min-width: 18px;
+}
+html[data-readable-cards='true'] .pg-card-rank {
+  font-size: 1.2rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+html[data-readable-cards='true'] .pg-card-pip {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+html[data-readable-cards='true'] .pg-card-center-pip,
+html[data-readable-cards='true'] .pg-card-mirror-corner {
+  display: none;
+}
+html[data-readable-cards='true'] .pg-card-check {
+  /* The mirrored corner is hidden, so the bottom is free and a wide "10" keeps the top. */
+  top: auto;
+  right: 2px;
+  bottom: 2px;
 }

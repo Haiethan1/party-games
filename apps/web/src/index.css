@@ -4,6 +4,9 @@
 @source '../../../packages/ui-kit/src';
 @import '@party-games/ui-kit/tokens.css';
 
+@custom-variant motion-reduce (&:where(html[data-reduce-motion='true'], html[data-reduce-motion='true'] *));
+@custom-variant motion-safe (&:where(html:not([data-reduce-motion='true']), html:not([data-reduce-motion='true']) *));
+
 html,
 body {
   min-height: 100%;
@@ -133,11 +136,9 @@ html[data-theme='warm-dark'] {
     transform: scale(2);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .pg-effects-overlay {
-    display: none;
-  }
-  .pg-animate-play-to-center {
-    animation-delay: 0ms !important;
-  }
+html[data-reduce-motion='true'] .pg-effects-overlay {
+  display: none;
+}
+html[data-reduce-motion='true'] .pg-animate-play-to-center {
+  animation-delay: 0ms !important;
 }
