@@ -1476,7 +1476,7 @@ export class RoomManager {
       seed,
       state,
       version: moves.length,
-      gameNumber: seed === null ? 0 : 1,
+      gameNumber: this.now(),
       lastActiveAt: this.now(),
     });
     for (const p of setup.players) {

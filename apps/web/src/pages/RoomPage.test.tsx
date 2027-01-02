@@ -1214,5 +1214,21 @@ describe('RoomPage nudge handling', () => {
       mockSocket.trigger('nudge', { playerId: 'p4', version: 3, gameNumber: 1 });
     });
     expect(screen.queryByText("Dan nudged you — it's your turn")).not.toBeInTheDocument();
+
+    // Advancing game:view version dismisses the active nudge toast.
+    act(() => {
+      mockSocket.trigger('game:view', { version: 4, view: makeView('p2') });
+    });
+    expect(screen.queryByText("Bob nudged you — it's your turn")).not.toBeInTheDocument();
+
+    // Returning to lobby (clearing game view) also dismisses a nudge toast.
+    act(() => {
+      mockSocket.trigger('nudge', { playerId: 'p2', version: 4, gameNumber: 2 });
+    });
+    expect(screen.getByText("Bob nudged you — it's your turn")).toBeVisible();
+    act(() => {
+      mockSocket.trigger('room:state', { ...room, started: false });
+    });
+    expect(screen.queryByText("Bob nudged you — it's your turn")).not.toBeInTheDocument();
   });
 });

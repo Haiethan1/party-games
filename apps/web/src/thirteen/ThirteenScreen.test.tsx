@@ -2374,6 +2374,60 @@ describe('ThirteenScreen top-down table and opponent hands', () => {
         expect(btn).toHaveAttribute('aria-label', 'Nudge Cara');
       });
     });
+
+    it('keeps nudge cooldown across unmount and remount for the same room and seat', async () => {
+      vi.useFakeTimers();
+      try {
+        const onNudge = vi.fn().mockResolvedValue({ ok: true });
+        const { unmount } = render(
+          <ThirteenScreen
+            room={ROOM}
+            playerId="p1"
+            version={7}
+            onAction={vi.fn()}
+            onNudge={onNudge}
+            view={makeView({ currentTurn: 'p3' })}
+          />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Nudge Cara' }));
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(screen.getByRole('button', { name: 'Nudged Cara' })).toBeDisabled();
+
+        unmount();
+        act(() => {
+          vi.advanceTimersByTime(10_000);
+        });
+
+        const remounted = render(
+          <ThirteenScreen
+            room={ROOM}
+            playerId="p1"
+            version={7}
+            onAction={vi.fn()}
+            onNudge={onNudge}
+            view={makeView({ currentTurn: 'p3' })}
+          />,
+        );
+        const btn = screen.getByRole('button', { name: 'Nudged Cara' });
+        expect(btn).toBeDisabled();
+
+        act(() => {
+          vi.advanceTimersByTime(19_999);
+        });
+        expect(btn).toBeDisabled();
+
+        act(() => {
+          vi.advanceTimersByTime(1);
+        });
+        expect(btn).toBeEnabled();
+        expect(btn).toHaveTextContent('Nudge');
+        remounted.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
 

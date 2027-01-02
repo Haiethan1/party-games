@@ -2254,4 +2254,54 @@ describe('nudge', () => {
       expect.objectContaining({ code: 'invalid' }),
     );
   });
+
+  it('rejects a nudge carrying a pre-restart gameNumber after restoring a started or unstarted room', () => {
+    const preRestart = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 1_000, randomBytes: makeCounterRandomBytes(1) },
+    );
+    const p1 = preRestart.createRoom('turns', 'Alice');
+    const p2 = preRestart.join(p1.code, 'Bob');
+    preRestart.start(p1.code, p1.playerId);
+    const preRestartGame = preRestart.lobbyInfo(p1.code).gameNumber;
+    expect(preRestartGame).toBe(1);
+    const startedSetup = preRestart.gameSetup(p1.code);
+
+    const restored = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 10_000, randomBytes: makeCounterRandomBytes(2) },
+    );
+    restored.restore({ setup: startedSetup, moves: [] });
+    restored.reconnect(p1.seatToken);
+    restored.reconnect(p2.seatToken);
+    expect(restored.lobbyInfo(p1.code).gameNumber).not.toBe(preRestartGame);
+    expect(() => restored.nudge(p1.code, p2.playerId, 0, preRestartGame)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
+    );
+    expect(restored.nudge(p1.code, p2.playerId, 0, restored.lobbyInfo(p1.code).gameNumber)).toEqual(
+      {
+        targetId: p1.playerId,
+        version: 0,
+        gameNumber: restored.lobbyInfo(p1.code).gameNumber,
+      },
+    );
+
+    // Unstarted restored room also starts beyond pre-restart game numbers.
+    const unstarted = new RoomManager(
+      { turns: makeTurnPlugin() },
+      { now: () => 1_000, randomBytes: makeCounterRandomBytes(3) },
+    );
+    const u1 = unstarted.createRoom('turns', 'Alice');
+    const u2 = unstarted.join(u1.code, 'Bob');
+    const unstartedSnapshot = unstarted.lobbySnapshot(u1.code)!;
+
+    restored.restore({ setup: unstartedSnapshot, moves: [] });
+    restored.reconnect(u1.seatToken);
+    restored.reconnect(u2.seatToken);
+    restored.start(u1.code, u1.playerId);
+    expect(restored.lobbyInfo(u1.code).gameNumber).toBeGreaterThan(preRestartGame);
+    expect(() => restored.nudge(u1.code, u2.playerId, 0, preRestartGame)).toThrow(
+      expect.objectContaining({ code: 'stale' }),
+    );
+  });
 });

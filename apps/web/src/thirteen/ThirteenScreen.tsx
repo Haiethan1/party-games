@@ -41,6 +41,17 @@ import {
 
 // Mirrors NUDGE_SENDER_COOLDOWN_MS in packages/platform/src/rooms.ts; web cannot import server code.
 const NUDGE_SENDER_COOLDOWN_MS = 30_000;
+const nudgeCooldowns = new Map<string, { deadline: number; version: number }>();
+
+function getActiveNudgeCooldown(key: string) {
+  const entry = nudgeCooldowns.get(key);
+  if (!entry) return null;
+  if (entry.deadline <= Date.now()) {
+    nudgeCooldowns.delete(key);
+    return null;
+  }
+  return entry;
+}
 
 export interface ThirteenScreenProps {
   handMotions?: Record<string, HandMotion & { seq: number }>;
@@ -135,8 +146,10 @@ export function ThirteenScreen({
   const autoSubmitting = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [nudgePending, setNudgePending] = useState(false);
-  const [nudgedAt, setNudgedAt] = useState<number | null>(null);
-  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nudgeKey = `${room.code}:${playerId}`;
+  const [nudgeCooldown, setNudgeCooldown] = useState<{ deadline: number; version: number } | null>(
+    () => getActiveNudgeCooldown(nudgeKey),
+  );
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
 
@@ -219,12 +232,24 @@ export function ThirteenScreen({
     setErrorReason(null);
   }, [version]);
 
-  useEffect(
-    () => () => {
-      if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    setNudgeCooldown(getActiveNudgeCooldown(nudgeKey));
+  }, [nudgeKey]);
+
+  useEffect(() => {
+    if (!nudgeCooldown) return;
+    const remaining = nudgeCooldown.deadline - Date.now();
+    if (remaining <= 0) {
+      nudgeCooldowns.delete(nudgeKey);
+      setNudgeCooldown(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      nudgeCooldowns.delete(nudgeKey);
+      setNudgeCooldown(null);
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [nudgeCooldown, nudgeKey]);
 
   const playerMap = useMemo(
     () => new Map(room.players.map((player) => [player.id, player])),
@@ -320,21 +345,19 @@ export function ThirteenScreen({
     !currentTurnPlayer.isBot &&
     currentTurnPlayer.connected,
   );
-  const nudged = nudgedAt === version;
-  const nudgeDisabled = nudgePending || nudgedAt !== null;
+  const nudged = nudgeCooldown?.version === version;
+  const nudgeDisabled = nudgePending || nudgeCooldown !== null;
   const handleNudge = () => {
     if (!onNudge || !canNudge || nudgeDisabled) return;
     const sentVersion = version;
+    const key = nudgeKey;
     setNudgePending(true);
     void onNudge(sentVersion)
       .then((res) => {
         if (res.ok) {
-          setNudgedAt(sentVersion);
-          if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
-          nudgeTimer.current = setTimeout(() => {
-            nudgeTimer.current = null;
-            setNudgedAt(null);
-          }, NUDGE_SENDER_COOLDOWN_MS);
+          const entry = { deadline: Date.now() + NUDGE_SENDER_COOLDOWN_MS, version: sentVersion };
+          nudgeCooldowns.set(key, entry);
+          setNudgeCooldown(entry);
         }
       })
       .finally(() => {

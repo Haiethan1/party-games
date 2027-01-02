@@ -1342,7 +1342,9 @@ export async function createServer(opts: CreateServerOptions = {}): Promise<Serv
         sendAck(ack, { ok: true, version: res.version });
       } catch (err) {
         const errorAck = toErrorAck(err);
-        logger.warn('room.error', { event: 'game:nudge', reason: errorAck.error.code });
+        if (errorAck.error.code !== 'rate-limited') {
+          logger.warn('room.error', { event: 'game:nudge', reason: errorAck.error.code });
+        }
         sendAck(ack, errorAck);
       }
     });

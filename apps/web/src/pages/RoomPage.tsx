@@ -133,10 +133,18 @@ export function RoomPage() {
     setRoomState(next);
   }, []);
 
-  const updateGameView = useCallback((next: GameViewPayload | null) => {
-    gameViewRef.current = next;
-    setGameView(next);
-  }, []);
+  const updateGameView = useCallback(
+    (next: GameViewPayload | null) => {
+      const prevVersion = gameViewRef.current?.version;
+      if (lastNudgeToastRef.current && (next === null || next.version !== prevVersion)) {
+        dismissToast(lastNudgeToastRef.current);
+        lastNudgeToastRef.current = null;
+      }
+      gameViewRef.current = next;
+      setGameView(next);
+    },
+    [dismissToast],
+  );
 
   const playerIdRef = useRef<string | null>(null);
   playerIdRef.current = playerId;
@@ -161,6 +169,7 @@ export function RoomPage() {
   const reconnectRetryTimerRef = useRef<number | null>(null);
   const reconnectSeqRef = useRef(0);
   const lastWinnerToastRef = useRef<string | null>(null);
+  const lastNudgeToastRef = useRef<string | null>(null);
 
   const clearConnectTimer = useCallback(() => {
     if (connectTimerRef.current !== null) {
@@ -529,7 +538,8 @@ export function RoomPage() {
       if (roomStateRef.current?.gameNumber !== payload.gameNumber) return;
       const sender = roomStateRef.current?.players.find((p) => p.id === payload.playerId);
       const name = sender?.name ?? payload.playerId;
-      pushToast({
+      if (lastNudgeToastRef.current) dismissToast(lastNudgeToastRef.current);
+      lastNudgeToastRef.current = pushToast({
         title: `${name} nudged you — it's your turn`,
         variant: 'info',
         durationMs: 8000,
