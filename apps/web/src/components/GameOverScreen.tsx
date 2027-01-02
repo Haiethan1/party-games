@@ -12,6 +12,7 @@ export interface GameOverScreenProps {
   onPlayAgain?: (() => void) | undefined;
   playingAgain?: boolean | undefined;
   playAgainError?: string | null | undefined;
+  seatConfirmed?: boolean | undefined;
   onBackToHub: () => void;
 }
 
@@ -24,6 +25,7 @@ export function GameOverScreen({
   onPlayAgain,
   playingAgain,
   playAgainError,
+  seatConfirmed,
   onBackToHub,
 }: GameOverScreenProps) {
   const standings = [...room.players]
@@ -130,6 +132,7 @@ export function GameOverScreen({
             onPlayAgain={onPlayAgain}
             playingAgain={playingAgain}
             playAgainError={playAgainError}
+            seatConfirmed={seatConfirmed}
             onBackToHub={onBackToHub}
           />
         </div>

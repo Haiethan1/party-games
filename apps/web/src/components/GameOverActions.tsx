@@ -7,6 +7,7 @@ export interface GameOverActionsProps {
   onPlayAgain?: (() => void) | undefined;
   playingAgain?: boolean | undefined;
   playAgainError?: string | null | undefined;
+  seatConfirmed?: boolean | undefined;
   onBackToHub: () => void;
 }
 
@@ -17,6 +18,7 @@ export function GameOverActions({
   onPlayAgain,
   playingAgain = false,
   playAgainError = null,
+  seatConfirmed = true,
   onBackToHub,
 }: GameOverActionsProps) {
   const hostConnected = room.players.find((p) => p.id === room.host)?.connected ?? false;
@@ -34,7 +36,14 @@ export function GameOverActions({
       ) : null}
 
       {canPlayAgain ? (
-        <Button variant="primary" size="lg" fullWidth loading={playingAgain} onClick={onPlayAgain}>
+        <Button
+          variant="primary"
+          size="lg"
+          fullWidth
+          disabled={!seatConfirmed}
+          loading={playingAgain}
+          onClick={onPlayAgain}
+        >
           Play again
         </Button>
       ) : (

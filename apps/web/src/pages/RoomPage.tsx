@@ -50,6 +50,16 @@ const CONNECT_ERROR_MESSAGE = 'Could not connect to server. Check your connectio
 const MAX_RECONNECT_RETRIES = 3;
 const RECONNECT_RETRY_BASE_MS = 1000;
 
+interface InFlightAction {
+  action: GameAction;
+  expectedVersion: number;
+  baseView: GameView | null;
+  playerId: string | null;
+  status: 'pending' | 'unknown';
+  resolve: (result: { ok: boolean; errorMessage?: string }) => void;
+  settled: boolean;
+}
+
 function SpectatorRoster({ names }: { names?: string[] | undefined }) {
   if (!names?.length) return null;
   return (
@@ -113,6 +123,9 @@ export function RoomPage() {
   const [reconnectError, setReconnectError] = useState<string | null>(null);
   const [reconnectingSeat, setReconnectingSeat] = useState(false);
   const [reconnectRetryCount, setReconnectRetryCount] = useState(0);
+  const [seatConfirmed, setSeatConfirmed] = useState(false);
+  const [hasDisconnected, setHasDisconnected] = useState(false);
+  const [actionUnknown, setActionUnknown] = useState(false);
 
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -143,8 +156,85 @@ export function RoomPage() {
   const resolvingSeatRef = useRef(resolvingSeat);
   resolvingSeatRef.current = resolvingSeat;
 
+  const seatConfirmedRef = useRef(false);
+  const hasDisconnectedRef = useRef(false);
+  const disconnectedFromGameRef = useRef(false);
+  const gameEndedWhileAwayRef = useRef(false);
+  const gameViewRef = useRef<GameViewPayload | null>(null);
+  const inFlightRef = useRef<InFlightAction | null>(null);
+  const seatTokenRef = useRef<string | null>(null);
+
   const prevViewRef = useRef<GameView | null>(null);
   const sawLobbyRef = useRef(false);
+
+  const setConfirmed = useCallback((value: boolean) => {
+    seatConfirmedRef.current = value;
+    setSeatConfirmed(value);
+  }, []);
+
+  const settleInFlight = useCallback((result: { ok: boolean; errorMessage?: string }) => {
+    const current = inFlightRef.current;
+    if (!current || current.settled) return;
+    current.settled = true;
+    inFlightRef.current = null;
+    setActionUnknown(false);
+    current.resolve(result);
+  }, []);
+
+  const reconcileInFlight = useCallback(() => {
+    const current = inFlightRef.current;
+    if (!current || current.settled || current.status !== 'unknown') return;
+    const latest = gameViewRef.current;
+    if (!latest) return;
+    const game = getGameForView(latest.view);
+    const sameGameBase = current.baseView !== null && game.room.isView(current.baseView);
+    const movedOn =
+      sameGameBase &&
+      (Boolean(game.room.tableMovedOn?.(current.baseView, latest.view)) ||
+        latest.version < current.expectedVersion ||
+        (latest.version === current.expectedVersion &&
+          JSON.stringify(latest.view) !== JSON.stringify(current.baseView)));
+    if (latest.version !== current.expectedVersion || movedOn) {
+      const proved =
+        sameGameBase &&
+        !movedOn &&
+        game.room.confirmAction(current.baseView, latest.view, current.action, current.playerId);
+      if (proved) {
+        pushToast({ title: 'Your move went through.', variant: 'success' });
+        settleInFlight({ ok: true });
+      } else {
+        const msg = 'The table has moved on - check it before trying again.';
+        pushToast({ title: msg, variant: 'info' });
+        settleInFlight({ ok: false, errorMessage: msg });
+      }
+      return;
+    }
+    const msg = 'Your move did not go through. You can try again.';
+    pushToast({ title: msg, variant: 'info' });
+    settleInFlight({ ok: false, errorMessage: msg });
+  }, [pushToast, settleInFlight]);
+
+  const leaveLostSeat = useCallback(() => {
+    seatTokenRef.current = null;
+    clearSeat(roomCode);
+    hasDisconnectedRef.current = false;
+    setHasDisconnected(false);
+    setPlayerId(null);
+    setRoomState(null);
+    setGameView(null);
+    gameViewRef.current = null;
+    setJoinError(null);
+    setReconnectError(null);
+    setReconnectRetryCount(0);
+    // Kicked while offline, lost local seat, and swept room all end up here; the wording must fit any.
+    void navigateRef.current('/', {
+      replace: true,
+      state: {
+        notice:
+          'You can no longer return to your seat — the room has closed, or you are no longer in it.',
+      },
+    });
+  }, [roomCode]);
 
   const bumpTimerRef = useRef<number | null>(null);
   const connectTimerRef = useRef<number | null>(null);
@@ -218,37 +308,57 @@ export function RoomPage() {
           setJoinError(null);
           setReconnectError(null);
           setReconnectRetryCount(0);
+          hasDisconnectedRef.current = false;
+          setHasDisconnected(false);
+          setConfirmed(true);
+          if (gameEndedWhileAwayRef.current) {
+            gameEndedWhileAwayRef.current = false;
+            disconnectedFromGameRef.current = false;
+            pushToast({ title: 'The game ended while you were away.', variant: 'info' });
+          } else {
+            disconnectedFromGameRef.current = false;
+          }
         } else if (
           ['rate-limited', 'timeout'].includes(ack.error.code) &&
           retryIndex < MAX_RECONNECT_RETRIES
         ) {
+          setConfirmed(false);
           // Passing trouble: stay a spectator and ask again.
           const message = formatServerError(ack.error);
           if (roomStateRef.current) setReconnectError(message);
           else setJoinError(message);
           retryLater();
         } else {
+          setConfirmed(false);
           setWatching(roomCode, false);
           setSpectating(false);
           setReconnectError(null);
           setReconnectRetryCount(0);
           setRoomState(null);
           setGameView(null);
+          gameViewRef.current = null;
           setNeedsJoinPrompt(true);
           setJoinError(formatServerError(ack.error));
         }
         return;
       }
-      const stored = loadSeat(roomCode);
-      if (!stored) {
+      const seatToken = loadSeat(roomCode)?.seatToken ?? seatTokenRef.current;
+      if (!seatToken) {
+        settleInFlight({ ok: false, errorMessage: 'You are no longer seated in this room.' });
+        if (playerIdRef.current !== null || roomStateRef.current !== null) {
+          setConfirmed(false);
+          leaveLostSeat();
+          return;
+        }
         setResolvingSeat(false);
         setNeedsJoinPrompt(true);
         return;
       }
+      seatTokenRef.current = seatToken;
 
       setReconnectingSeat(true);
       const ack = await emitAck<{ code: string; playerId: string }>(socket, 'room:reconnect', {
-        seatToken: stored.seatToken,
+        seatToken,
       });
 
       if (seq !== reconnectSeqRef.current) {
@@ -260,15 +370,36 @@ export function RoomPage() {
 
       if (ack.ok) {
         if (lastHandMotion.current) socket.emit('hand:motion', lastHandMotion.current);
+        const wasDisconnected = hasDisconnectedRef.current;
+        hasDisconnectedRef.current = false;
+        setHasDisconnected(false);
+        setConfirmed(true);
         setPlayerId(ack.playerId);
         setNeedsJoinPrompt(false);
         setJoinError(null);
         setReconnectError(null);
         setReconnectRetryCount(0);
+        if (gameEndedWhileAwayRef.current) {
+          gameEndedWhileAwayRef.current = false;
+          disconnectedFromGameRef.current = false;
+          settleInFlight({ ok: false, errorMessage: 'The game ended while you were away.' });
+          pushToast({
+            title: 'The game ended while you were away. You still have your seat.',
+            variant: 'info',
+          });
+        } else {
+          disconnectedFromGameRef.current = false;
+          if (wasDisconnected) {
+            pushToast({ title: 'Back in your seat', variant: 'success' });
+          }
+          reconcileInFlight();
+        }
         return;
       }
 
       if (ack.error.code === 'invalid-token') {
+        setConfirmed(false);
+        settleInFlight({ ok: false, errorMessage: 'You can no longer return to your seat.' });
         const flagged = roomStateRef.current?.players.find(
           (p) => p.id === playerIdRef.current && p.steppingDown,
         );
@@ -277,6 +408,7 @@ export function RoomPage() {
           const password = roomStateRef.current?.password;
           if (password && !window.location.hash)
             window.history.replaceState(null, '', `#${password}`);
+          seatTokenRef.current = null;
           clearSeat(roomCode);
           setWatching(roomCode, true, name, flagged.avatar);
           setAvatar(flagged.avatar);
@@ -288,21 +420,11 @@ export function RoomPage() {
           void attemptReconnect(0);
           return;
         }
-        clearSeat(roomCode);
-        setPlayerId(null);
-        setRoomState(null);
-        setGameView(null);
-        setJoinError(null);
-        setReconnectError(null);
-        setReconnectRetryCount(0);
-        // Kicked while offline and swept room both end up here; the wording must fit either.
-        void navigateRef.current('/', {
-          replace: true,
-          state: { notice: 'That room has closed, or you are no longer in it.' },
-        });
+        leaveLostSeat();
         return;
       }
 
+      setConfirmed(false);
       const errorMessage = formatServerError(ack.error);
       if (roomStateRef.current !== null || playerIdRef.current !== null) {
         setReconnectError(errorMessage);
@@ -316,7 +438,16 @@ export function RoomPage() {
         setReconnectRetryCount(MAX_RECONNECT_RETRIES);
       }
     },
-    [clearReconnectRetryTimer, roomCode, socket],
+    [
+      clearReconnectRetryTimer,
+      leaveLostSeat,
+      pushToast,
+      reconcileInFlight,
+      roomCode,
+      setConfirmed,
+      settleInFlight,
+      socket,
+    ],
   );
 
   // Listen to room:state and game:view updates for this room.
@@ -325,14 +456,24 @@ export function RoomPage() {
     reconnectSeqRef.current += 1;
     prevViewRef.current = null;
     sawLobbyRef.current = false;
+    gameViewRef.current = null;
+    hasDisconnectedRef.current = false;
+    disconnectedFromGameRef.current = false;
+    gameEndedWhileAwayRef.current = false;
+    setConfirmed(false);
+    setHasDisconnected(false);
+    settleInFlight({ ok: false, errorMessage: 'Action cancelled.' });
     setAnnouncement('');
     setQueueId(null);
     setQueueError(null);
     setStandDownError(null);
+    roomStateRef.current = null;
     setRoomState(null);
     setGameView(null);
     setHandMotions({});
     lastHandMotion.current = null;
+    seatTokenRef.current = null;
+    playerIdRef.current = null;
     setPlayerId(null);
     setSpectating(false);
     resolvingSeatRef.current = true;
@@ -355,8 +496,16 @@ export function RoomPage() {
       }
       setStandDownError(null);
       if (!info.started) {
+        if (
+          !seatConfirmedRef.current &&
+          (disconnectedFromGameRef.current || (prevViewRef.current && !prevViewRef.current.over))
+        ) {
+          gameEndedWhileAwayRef.current = true;
+        }
+        settleInFlight({ ok: false, errorMessage: 'The game ended.' });
         sawLobbyRef.current = true;
         setGameView(null);
+        gameViewRef.current = null;
         setHandMotions({});
         lastHandMotion.current = null;
         prevViewRef.current = null;
@@ -365,6 +514,7 @@ export function RoomPage() {
         setBumpedPlayerId(null);
         setPlayAgainError(null);
       } else {
+        gameEndedWhileAwayRef.current = false;
         setSeatError(null);
         setSettingsError(null);
       }
@@ -402,6 +552,7 @@ export function RoomPage() {
         bumpTimerRef.current = window.setTimeout(() => setBumpedPlayerId(null), 600);
       }
       prevViewRef.current = payload.view;
+      gameViewRef.current = payload;
       setGameView(payload);
     };
 
@@ -435,6 +586,8 @@ export function RoomPage() {
       if (!roomStateRef.current && !playerIdRef.current) {
         resolvingSeatRef.current = true;
         setResolvingSeat(true);
+      } else {
+        setConfirmed(false);
       }
       void attemptReconnect(0);
     };
@@ -444,6 +597,19 @@ export function RoomPage() {
       clearReconnectRetryTimer();
       reconnectSeqRef.current += 1;
       setReconnectingSeat(false);
+      if (roomStateRef.current !== null || playerIdRef.current !== null) {
+        hasDisconnectedRef.current = true;
+        setHasDisconnected(true);
+        if (roomStateRef.current?.started && prevViewRef.current && !prevViewRef.current.over) {
+          disconnectedFromGameRef.current = true;
+        }
+      }
+      setConfirmed(false);
+      const inFlight = inFlightRef.current;
+      if (inFlight && !inFlight.settled && inFlight.status === 'pending') {
+        inFlight.status = 'unknown';
+        setActionUnknown(true);
+      }
     };
 
     const onConnectError = () => {
@@ -459,6 +625,8 @@ export function RoomPage() {
     // The host kicked this player, or they left from another tab.
     const onRoomLeft = (info: { code: string; reason?: string }) => {
       if (info.code !== roomCode) return;
+      settleInFlight({ ok: false, errorMessage: 'You left the room.' });
+      seatTokenRef.current = null;
       clearSeat(roomCode);
       setWatching(roomCode, false);
       void navigateRef.current('/', {
@@ -484,12 +652,16 @@ export function RoomPage() {
     ) => {
       if (seat.code !== roomCode) return;
       setWatching(roomCode, false);
+      seatTokenRef.current = seat.seatToken;
       saveSeat(seat);
       ack();
       playerIdRef.current = seat.playerId;
       spectatingRef.current = false;
       setPlayerId(seat.playerId);
       setSpectating(false);
+      setConfirmed(true);
+      hasDisconnectedRef.current = false;
+      setHasDisconnected(false);
       setQueueId(null);
       setQueueError(null);
       setStandDownError(null);
@@ -501,8 +673,18 @@ export function RoomPage() {
       avatar?: Avatar;
     }) => {
       if (seat.code !== roomCode) return;
+      clearReconnectRetryTimer();
+      reconnectSeqRef.current += 1;
+      setReconnectingSeat(false);
+      setReconnectError(null);
+      setReconnectRetryCount(0);
+      hasDisconnectedRef.current = false;
+      setHasDisconnected(false);
+      setConfirmed(true);
+      settleInFlight({ ok: false, errorMessage: 'You stepped down from your seat.' });
       const password = roomStateRef.current?.password;
       if (password && !window.location.hash) window.history.replaceState(null, '', `#${password}`);
+      seatTokenRef.current = null;
       clearSeat(roomCode);
       setWatching(roomCode, true, seat.name, seat.avatar);
       playerIdRef.current = null;
@@ -531,6 +713,7 @@ export function RoomPage() {
     }
 
     return () => {
+      settleInFlight({ ok: false, errorMessage: 'Action cancelled.' });
       if (spectatingRef.current) socket.emit('queue:leave', {});
       clearConnectTimer();
       clearReconnectRetryTimer();
@@ -556,6 +739,8 @@ export function RoomPage() {
     pushToast,
     roomCode,
     scheduleConnectTimeout,
+    setConfirmed,
+    settleInFlight,
     socket,
   ]);
 
@@ -650,6 +835,7 @@ export function RoomPage() {
     }
 
     setSpectating(false);
+    seatTokenRef.current = ack.seatToken;
     saveSeat({
       seatToken: ack.seatToken,
       code: ack.code,
@@ -657,6 +843,7 @@ export function RoomPage() {
       ...(avatar ? { avatar } : {}),
     });
     setPlayerId(ack.playerId);
+    setConfirmed(true);
     setNeedsJoinPrompt(false);
   };
 
@@ -677,10 +864,12 @@ export function RoomPage() {
     }
     setWatching(roomCode, true, name, avatar);
     setSpectating(true);
+    setConfirmed(true);
     setNeedsJoinPrompt(false);
   };
 
   const handleQueue = async () => {
+    if (!seatConfirmedRef.current) return;
     setQueueError(null);
     setQueuePending(true);
     try {
@@ -702,6 +891,7 @@ export function RoomPage() {
   };
 
   const handleStartGame = async () => {
+    if (!seatConfirmedRef.current) return;
     setStartError(null);
     setStarting(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:start', {});
@@ -712,6 +902,7 @@ export function RoomPage() {
   };
 
   const handleAddBot = async () => {
+    if (!seatConfirmedRef.current) return;
     setBotError(null);
     setBotBusy(true);
     const ack = await emitAck<{ bot: LobbyPlayerInfo }>(socket, 'room:addBot', {});
@@ -722,6 +913,7 @@ export function RoomPage() {
   };
 
   const handleRemoveBot = async (botPlayerId: string) => {
+    if (!seatConfirmedRef.current) return;
     setBotError(null);
     setBotBusy(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:removeBot', { botPlayerId });
@@ -732,6 +924,7 @@ export function RoomPage() {
   };
 
   const handleKick = async (targetId: string) => {
+    if (!seatConfirmedRef.current) return;
     setBotError(null);
     setBotBusy(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:kick', { playerId: targetId });
@@ -742,6 +935,7 @@ export function RoomPage() {
   };
 
   const handleShuffleSeats = async () => {
+    if (!seatConfirmedRef.current) return;
     setSeatError(null);
     setSeatBusy(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:shuffleSeats', {});
@@ -752,6 +946,7 @@ export function RoomPage() {
   };
 
   const handleMoveSeat = async (targetPlayerId: string, offset: -1 | 1) => {
+    if (!seatConfirmedRef.current) return;
     setSeatError(null);
     setSeatBusy(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:moveSeat', {
@@ -768,6 +963,7 @@ export function RoomPage() {
     config?: Record<string, unknown>;
     turnSeconds?: number;
   }) => {
+    if (!seatConfirmedRef.current) return;
     setSettingsError(null);
     setSettingsBusy(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:settings', settings);
@@ -778,6 +974,7 @@ export function RoomPage() {
   };
 
   const handlePlayAgain = async () => {
+    if (!seatConfirmedRef.current) return;
     setPlayAgainError(null);
     setPlayingAgain(true);
     const ack = await emitAck<Record<string, never>>(socket, 'room:playAgain', {});
@@ -787,25 +984,82 @@ export function RoomPage() {
     }
   };
 
-  const submitGameAction = async (
+  const submitGameAction = (
     action: GameAction,
     expectedVersion: number,
   ): Promise<{ ok: boolean; errorMessage?: string }> => {
-    const ack = await emitAck<{ version: number }>(socket, 'game:action', {
+    if (!seatConfirmedRef.current) {
+      return Promise.resolve({
+        ok: false,
+        errorMessage: 'Reconnecting — wait until you are back in your seat.',
+      });
+    }
+    if (inFlightRef.current && !inFlightRef.current.settled) {
+      return Promise.resolve({
+        ok: false,
+        errorMessage: 'Wait for your previous move to finish.',
+      });
+    }
+
+    let resolveEntry!: (result: { ok: boolean; errorMessage?: string }) => void;
+    const promise = new Promise<{ ok: boolean; errorMessage?: string }>((resolve) => {
+      resolveEntry = resolve;
+    });
+    const entry: InFlightAction = {
       action,
       expectedVersion,
-    });
-    if (!ack.ok) {
+      baseView: gameViewRef.current?.view ?? null,
+      playerId: playerIdRef.current,
+      status: 'pending',
+      resolve: resolveEntry,
+      settled: false,
+    };
+    inFlightRef.current = entry;
+
+    void emitAck<{ version: number }>(socket, 'game:action', {
+      action,
+      expectedVersion,
+    }).then((ack) => {
+      if (inFlightRef.current !== entry || entry.settled || entry.status !== 'pending') {
+        return;
+      }
+      if (ack.ok) {
+        settleInFlight({ ok: true });
+        return;
+      }
+      if (ack.error.code === 'timeout') {
+        entry.status = 'unknown';
+        setActionUnknown(true);
+        setConfirmed(false);
+        if (socket.connected) {
+          void attemptReconnect(0);
+        }
+        return;
+      }
       const msg = formatServerError(ack.error);
+      if (ack.error.code === 'not-in-room') {
+        settleInFlight({
+          ok: false,
+          errorMessage:
+            'Your move was not accepted. Wait until you are back in your seat, then try again.',
+        });
+        setConfirmed(false);
+        if (socket.connected) {
+          void attemptReconnect(0);
+        }
+        return;
+      }
       if (ack.error.code === 'rate-limited' || ack.error.code === 'stale') {
         pushToast({ title: msg, variant: 'info' });
       }
-      return { ok: false, errorMessage: msg };
-    }
-    return { ok: true };
+      settleInFlight({ ok: false, errorMessage: msg });
+    });
+
+    return promise;
   };
 
   const handleCancelGame = (skipping: boolean) => {
+    if (!seatConfirmedRef.current) return;
     if (!skipping && !window.confirm('Cancel the game for everyone and go back to the lobby?'))
       return;
     void emitAck(socket, 'room:cancel', {}).then((ack) => {
@@ -828,9 +1082,10 @@ export function RoomPage() {
         aria-label={
           compact ? (steppingDown ? 'Keep seat' : 'Step down after this game') : undefined
         }
-        disabled={standDownPending}
+        disabled={standDownPending || !seatConfirmed}
         onClick={() =>
           void (async () => {
+            if (!seatConfirmedRef.current) return;
             setStandDownPending(true);
             setStandDownError(null);
             try {
@@ -862,7 +1117,12 @@ export function RoomPage() {
           </span>
         ) : null}
         {compact ? renderStandDown(room, true) : null}
-        <Button variant="ghost" size="sm" onClick={() => handleCancelGame(gone.length > 0)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!seatConfirmed}
+          onClick={() => handleCancelGame(gone.length > 0)}
+        >
           {gone.length > 0 ? 'Skip the wait' : 'Quit to lobby'}
         </Button>
         {compact && room.spectators?.length ? <SpectatorRoster names={room.spectators} /> : null}
@@ -881,7 +1141,10 @@ export function RoomPage() {
     clearReconnectRetryTimer();
     reconnectSeqRef.current += 1;
     // A spectator holds no seat; one saved here belongs to another tab.
-    if (!spectating) clearSeat(roomCode);
+    if (!spectating) {
+      seatTokenRef.current = null;
+      clearSeat(roomCode);
+    }
     setWatching(roomCode, false);
     socket.emit('room:leave', {}, () => {});
     void navigate('/');
@@ -903,6 +1166,7 @@ export function RoomPage() {
           socket.emit('hand:motion', motion);
         }}
         bumpedPlayerId={bumpedPlayerId}
+        seatConfirmed={seatConfirmed}
         onAction={submitGameAction}
         onPlayAgain={() => void handlePlayAgain()}
         playingAgain={playingAgain}
@@ -915,10 +1179,24 @@ export function RoomPage() {
       : withCancelBar(room, screen);
   };
 
+  const inRoomOrSeen = playerId !== null || roomState !== null;
+  const isOffline = (everConnected && !connected) || (hasDisconnected && !socket.connected);
   const showDisconnectBanner =
-    everConnected && !connected && (playerId !== null || roomState !== null);
-  const showReconnectRetryBanner =
-    !showDisconnectBanner && reconnectError !== null && (playerId !== null || roomState !== null);
+    inRoomOrSeen &&
+    ((everConnected && !connected) ||
+      (hasDisconnected && !seatConfirmed && reconnectError === null));
+  const showReconnectRetryBanner = !showDisconnectBanner && reconnectError !== null && inRoomOrSeen;
+  const showActionCheckingBanner =
+    inRoomOrSeen && !showDisconnectBanner && !showReconnectRetryBanner && actionUnknown;
+  const disconnectDescription = isOffline
+    ? actionUnknown
+      ? 'Showing the last confirmed table. Checking whether your last move went through once reconnected.'
+      : 'Showing the last confirmed table. Actions are paused until you reconnect.'
+    : actionUnknown
+      ? 'Confirming your seat and checking whether your last move went through. Showing the last confirmed table.'
+      : spectating
+        ? 'Rejoining the room. Showing the last confirmed table.'
+        : 'Confirming your seat. Showing the last confirmed table.';
   const autoRetriesExhausted = reconnectRetryCount >= MAX_RECONNECT_RETRIES;
   const isWaiting = Boolean(roomState?.waiting?.some((p) => p.id === playerId));
   const steppingDown = Boolean(roomState?.players.find((p) => p.id === playerId)?.steppingDown);
@@ -983,7 +1261,12 @@ export function RoomPage() {
             </span>
           ))}
         </div>
-        <ConnectionBanner visible={showDisconnectBanner} />
+        <ConnectionBanner visible={showDisconnectBanner} description={disconnectDescription} />
+        <ConnectionBanner
+          visible={showActionCheckingBanner}
+          message="Checking your move..."
+          description="The server took too long to reply. Confirming the latest table state before allowing a retry."
+        />
         <ConnectionBanner
           visible={showReconnectRetryBanner}
           variant="danger"
@@ -1023,7 +1306,7 @@ export function RoomPage() {
                   onChange={(e) => setJoinName(e.target.value)}
                 />
               ) : null}
-              <Button disabled={queuePending} onClick={() => void handleQueue()}>
+              <Button disabled={queuePending || !seatConfirmed} onClick={() => void handleQueue()}>
                 {queueId ? 'Leave queue' : 'Join queue'}
               </Button>
             </div>
@@ -1195,6 +1478,7 @@ export function RoomPage() {
               onUpdateSettings={(settings) => void handleUpdateSettings(settings)}
               settingsBusy={settingsBusy}
               settingsError={settingsError}
+              actionsDisabled={!seatConfirmed}
               onCopied={() => pushToast({ title: 'Invite link copied!', variant: 'info' })}
               onLeave={handleLeave}
             />

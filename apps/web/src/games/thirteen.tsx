@@ -144,5 +144,17 @@ export const thirteen: Game<ThirteenView> = {
         ].filter((toast) => toast !== null),
       };
     },
+    confirmAction: (prev, next, action, selfId) => {
+      if (!prev || !selfId || action.type !== 'play' || action.cards.length === 0) return false;
+      const prevHand = new Set(prev.hand);
+      if (!next.hand.every((card) => prevHand.has(card))) return false;
+      const nextHand = new Set(next.hand);
+      return action.cards.every((card) => prevHand.has(card) && !nextHand.has(card));
+    },
+    tableMovedOn: (prev, next) => {
+      if (!prev) return false;
+      const prevHand = new Set(prev.hand);
+      return !next.hand.every((card) => prevHand.has(card));
+    },
   },
 };

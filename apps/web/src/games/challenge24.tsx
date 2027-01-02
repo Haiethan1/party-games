@@ -62,6 +62,7 @@ function Screen({
   version,
   bumpedPlayerId,
   spectating,
+  seatConfirmed,
   onAction,
 }: ScreenProps<Challenge24View>) {
   return (
@@ -72,6 +73,7 @@ function Screen({
       version={version}
       bumpedPlayerId={bumpedPlayerId}
       spectating={spectating}
+      seatConfirmed={seatConfirmed}
       onSubmitAnswer={(expression, v) => onAction({ type: 'answer', expression }, v)}
     />
   );
@@ -179,5 +181,10 @@ export const challenge24: Game<Challenge24View> = {
       }
       return { cues, announcement };
     },
+    confirmAction: (prev, next, action, selfId) =>
+      action.type === 'answer' &&
+      prev !== null &&
+      selfId !== null &&
+      (next.wins[selfId] ?? 0) > (prev.wins[selfId] ?? 0),
   },
 };

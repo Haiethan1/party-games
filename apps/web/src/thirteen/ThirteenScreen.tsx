@@ -47,6 +47,7 @@ export interface ThirteenScreenProps {
   spectating?: boolean;
   view: ThirteenView;
   version: number;
+  seatConfirmed?: boolean | undefined;
   onAction: (
     action: ThirteenAction,
     expectedVersion: number,
@@ -76,6 +77,7 @@ export function ThirteenScreen({
   spectating,
   view,
   version,
+  seatConfirmed = true,
   onAction,
   handMotions,
   onHandMotion,
@@ -128,6 +130,7 @@ export function ThirteenScreen({
   const stagingRef = useRef(staging);
   stagingRef.current = staging;
   const autoSubmitting = useRef(false);
+  const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorReason, setErrorReason] = useState<string | null>(null);
   const [hintsEnabled, setHintsEnabled] = useState(getBeginnerHints);
@@ -301,9 +304,10 @@ export function ThirteenScreen({
     : null;
 
   const submitAction = async (action: ThirteenAction, auto = false) => {
-    if (submitting) {
+    if (submitting || submittingRef.current || !seatConfirmed) {
       return;
     }
+    submittingRef.current = true;
     autoSubmitting.current = auto;
     setSubmitting(true);
     setErrorReason(null);
@@ -325,6 +329,7 @@ export function ThirteenScreen({
       setErrorReason(reason);
       if (auto) cancelPreMove(`could not be played: ${reason}`);
     } finally {
+      submittingRef.current = false;
       autoSubmitting.current = false;
       setSubmitting(false);
     }
@@ -398,11 +403,13 @@ export function ThirteenScreen({
   useEffect(() => {
     if (submitting && autoSubmitting.current) return;
     const result = advance(stagingRef.current, view, playerId, version);
-    if (result.type === 'cancel') cancelPreMove(result.reason);
     if (result.type === 'keep' && result.state !== stagingRef.current) {
       stagingRef.current = result.state;
       setStaging(result.state);
     }
+    // On reconnect, game:view arrives before the seat ack; hold back submit/cancel until confirmed.
+    if (!seatConfirmed) return;
+    if (result.type === 'cancel') cancelPreMove(result.reason);
     if (result.type === 'submit') {
       if (submitting) {
         cancelPreMove('another action is still submitting');
@@ -417,7 +424,7 @@ export function ThirteenScreen({
       setStaging(next);
       void submitAction(result.action, true);
     }
-  }, [version, view, playerId, submitting]);
+  }, [version, view, playerId, submitting, seatConfirmed]);
 
   if (!isValidFourPlayerState) {
     return (
@@ -601,6 +608,7 @@ export function ThirteenScreen({
                 hints={hints}
                 setNotice={setNotice}
                 submitting={submitting}
+                actionsDisabled={!seatConfirmed}
                 handlePass={handlePass}
                 passEval={passEval}
                 playEval={playEval}

@@ -23,6 +23,7 @@ export interface ThirteenGameOverProps {
   onPlayAgain?: (() => void) | undefined;
   playingAgain?: boolean | undefined;
   playAgainError?: string | null | undefined;
+  seatConfirmed?: boolean | undefined;
   onBackToHub: () => void;
 }
 
@@ -110,6 +111,7 @@ export function ThirteenGameOver({
   onPlayAgain,
   playingAgain,
   playAgainError,
+  seatConfirmed,
   onBackToHub,
 }: ThirteenGameOverProps) {
   const playerMap = new Map(room.players.map((p) => [p.id, p]));
@@ -295,6 +297,7 @@ export function ThirteenGameOver({
             onPlayAgain={onPlayAgain}
             playingAgain={playingAgain}
             playAgainError={playAgainError}
+            seatConfirmed={seatConfirmed}
             onBackToHub={onBackToHub}
           />
         )}

@@ -126,4 +126,65 @@ describe('game registry', () => {
       ),
     ).toEqual({ toasts: [], cues: [], announcement: undefined });
   });
+
+  it('proves actions from authoritative views with confirmAction', () => {
+    const c24 = getGame('challenge24')!.room;
+    expect(
+      c24.confirmAction(
+        { wins: { p1: 0, p2: 0 } } as never,
+        { wins: { p1: 1, p2: 0 } } as never,
+        { type: 'answer', expression: '6*4' },
+        'p1',
+      ),
+    ).toBe(true);
+    expect(
+      c24.confirmAction(
+        { wins: { p1: 0, p2: 0 } } as never,
+        { wins: { p1: 0, p2: 1 } } as never,
+        { type: 'answer', expression: '6*4' },
+        'p1',
+      ),
+    ).toBe(false);
+
+    const thirteen = getGame('thirteen')!.room;
+    expect(
+      thirteen.confirmAction(
+        { hand: ['3S', '4S'] } as never,
+        { hand: ['4S'] } as never,
+        { type: 'play', cards: ['3S'] },
+        'p1',
+      ),
+    ).toBe(true);
+    expect(
+      thirteen.confirmAction(
+        { hand: ['3S', '4S'] } as never,
+        { hand: ['3S', '4S'] } as never,
+        { type: 'play', cards: ['3S'] },
+        'p1',
+      ),
+    ).toBe(false);
+    expect(
+      thirteen.confirmAction(
+        { hand: ['3S', '4S'], passed: [] } as never,
+        { hand: ['3S', '4S'], passed: ['p1'] } as never,
+        { type: 'pass' },
+        'p1',
+      ),
+    ).toBe(false);
+    // New deal: next.hand contains a card not in prev.hand
+    expect(
+      thirteen.confirmAction(
+        { hand: ['3S', '4S'] } as never,
+        { hand: ['4S', '9H'] } as never,
+        { type: 'play', cards: ['3S'] },
+        'p1',
+      ),
+    ).toBe(false);
+    expect(
+      thirteen.tableMovedOn?.({ hand: ['3S', '4S'] } as never, { hand: ['4S', '9H'] } as never),
+    ).toBe(true);
+    expect(
+      thirteen.tableMovedOn?.({ hand: ['3S', '4S'] } as never, { hand: ['4S'] } as never),
+    ).toBe(false);
+  });
 });

@@ -33,6 +33,7 @@ export interface LobbyViewProps {
   onUpdateSettings?: (settings: { config?: Record<string, unknown>; turnSeconds?: number }) => void;
   settingsBusy?: boolean;
   settingsError?: string | null;
+  actionsDisabled?: boolean;
   onCopied: () => void;
   onLeave: () => void;
 }
@@ -60,6 +61,7 @@ export function LobbyView({
   onUpdateSettings,
   settingsBusy = false,
   settingsError = null,
+  actionsDisabled = false,
   onCopied,
   onLeave,
 }: LobbyViewProps) {
@@ -193,7 +195,7 @@ export function LobbyView({
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={seatBusy || room.players.length < 2}
+                  disabled={actionsDisabled || seatBusy || room.players.length < 2}
                   onClick={onShuffleSeats}
                 >
                   Shuffle seats
@@ -203,7 +205,7 @@ export function LobbyView({
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={isFull || botBusy}
+                  disabled={actionsDisabled || isFull || botBusy}
                   onClick={onAddBot}
                 >
                   Add bot
@@ -250,7 +252,7 @@ export function LobbyView({
                           size="sm"
                           aria-label={`Move ${player.name} up`}
                           title={`Move ${player.name} up`}
-                          disabled={seatBusy || index === 0}
+                          disabled={actionsDisabled || seatBusy || index === 0}
                           onClick={() => onMoveSeat(player.id, -1)}
                           className="min-w-[40px] sm:min-w-[44px] px-1.5"
                         >
@@ -261,7 +263,9 @@ export function LobbyView({
                           size="sm"
                           aria-label={`Move ${player.name} down`}
                           title={`Move ${player.name} down`}
-                          disabled={seatBusy || index === room.players.length - 1}
+                          disabled={
+                            actionsDisabled || seatBusy || index === room.players.length - 1
+                          }
                           onClick={() => onMoveSeat(player.id, 1)}
                           className="min-w-[40px] sm:min-w-[44px] px-1.5"
                         >
@@ -275,7 +279,7 @@ export function LobbyView({
                         size="sm"
                         aria-label={`Remove ${player.name}`}
                         title={`Remove ${player.name}`}
-                        disabled={botBusy}
+                        disabled={actionsDisabled || botBusy}
                         onClick={() => (player.isBot ? onRemoveBot : onKick)?.(player.id)}
                         className="min-w-[40px] sm:min-w-[44px] px-1.5"
                       >
@@ -324,7 +328,7 @@ export function LobbyView({
               <SettingsFields
                 values={values}
                 set={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
-                busy={settingsBusy}
+                busy={actionsDisabled || settingsBusy}
               />
               {(inputError ?? settingsError) ? (
                 <p
@@ -339,7 +343,7 @@ export function LobbyView({
                   variant="secondary"
                   size="sm"
                   loading={settingsBusy}
-                  disabled={settingsBusy}
+                  disabled={actionsDisabled || settingsBusy}
                   onClick={handleSaveSettings}
                 >
                   Save settings
@@ -373,7 +377,9 @@ export function LobbyView({
             variant="primary"
             size="lg"
             fullWidth
-            disabled={!canStart || Boolean(onUpdateSettings && unsaved) || settingsBusy}
+            disabled={
+              actionsDisabled || !canStart || Boolean(onUpdateSettings && unsaved) || settingsBusy
+            }
             loading={starting}
             onClick={onStart}
           >
