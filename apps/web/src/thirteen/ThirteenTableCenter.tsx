@@ -168,8 +168,9 @@ export function ThirteenTableCenter({
       </div>
 
       {/* The button overlays the bar so its height stays fixed and nothing shifts. */}
-      <div data-table-info className="relative w-full max-w-md">
+      <div className="relative w-full max-w-md">
         <p
+          data-table-info
           className={`flex h-[44px] w-full items-center justify-center overflow-hidden rounded-[12px] border border-(--pg-overlay)/15 bg-(--pg-success-inset)/80 py-1 text-center text-xs font-medium leading-tight text-(--pg-success-text-pale) sm:text-sm ${canNudge ? 'px-20' : 'px-3'} ${explanation ? '' : 'invisible'}`}
         >
           <span className="line-clamp-2 break-words">{explanation}</span>
